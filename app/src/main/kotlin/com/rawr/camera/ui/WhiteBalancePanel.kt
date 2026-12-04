@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -25,7 +24,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -47,15 +45,7 @@ private val WbBodyHeight = 88.dp
 internal fun WhiteBalancePanel(state: CaptureUiState, dispatch: CaptureDispatch, modifier: Modifier) {
     val haptics = LocalCaptureHaptics.current
     val landscape = state.orientation == Orientation.Landscape
-    val otherPresets =
-        WhiteBalanceMode.entries.filter {
-            it != WhiteBalanceMode.Auto &&
-                it != WhiteBalanceMode.ManualTempTint &&
-                it in state.capabilities.supportedWhiteBalanceModes
-        }.sortedBy(WhiteBalanceMode::awbValue)
-    // MANUAL sits beside AUTO in the first row, remaining presets follow.
-    val orderedModes =
-        listOf(WhiteBalanceMode.Auto, WhiteBalanceMode.ManualTempTint) + otherPresets
+    val orderedModes = whiteBalanceChoices(state.capabilities.supportedWhiteBalanceModes)
 
     val inManual = state.whiteBalanceMode == WhiteBalanceMode.ManualTempTint
     // Live neutral readout on the header line while in Auto/preset. Mirrors
@@ -149,50 +139,64 @@ internal fun WhiteBalancePanel(state: CaptureUiState, dispatch: CaptureDispatch,
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(CaptureDimens.TopBarPaletteInnerGap)
             ) {
-                val manualEnabled = state.capabilities.manualWhiteBalanceSupported
-                WbRail(
-                    title = "TEMP",
-                    current = "${state.whiteBalanceTemperatureK}K",
-                    previous = previousTempText(state.whiteBalanceTemperatureK),
-                    next = nextTempText(state.whiteBalanceTemperatureK),
-                    enabled = manualEnabled,
-                    semanticsDescription =
-                        "White balance temperature, ${state.whiteBalanceTemperatureK} kelvin. Drag to adjust.",
-                    value = state.whiteBalanceTemperatureK,
-                    min = WhiteBalanceMode.TEMP_MIN_K,
-                    max = WhiteBalanceMode.TEMP_MAX_K,
-                    step = 25,
-                    stepPx = 5.dp,
-                    detentEvery = 500,
-                    onStep = { dispatch(SetWhiteBalanceTempTint(it, state.whiteBalanceTint)) },
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .height(CaptureDimens.ExposureControlHeight)
-                )
-                WbRail(
-                    title = "TINT",
-                    current = formatTint(state.whiteBalanceTint),
-                    previous = previousTintText(state.whiteBalanceTint),
-                    next = nextTintText(state.whiteBalanceTint),
-                    enabled = manualEnabled,
-                    semanticsDescription =
-                        "White balance tint, ${state.whiteBalanceTint}. Drag to adjust.",
-                    value = state.whiteBalanceTint,
-                    min = WhiteBalanceMode.TINT_MIN,
-                    max = WhiteBalanceMode.TINT_MAX,
-                    step = 1,
-                    stepPx = 8.dp,
-                    detentEvery = 5,
-                    onStep = { dispatch(SetWhiteBalanceTempTint(state.whiteBalanceTemperatureK, it)) },
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .height(CaptureDimens.ExposureControlHeight)
-                )
+                WhiteBalanceTemperatureRail(state, dispatch, Modifier.fillMaxWidth())
+                WhiteBalanceTintRail(state, dispatch, Modifier.fillMaxWidth())
             }
         },
         bodyHeight = WbBodyHeight
+    )
+}
+
+internal fun whiteBalanceChoices(supported: Set<WhiteBalanceMode>): List<WhiteBalanceMode> =
+    listOf(WhiteBalanceMode.Auto, WhiteBalanceMode.ManualTempTint) +
+        supported.filter { it != WhiteBalanceMode.Auto && it != WhiteBalanceMode.ManualTempTint }
+            .sortedBy(WhiteBalanceMode::awbValue)
+
+@Composable
+internal fun WhiteBalanceTemperatureRail(
+    state: CaptureUiState, dispatch: CaptureDispatch, modifier: Modifier, prototype: Boolean = false
+) {
+    WbRail(
+        title = "TEMP",
+        current = "${state.whiteBalanceTemperatureK}K",
+        previous = previousTempText(state.whiteBalanceTemperatureK),
+        next = nextTempText(state.whiteBalanceTemperatureK),
+        enabled = state.capabilities.manualWhiteBalanceSupported,
+        semanticsDescription =
+            "White balance temperature, ${state.whiteBalanceTemperatureK} kelvin. Drag to adjust.",
+        value = state.whiteBalanceTemperatureK,
+        min = WhiteBalanceMode.TEMP_MIN_K,
+        max = WhiteBalanceMode.TEMP_MAX_K,
+        step = 25,
+        stepPx = 5.dp,
+        detentEvery = 500,
+        onStep = { dispatch(SetWhiteBalanceTempTint(it, state.whiteBalanceTint)) },
+        modifier = modifier.height(CaptureDimens.ExposureControlHeight),
+        prototype = prototype
+    )
+}
+
+@Composable
+internal fun WhiteBalanceTintRail(
+    state: CaptureUiState, dispatch: CaptureDispatch, modifier: Modifier, prototype: Boolean = false
+) {
+    WbRail(
+        title = "TINT",
+        current = formatTint(state.whiteBalanceTint),
+        previous = previousTintText(state.whiteBalanceTint),
+        next = nextTintText(state.whiteBalanceTint),
+        enabled = state.capabilities.manualWhiteBalanceSupported,
+        semanticsDescription =
+            "White balance tint, ${state.whiteBalanceTint}. Drag to adjust.",
+        value = state.whiteBalanceTint,
+        min = WhiteBalanceMode.TINT_MIN,
+        max = WhiteBalanceMode.TINT_MAX,
+        step = 1,
+        stepPx = 8.dp,
+        detentEvery = 5,
+        onStep = { dispatch(SetWhiteBalanceTempTint(state.whiteBalanceTemperatureK, it)) },
+        modifier = modifier.height(CaptureDimens.ExposureControlHeight),
+        prototype = prototype
     )
 }
 
@@ -231,7 +235,8 @@ private fun WbRail(
     stepPx: Dp,
     detentEvery: Int,
     onStep: (Int) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    prototype: Boolean = false
 ) {
     val haptics = LocalCaptureHaptics.current
     val latestValue by rememberUpdatedState(value)
@@ -262,11 +267,7 @@ private fun WbRail(
     Box(
         modifier
             .testTag(CaptureTestTags.toneScrub("wb_$title"))
-            .clip(RoundedCornerShape(CaptureDimens.ExposureCornerRadius))
-            .captureControlSurface(
-                shape = RoundedCornerShape(CaptureDimens.ExposureCornerRadius),
-                textureStrength = .9f
-            )
+            .captureRulerSurface(prototype)
             .then(
                 if (enabled) {
                     Modifier.pointerInput(min, max, step, stepPxFloat) {
@@ -330,7 +331,8 @@ private fun WbRail(
             atMinimum = value <= min,
             atMaximum = value >= max,
             trackOffsetPx = -(if (dragging) rawTrackOffsetPx else animatedTrackOffsetPx),
-            modifier = Modifier.matchParentSize()
+            modifier = Modifier.matchParentSize(),
+            prototype = prototype
         )
     }
 }

@@ -12,6 +12,9 @@ internal object CaptureColors {
     val AccentSoft = Color(0xFFF2C7AA)
     val Danger = Color(0xFFFF6961)
     val Success = Color(0xFF65D17A)
+    val ActionBracket = Color(0xFF363A3C)
+    val ActionKey = Color(0xFF0B0C0D)
+    val RecordIdle = Color(0xFFAA4039)
 
     val GlassTop = Color(0xFF171A1C).copy(alpha = .42f)
     val GlassMiddle = Color(0xFF090B0D).copy(alpha = .76f)
@@ -28,9 +31,7 @@ internal object CaptureDimens {
     val TopBarHeight = 48.dp
     val MonitorHeight = 22.dp
     val VideoControlsClassicHeight = 174.dp
-    // Lens 30 + compact shutter row 78 + video record row 62.
     val CompactVideoControlsMinimumHeight = 170.dp
-    val VideoRecordRowHeight = 62.dp
     val VideoMonitorBottomInset = 6.dp
     val QuickRowHeight = 38.dp
     val ExposureControlHeight = QuickRowHeight
@@ -42,6 +43,7 @@ internal object CaptureDimens {
     /** White STOP square inside the record ring while recording. */
     val VideoStopInner = 30.dp
     val Thumbnail = 48.dp
+    val ThumbnailCorner = 12.dp
     val ScopeCompactWidth = 112.dp
     val ScopeCompactHeight = 84.dp
 

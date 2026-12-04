@@ -386,12 +386,17 @@ private const val MF_RAIL_ANCHOR_SNAP = .015f
 
 /**
  * Manual-focus rail using the exact same reference-rail visuals as the
- * EV/ISO/Shutter scrubs ([ReferenceExposureRail], [ExposureRailMarks]).
+ * EV/ISO/Shutter scrubs ([ReferenceExposureRail]).
  * Drag is continuous and relative: the gesture starts at the current lens
  * distance and applies deltas, so there is no jump to the finger position.
  */
 @Composable
-private fun MfExposureScrub(state: CaptureUiState, dispatch: CaptureDispatch, modifier: Modifier = Modifier) {
+internal fun MfExposureScrub(
+    state: CaptureUiState,
+    dispatch: CaptureDispatch,
+    modifier: Modifier = Modifier,
+    prototype: Boolean = false
+) {
     val haptics = LocalCaptureHaptics.current
     val capability = state.capabilities.manualFocus
     // The rail stays interactive outside MF: touching it auto-enters MF
@@ -453,11 +458,7 @@ private fun MfExposureScrub(state: CaptureUiState, dispatch: CaptureDispatch, mo
         modifier
             .height(CaptureDimens.ExposureControlHeight)
             .testTag(CaptureTestTags.FOCUS_SCRUB)
-            .clip(RoundedCornerShape(CaptureDimens.ExposureCornerRadius))
-            .captureControlSurface(
-                shape = RoundedCornerShape(CaptureDimens.ExposureCornerRadius),
-                textureStrength = .9f
-            )
+            .captureRulerSurface(prototype)
             .then(if (interactive) Modifier else Modifier.graphicsLayer(alpha = .45f))
             .then(
                 if (interactive) {
@@ -534,7 +535,8 @@ private fun MfExposureScrub(state: CaptureUiState, dispatch: CaptureDispatch, mo
             atMinimum = mf <= capability.minNormalized + 1e-6f,
             atMaximum = mf >= capability.maxNormalized - 1e-6f,
             trackOffsetPx = renderedTrackOffsetPx,
-            modifier = Modifier.matchParentSize()
+            modifier = Modifier.matchParentSize(),
+            prototype = prototype
         )
     }
 }
