@@ -11,6 +11,7 @@ import com.rawr.camera.settings.model.LocalToneLimits
 import com.rawr.camera.settings.model.MAX_BURST_FRAMES
 import com.rawr.camera.settings.model.ProfileTone
 import com.rawr.camera.settings.model.RawrAeSettings
+import com.rawr.camera.settings.model.RawrShutterLimit
 import com.rawr.camera.settings.model.VideoLogProfile
 
 import android.content.Context
@@ -18,13 +19,13 @@ import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import org.json.JSONObject
-import com.rawr.camera.model.CaptureControlLayout
 import com.rawr.camera.model.ControlSurfaceStyle
 import com.rawr.camera.model.ImageToneState
 import com.rawr.camera.model.OverlayMode
@@ -346,10 +347,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
                     // v26 -> v27: Compact layout + Basic surface become the
                     // default; existing installs move to the new defaults one-time.
                     26 -> {
-                        values.copy(
-                            controlSurfaceStyle = ControlSurfaceStyle.Basic,
-                            captureControlLayout = CaptureControlLayout.Compact
-                        )
+                        values.copy(controlSurfaceStyle = ControlSurfaceStyle.Basic)
                     }
 
                     // v27 -> v28: add profiled wavelet denoise toggle + raw
@@ -502,7 +500,6 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
             maxPostGainId = p[Keys.maxPostGainId] ?: d.maxPostGainId,
             autoMinFpsId = p[Keys.autoMinFpsId] ?: d.autoMinFpsId,
             controlSurfaceStyle = enumOrDefault(p[Keys.controlSurfaceStyle], d.controlSurfaceStyle),
-            captureControlLayout = enumOrDefault(p[Keys.captureControlLayout], d.captureControlLayout),
             jpegEnabled = p[Keys.jpegEnabled] ?: d.jpegEnabled,
             dngEnabled = (p[Keys.dngEnabled] ?: true) || p[Keys.jpegEnabled] == false,
             dngCompressionId =
@@ -510,7 +507,6 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
                     ?: d.dngCompressionId,
             saveBaseDng = p[Keys.saveBaseDng] ?: true,
             gridMode = enumOrDefault(p[Keys.gridMode], d.gridMode),
-            showDcpQuickSelect = p[Keys.showDcpQuickSelect] ?: d.showDcpQuickSelect,
             levelMeterEnabled = p[Keys.levelMeterEnabled] ?: d.levelMeterEnabled,
             armedOverlays = decodeArmedOverlays(p, d.armedOverlays),
             falseColorManual = p[Keys.falseColorManual] ?: d.falseColorManual,
@@ -564,7 +560,8 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
             userLutProfiles = LutProfileCodec.decode(p[Keys.userLutProfiles]),
             lensProfiles = LensProfileCodec.decode(p[Keys.lensProfiles])?.takeIf { it.isNotEmpty() },
             lastLensId = p[Keys.lastLensId]?.takeIf { it.isNotBlank() },
-            prototypeLensVariants = decodeLensVariants(p[Keys.prototypeLensVariants]),
+            lensVariants = decodeLensVariants(p[Keys.lensVariants]),
+            controlArrangement = com.rawr.camera.model.ControlArrangement.decode(p[Keys.controlArrangement]),
             rawrBaseTone = rawrBaseTone,
             pipelineDiagnosticsEnabled = p[Keys.pipelineDiagnosticsEnabled] ?: d.pipelineDiagnosticsEnabled,
             experimentalZeroCopyEnabled = p[Keys.experimentalZeroCopyEnabled] ?: d.experimentalZeroCopyEnabled,
@@ -662,8 +659,8 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
             rawrAe = RawrAeSettings(
                 enabled = p[Keys.rawrAeEnabled] ?: d.rawrAe.enabled,
                 nightLook = enumOrDefault(p[Keys.rawrAeNightLook], d.rawrAe.nightLook),
-                // 1/4 became 1/5 (the viewfinder's shutter cap); keep that choice.
-                maxShutter = enumOrDefault(p[Keys.rawrAeMaxShutter]?.let { if (it == "S4") "S5" else it }, d.rawrAe.maxShutter),
+                // Older builds stored the slowest shutter as a named choice.
+                maxShutterNs = p[Keys.rawrAeMaxShutterNs] ?: RawrShutterLimit.fromLegacyName(p[Keys.rawrAeMaxShutter]) ?: d.rawrAe.maxShutterNs,
                 balance = enumOrDefault(p[Keys.rawrAeBalance], d.rawrAe.balance),
                 digitalGain = enumOrDefault(p[Keys.rawrAeDigitalGain], d.rawrAe.digitalGain),
                 speed = enumOrDefault(p[Keys.rawrAeSpeed], d.rawrAe.speed),
@@ -712,13 +709,15 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         p[Keys.maxPostGainId] = v.maxPostGainId
         p[Keys.autoMinFpsId] = v.autoMinFpsId
         p[Keys.controlSurfaceStyle] = v.controlSurfaceStyle.name
-        p[Keys.captureControlLayout] = v.captureControlLayout.name
+        // The capture screen has one layout now; drop the old choice.
+        p.remove(Keys.captureControlLayout)
         p[Keys.jpegEnabled] = v.jpegEnabled
         p[Keys.dngEnabled] = v.dngEnabled || !v.jpegEnabled
         p[Keys.dngCompressionId] = v.dngCompressionId
         p[Keys.saveBaseDng] = v.saveBaseDng
         p[Keys.gridMode] = v.gridMode.name
-        p[Keys.showDcpQuickSelect] = v.showDcpQuickSelect
+        // Placing the DCP element on the capture screen replaced this switch.
+        p.remove(Keys.showDcpQuickSelect)
         p[Keys.levelMeterEnabled] = v.levelMeterEnabled
         // Blank (not absent) = all off, so a non-empty default can't come back.
         p[Keys.armedOverlays] = v.armedOverlays.map { it.name }.distinct().sorted().joinToString(",")
@@ -776,8 +775,10 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         if (lensProfiles == null) p.remove(Keys.lensProfiles) else p[Keys.lensProfiles] = LensProfileCodec.encode(lensProfiles)
         val lastLensId = v.lastLensId
         if (lastLensId == null) p.remove(Keys.lastLensId) else p[Keys.lastLensId] = lastLensId
-        if (v.prototypeLensVariants.isEmpty()) p.remove(Keys.prototypeLensVariants)
-        else p[Keys.prototypeLensVariants] = JSONObject(v.prototypeLensVariants).toString()
+        if (v.lensVariants.isEmpty()) p.remove(Keys.lensVariants)
+        else p[Keys.lensVariants] = JSONObject(v.lensVariants).toString()
+        if (v.controlArrangement == com.rawr.camera.model.ControlArrangement.Default) p.remove(Keys.controlArrangement)
+        else p[Keys.controlArrangement] = v.controlArrangement.encode()
         p[Keys.rawrToneRenderExposure] = v.rawrBaseTone.renderExposure
         p[Keys.rawrToneBlacks] = v.rawrBaseTone.blacks
         p[Keys.rawrToneShadows] = v.rawrBaseTone.shadows
@@ -885,7 +886,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         p[Keys.aePriorityDisabled] = v.aePriorityDisabled
         p[Keys.rawrAeEnabled] = v.rawrAe.enabled
         p[Keys.rawrAeNightLook] = v.rawrAe.nightLook.name
-        p[Keys.rawrAeMaxShutter] = v.rawrAe.maxShutter.name
+        p[Keys.rawrAeMaxShutterNs] = v.rawrAe.maxShutterNs
         p[Keys.rawrAeBalance] = v.rawrAe.balance.name
         p[Keys.rawrAeDigitalGain] = v.rawrAe.digitalGain.name
         p[Keys.rawrAeSpeed] = v.rawrAe.speed.name
@@ -1061,7 +1062,9 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         val bundledDcpVersion = intPreferencesKey("bundled_dcp_version")
         val lensProfiles = stringPreferencesKey("lens_profiles")
         val lastLensId = stringPreferencesKey("last_lens_id")
-        val prototypeLensVariants = stringPreferencesKey("prototype_lens_variants")
+        // Named for the layout it came from; kept so saved choices survive.
+        val lensVariants = stringPreferencesKey("prototype_lens_variants")
+        val controlArrangement = stringPreferencesKey("capture_control_arrangement")
         val rawrToneRenderExposure = floatPreferencesKey("profile_tone_rawr_render_exposure")
         val rawrToneBlacks = floatPreferencesKey("profile_tone_rawr_blacks")
         val rawrToneShadows = floatPreferencesKey("profile_tone_rawr_shadows")
@@ -1174,6 +1177,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         val rawrAeEnabled = booleanPreferencesKey("capture_rawr_ae_enabled")
         val rawrAeNightLook = stringPreferencesKey("capture_rawr_ae_night_look")
         val rawrAeMaxShutter = stringPreferencesKey("capture_rawr_ae_max_shutter")
+        val rawrAeMaxShutterNs = longPreferencesKey("capture_rawr_ae_max_shutter_ns")
         val rawrAeBalance = stringPreferencesKey("capture_rawr_ae_balance")
         val rawrAeDigitalGain = stringPreferencesKey("capture_rawr_ae_digital_gain")
         val rawrAeSpeed = stringPreferencesKey("capture_rawr_ae_speed")

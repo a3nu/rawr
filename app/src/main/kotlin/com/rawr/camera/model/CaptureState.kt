@@ -192,8 +192,6 @@ data class CaptureUiState(
     val thumbnailRevision: Int = 0,
     val captureFlash: Boolean = false,
     val controlSurfaceStyle: ControlSurfaceStyle = ControlSurfaceStyle.Basic,
-    /** Presentation-only arrangement persisted via settings. */
-    val captureLayout: CaptureControlLayout = CaptureControlLayout.Compact,
     /** Self-timer delay; Off means immediate shutter. Persisted via settings. */
     val selfTimer: com.rawr.camera.settings.model.SelfTimer =
         com.rawr.camera.settings.model.SelfTimer.Off,
@@ -201,7 +199,7 @@ data class CaptureUiState(
     val selfTimerRemainingMs: Long? = null,
     /** Monotonic run id; ticks from a stale run are ignored. */
     val selfTimerRunId: Long = 0L,
-    /** Mirrors settings experimentalMultiframeEnabled for the V2 shutter-row toggle. */
+    /** Mirrors settings experimentalMultiframeEnabled for the Multiframe element. */
     val experimentalMultiframeEnabled: Boolean = false,
     /** Active multiframe merge algorithm; names the shutter-row pill. */
     val multiframeAlgorithm: com.rawr.camera.settings.model.MultiframeMergeAlgorithm = com.rawr.camera.settings.model.MultiframeMergeAlgorithm.Rexture,

@@ -2,7 +2,10 @@ package com.rawr.camera.ui
 
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -12,6 +15,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.onSizeChanged
@@ -32,18 +36,31 @@ import com.rawr.camera.architecture.SelectLens
 import com.rawr.camera.architecture.SetExposureMode
 import com.rawr.camera.architecture.ToggleMonitorPanel
 import com.rawr.camera.architecture.ToggleWhiteBalancePanel
-import com.rawr.camera.model.CaptureControlLayout
 import com.rawr.camera.model.ViewfinderQuickState
 import com.rawr.camera.model.CaptureMode
 import com.rawr.camera.model.CaptureUiState
-import com.rawr.camera.model.ExposureMode
 import com.rawr.camera.model.FilmSimQuickState
 import com.rawr.camera.model.RenderProfileQuickState
 import com.rawr.camera.model.physicalLensGroups
+import com.rawr.camera.model.separated
 import com.rawr.camera.video.VideoResolutionMode
 import kotlin.math.roundToInt
-
-private enum class PrototypeOverlay { QuickControls }
+import com.rawr.camera.model.ControlSlot
+import com.rawr.camera.model.DrawerEdge
+import com.rawr.camera.model.DrawerPage
+import com.rawr.camera.ui.controls.ControlTray
+import com.rawr.camera.ui.controls.ElementContext
+import com.rawr.camera.ui.controls.SlotEditing
+import com.rawr.camera.ui.drawers.CaptureDrawer
+import com.rawr.camera.ui.drawers.CustomizeDrawer
+import com.rawr.camera.ui.drawers.DrawerContext
+import com.rawr.camera.ui.drawers.LookPageHeight
+import com.rawr.camera.ui.controls.ControlTrayHeight
+import com.rawr.camera.ui.controls.RulerPanel
+import com.rawr.camera.ui.controls.VideoControlState
+import com.rawr.camera.ui.controls.VideoRecordTimer
+import com.rawr.camera.ui.viewfinder.CaptureViewfinder
+import com.rawr.camera.ui.viewfinder.VideoTimingMonitor
 
 /**
  * Single physical capture hierarchy for every device posture. The Activity remains
@@ -73,105 +90,168 @@ internal fun PhysicalCaptureLayout(
     videoControls: VideoControlState = VideoControlState(),
     onToggleVideoRecording: () -> Unit = {}
 ) {
-    val prototype = state.captureLayout == CaptureControlLayout.Prototype
-    val videoLocked = videoControls.busy || videoControls.recording
     val isVideo = state.captureMode == CaptureMode.Video
+    // Recording, or starting/stopping it, locks whatever would bounce the session.
+    val videoLocked = isVideo && (videoControls.busy || videoControls.recording)
     val videoBleed = isVideo && state.videoResolution != VideoResolutionMode.OPEN_GATE
-    val lensGroups = remember(prototype, state.capabilities.lenses) {
-        if (prototype) physicalLensGroups(state.capabilities.lenses) else emptyList()
+    val arrangement = quick.arrangement
+    val lensGroups = remember(state.capabilities.lenses, arrangement.groupLenses) {
+        physicalLensGroups(state.capabilities.lenses).let { if (arrangement.groupLenses) it else it.separated() }
     }
-    var showViewfinderControls by rememberSaveable(prototype) { mutableStateOf(false) }
-    var prototypeRulers by rememberSaveable(prototype) { mutableStateOf(PrototypeRulerPanel.Exposure) }
-    var overlay by remember(prototype) { mutableStateOf<PrototypeOverlay?>(null) }
+    val minimal = arrangement.minimal
+    var rulers by rememberSaveable { mutableStateOf(RulerPanel.Exposure) }
+    var openEdge by remember { mutableStateOf<DrawerEdge?>(null) }
     // Variants swap in for the lens rail; they are not a panel, so no scrim and the top bar stays live.
-    var lensPickerOpen by remember(prototype) { mutableStateOf(false) }
+    var lensPickerOpen by remember { mutableStateOf(false) }
+    var topPageId by rememberSaveable { mutableStateOf<String?>(null) }
+    var bottomPageId by rememberSaveable { mutableStateOf<String?>(null) }
+    var comparingLook by remember { mutableStateOf(false) }
     var drawerHeightPx by remember { mutableIntStateOf(0) }
-    var pullDistance by remember(prototype) { mutableStateOf<Float?>(null) }
-    val quickControlsOpen = overlay == PrototypeOverlay.QuickControls
-    val panelVisible = overlay != null
+    var pullDistance by remember { mutableStateOf<Float?>(null) }
+    var editing by rememberSaveable { mutableStateOf(false) }
+    var editSlotId by rememberSaveable { mutableStateOf<String?>(null) }
+    val topOpen = openEdge == DrawerEdge.Top
+    val bottomOpen = openEdge == DrawerEdge.Bottom
+    val panelVisible = openEdge != null
 
-    fun openPrototypePanel(panel: PrototypeOverlay) {
-        lensPickerOpen = false
-        dispatch(CloseTopBarPanels)
-        dispatch(CloseFocusSelector)
-        overlay = panel
-    }
-
-    fun closePrototypePanels() {
-        overlay = null
+    fun closeDrawers() {
+        openEdge = null
         lensPickerOpen = false
         pullDistance = null
     }
 
+    fun openDrawer(edge: DrawerEdge, page: DrawerPage? = null) {
+        lensPickerOpen = false
+        dispatch(CloseTopBarPanels)
+        dispatch(CloseFocusSelector)
+        if (page != null) {
+            if (edge == DrawerEdge.Top) topPageId = page.id else bottomPageId = page.id
+        }
+        openEdge = edge
+    }
+
     fun openViewfinderPanel(whiteBalance: Boolean) {
-        closePrototypePanels()
+        closeDrawers()
         dispatch(if (whiteBalance) ToggleWhiteBalancePanel else ToggleMonitorPanel)
     }
 
-    LaunchedEffect(videoLocked) {
-        if (videoLocked) lensPickerOpen = false
+    fun startEditing() {
+        if (videoLocked) return
+        closeDrawers()
+        dispatch(CloseTopBarPanels)
+        dispatch(CloseFocusSelector)
+        editSlotId = null
+        editing = true
     }
-    BackHandler(prototype && (panelVisible || lensPickerOpen || state.monitorPanelOpen || state.whiteBalancePanelOpen)) {
-        closePrototypePanels()
+
+    LaunchedEffect(videoLocked) {
+        if (videoLocked) {
+            lensPickerOpen = false
+            editing = false
+        }
+    }
+    // A drawer whose last page was moved away closes.
+    LaunchedEffect(arrangement, videoLocked) {
+        val edge = openEdge ?: return@LaunchedEffect
+        val pages = arrangement.pages(edge)
+        if (pages.isEmpty()) closeDrawers()
+    }
+    BackHandler(panelVisible || editing || lensPickerOpen || state.monitorPanelOpen || state.whiteBalancePanelOpen) {
+        if (editing) editing = false
+        closeDrawers()
         dispatch(CloseTopBarPanels)
     }
+
+    val drawers = DrawerContext(
+        state = state,
+        dispatch = dispatch,
+        quick = quick.copy(locked = quick.locked || videoLocked),
+        onQuickEvent = onQuickEvent,
+        videoLocked = videoLocked,
+        renderProfiles = renderProfiles,
+        onSelectRenderProfile = onSelectRenderProfile,
+        filmQuick = filmQuick,
+        onFilmEvent = onFilmEvent,
+        onCompareLook = { comparingLook = it; onQuickEvent(CaptureQuickEvent.CompareLook(it)) },
+        onSelectExposureMode = { mode ->
+            dispatch(SetExposureMode(mode))
+            rulers = RulerPanel.Exposure
+        },
+        onOpenMonitoring = { openViewfinderPanel(whiteBalance = false) },
+        onOpenSettings = { closeDrawers(); onOpenSettings() },
+        onOpenRenderer = { closeDrawers(); onOpenRenderer() },
+        onCustomize = { startEditing() },
+        onClose = { closeDrawers() }
+    )
+    val canOpenTop = drawers.usable(arrangement.topDrawer)
+    val canOpenBottom = drawers.usable(arrangement.bottomDrawer)
+    val elements = ElementContext(
+        state = state,
+        dispatch = dispatch,
+        quick = quick.copy(locked = quick.locked || videoLocked),
+        onQuickEvent = onQuickEvent,
+        videoLocked = videoLocked,
+        overPreview = videoBleed,
+        showViewfinderControls = arrangement.viewfinderControls,
+        onToggleViewfinderControls = {
+            val show = !arrangement.viewfinderControls
+            onQuickEvent(CaptureQuickEvent.SetArrangement(arrangement.copy(viewfinderControls = show)))
+            if (!show) dispatch(CloseFocusSelector)
+        },
+        onSelectRulers = { rulers = it },
+        onOpenWhiteBalance = { openViewfinderPanel(whiteBalance = true) },
+        onOpenMonitoring = { openViewfinderPanel(whiteBalance = false) },
+        onOpenMultiframeSettings = onOpenMultiframeSettings,
+        onOpenFilmSimSettings = onOpenFilmSimSettings,
+        onOpenDrawer = { edge, page ->
+            if (if (edge == DrawerEdge.Top) canOpenTop else canOpenBottom) openDrawer(edge, page)
+        }
+    )
 
     val drag = pullDistance
     val targetShift = when {
         drag != null -> drag.roundToInt().coerceIn(0, drawerHeightPx)
-        quickControlsOpen -> drawerHeightPx
+        topOpen -> drawerHeightPx
         else -> 0
     }
-    val drawerShift by animateIntAsState(targetShift, if (drag == null) tween(220) else snap(), label = "quick controls")
+    val drawerShift by animateIntAsState(targetShift, if (drag == null) tween(220) else snap(), label = "top drawer")
 
     BoxWithConstraints(modifier) {
-        val topMonitorHeight = if (prototype) 0.dp else CaptureDimens.MonitorHeight
-        val bottomMonitorHeight = CaptureDimens.MonitorHeight + if (prototype) 0.dp else CaptureDimens.VideoMonitorBottomInset
-        val controlsHeight = when (state.captureLayout) {
-            CaptureControlLayout.Prototype -> PrototypeControlsHeight
-            CaptureControlLayout.Compact -> CaptureDimens.CompactVideoControlsMinimumHeight
-            CaptureControlLayout.Classic -> CaptureDimens.VideoControlsClassicHeight
-        }
-        val viewfinderMaxHeight = (maxHeight - CaptureDimens.TopBarHeight - topMonitorHeight -
-            bottomMonitorHeight - controlsHeight).coerceAtLeast(1.dp)
+        val viewfinderMaxHeight = (maxHeight - CaptureDimens.TopBarHeight - CaptureDimens.MonitorHeight -
+            ControlTrayHeight).coerceAtLeast(1.dp)
         val viewfinderWidth = minOf(maxWidth, viewfinderMaxHeight * .75f)
         val photoFrame = DpSize(viewfinderWidth, viewfinderWidth * 4f / 3f)
-        val maxDrawerHeight = (maxHeight - CaptureDimens.TopBarHeight - 100.dp).coerceIn(140.dp, 372.dp)
+        // A little taller than the bottom drawer; longer pages scroll inside it.
+        val maxDrawerHeight = (maxHeight - CaptureDimens.TopBarHeight - 100.dp).coerceIn(140.dp, ControlTrayHeight + 100.dp)
 
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-            CaptureTopBar(
+            // Minimal keeps the bar's height so the viewfinder never moves.
+            if (minimal && !editing) Spacer(Modifier.fillMaxWidth().height(CaptureDimens.TopBarHeight))
+            else CaptureTopBar(
                 state, dispatch, onOpenSettings, videoLocked = videoLocked,
-                onOpenPrototypeMonitoring = if (prototype) ({ openViewfinderPanel(whiteBalance = false) }) else null,
-                controlsEnabled = !panelVisible
+                onOpenMonitoring = { openViewfinderPanel(whiteBalance = false) },
+                controlsEnabled = !panelVisible && !editing
             )
-            if (!prototype) {
-                Box(Modifier.background(CaptureColors.Surface)) { monitor() }
-            }
-            val body = Modifier.fillMaxWidth().weight(1f)
-            Box(if (prototype) body.clipToBounds().background(Color.Black) else body) {
-                val contentPosition = if (prototype) Modifier.offset { IntOffset(0, drawerShift) } else Modifier
+            Box(Modifier.fillMaxWidth().weight(1f).clipToBounds().background(Color.Black)) {
+                val contentPosition = Modifier.offset { IntOffset(0, drawerShift) }
                 val bodySemantics = if (panelVisible) Modifier.semantics { hideFromAccessibility() } else Modifier
                 Box(Modifier.fillMaxSize().then(contentPosition).then(bodySemantics)) {
                     CaptureViewfinder(
                         state = state,
                         dispatch = dispatch,
                         preview = preview,
-                        renderProfiles = renderProfiles.copy(locked = isVideo && videoLocked),
-                        onSelectRenderProfile = onSelectRenderProfile,
                         modifier = Modifier.viewfinderFrame(videoBleed, viewfinderWidth)
                             .align(Alignment.TopCenter),
                         slotFrame = photoFrame,
-                        forceCompact = isVideo,
-                        forceTonemapStrip = isVideo,
-                        filmQuick = filmQuick,
-                        onFilmEvent = onFilmEvent,
-                        quick = quick.copy(locked = isVideo && videoLocked),
-                        onQuickEvent = onQuickEvent,
-                        showControls = !prototype || showViewfinderControls,
-                        onCompactScrub = if (prototype) ({ prototypeRulers = it }) else null,
-                        onPullProgress = if (prototype) ({ pullDistance = it }) else null,
-                        onPullDown = if (prototype && !panelVisible) {
-                            { openPrototypePanel(PrototypeOverlay.QuickControls) }
+                        quick = quick,
+                        showControls = arrangement.viewfinderControls && !editing && !minimal,
+                        onParamScrub = { rulers = it },
+                        onPullProgress = if (canOpenTop && !editing) ({ pullDistance = it }) else null,
+                        onPullDown = if (!panelVisible && !editing && canOpenTop) {
+                            { openDrawer(DrawerEdge.Top) }
+                        } else null,
+                        onSwipeUp = if (!panelVisible && !editing && canOpenBottom) {
+                            { openDrawer(DrawerEdge.Bottom) }
                         } else null
                     )
                     if (isVideo && videoControls.recording) {
@@ -180,100 +260,111 @@ internal fun PhysicalCaptureLayout(
                             dropped = videoControls.timing?.dropped,
                             orientation = state.orientation,
                             modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
-                            showDropCount = !prototype
+                            showDropCount = false
                         )
                     }
                     // Anchor to the same photo frame in all modes. Standard Video extends behind the tray.
                     Column(Modifier.fillMaxSize()) {
                         Spacer(Modifier.height(photoFrame.height))
-                        val tray = Modifier.fillMaxWidth().weight(1f)
-                        if (prototype) {
-                            PrototypeCaptureControls(
-                                state = state,
-                                dispatch = dispatch,
-                                latestImageUri = latestImageUri,
-                                onOpenLatestImage = onOpenLatestImage,
-                                onOpenRenderer = onOpenRenderer,
-                                onOpenFilmSimSettings = onOpenFilmSimSettings,
-                                onOpenMultiframeSettings = onOpenMultiframeSettings,
-                                onOpenLensSettings = onOpenLensSettings,
-                                onOpenWhiteBalance = { openViewfinderPanel(whiteBalance = true) },
-                                videoControls = videoControls,
-                                onToggleVideoRecording = onToggleVideoRecording,
-                                overlay = videoBleed,
-                                selectedRulers = prototypeRulers,
-                                onSelectRulers = { prototypeRulers = it },
-                                showViewfinderControls = showViewfinderControls,
-                                onToggleViewfinderControls = {
-                                    showViewfinderControls = !showViewfinderControls
-                                    if (!showViewfinderControls) dispatch(CloseFocusSelector)
-                                },
-                                lensPickerOpen = lensPickerOpen,
-                                lensGroups = lensGroups,
-                                preferredLensVariants = quick.prototypeLensVariants,
-                                onOpenLensPicker = {
-                                    dispatch(CloseTopBarPanels)
-                                    dispatch(CloseFocusSelector)
-                                    lensPickerOpen = true
-                                },
-                                onCloseLensPicker = { lensPickerOpen = false },
-                                onPickLensVariant = { lens ->
-                                    onQuickEvent(CaptureQuickEvent.PreferLensVariant(lens))
-                                    if (lens != state.selectedLensId) dispatch(SelectLens(lens))
-                                    lensPickerOpen = false
-                                },
-                                onOpenQuickControls = { openPrototypePanel(PrototypeOverlay.QuickControls) },
-                                modifier = tray
-                            )
-                        } else {
-                            CaptureControls(
-                                state = state,
-                                dispatch = dispatch,
-                                latestImageUri = latestImageUri,
-                                onOpenLatestImage = onOpenLatestImage,
-                                onOpenRenderer = onOpenRenderer,
-                                onOpenFilmSimSettings = onOpenFilmSimSettings,
-                                onOpenMultiframeSettings = onOpenMultiframeSettings,
-                                onOpenLensSettings = onOpenLensSettings,
-                                dcp = quick.dcps.firstOrNull { it.lensId == state.selectedLensId },
-                                onSelectDcp = { file -> onQuickEvent(CaptureQuickEvent.SelectDcp(state.selectedLensId, file)) },
-                                videoControls = videoControls,
-                                onToggleVideoRecording = onToggleVideoRecording,
-                                overlay = videoBleed,
-                                modifier = if (!isVideo && state.captureLayout == CaptureControlLayout.Classic) {
-                                    Modifier.fillMaxWidth().height(controlsHeight)
-                                } else tray
-                            )
-                        }
+                        ControlTray(
+                            context = elements,
+                            latestImageUri = latestImageUri,
+                            onOpenLatestImage = onOpenLatestImage,
+                            onOpenRenderer = onOpenRenderer,
+                            onOpenLensSettings = onOpenLensSettings,
+                            videoControls = videoControls,
+                            onToggleVideoRecording = onToggleVideoRecording,
+                            selectedRulers = rulers,
+                            lensPickerOpen = lensPickerOpen,
+                            lensGroups = lensGroups,
+                            preferredLensVariants = quick.lensVariants,
+                            onOpenLensPicker = {
+                                dispatch(CloseTopBarPanels)
+                                dispatch(CloseFocusSelector)
+                                lensPickerOpen = true
+                            },
+                            onCloseLensPicker = { lensPickerOpen = false },
+                            onPickLensVariant = { lens ->
+                                onQuickEvent(CaptureQuickEvent.PreferLensVariant(lens))
+                                if (lens != state.selectedLensId) dispatch(SelectLens(lens))
+                                lensPickerOpen = false
+                            },
+                            editing = if (editing) SlotEditing(editSlotId?.let(ControlSlot::fromId)) { editSlotId = it.id } else null,
+                            onStartEditing = { startEditing() },
+                            modifier = Modifier.fillMaxWidth().weight(1f)
+                        )
                     }
                 }
-                if (prototype && (panelVisible || drawerShift > 0)) {
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = editing,
+                    modifier = Modifier.align(Alignment.TopCenter),
+                    enter = slideInVertically(tween(220)) { -it },
+                    exit = slideOutVertically(tween(220)) { -it }
+                ) {
+                    CustomizeDrawer(
+                        mode = state.captureMode,
+                        arrangement = arrangement,
+                        selectedSlot = editSlotId?.let(ControlSlot::fromId),
+                        onChange = { onQuickEvent(CaptureQuickEvent.SetArrangement(it)) },
+                        onDeselect = { editSlotId = null },
+                        onDone = { editing = false },
+                        modifier = Modifier.fillMaxWidth().heightIn(max = minOf(maxDrawerHeight, photoFrame.height))
+                    )
+                }
+                if (topOpen || drawerShift > 0) {
                     Box(
                         Modifier.matchParentSize().background(Color.Black.copy(alpha = .28f))
-                            .then(if (quickControlsOpen) Modifier.prototypeVerticalSwipe(false) { closePrototypePanels() } else Modifier)
+                            .then(if (topOpen) Modifier.verticalSwipe(false) { closeDrawers() } else Modifier)
                             .captureClickable(
                                 shape = RectangleShape,
-                                onClick = { closePrototypePanels() }
+                                onClick = { closeDrawers() }
                             )
-                            .testTag(CaptureTestTags.prototypePanelItem("panel_scrim"))
+                            .testTag(CaptureTestTags.panelItem("panel_scrim"))
                             .semantics { contentDescription = "Close capture panel" }
                     )
                 }
-                if (prototype && (quickControlsOpen || drag != null || drawerShift > 0)) {
-                    PrototypeQuickControls(
-                        state = state,
-                        dispatch = dispatch,
-                        videoLocked = videoLocked,
-                        onClose = { closePrototypePanels() },
-                        onAutoExposure = {
-                            dispatch(SetExposureMode(ExposureMode.Auto))
-                            prototypeRulers = PrototypeRulerPanel.Exposure
-                            closePrototypePanels()
-                        },
-                        onOpenWhiteBalance = { openViewfinderPanel(whiteBalance = true) },
-                        onOpenMonitoring = { openViewfinderPanel(whiteBalance = false) },
-                        onOpenSettings = { closePrototypePanels(); onOpenSettings() },
-                        onOpenRenderer = { closePrototypePanels(); onOpenRenderer() },
+                if (comparingLook) {
+                    // So it is obvious the preview is showing the look without your changes.
+                    Box(Modifier.align(Alignment.TopCenter).padding(top = 12.dp).testTag(CaptureTestTags.panelItem("look_compare_badge"))
+                        .background(Color.Black.copy(alpha = .62f), RoundedCornerShape(14.dp))
+                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                    ) { CaptureText("Before", LabelColor, size = 12, emphasized = true, overPreview = true) }
+                }
+                if (bottomOpen) {
+                    // Like the top drawer's scrim, but clear, so the look being edited stays visible: a tap or a
+                    // swipe down anywhere above the drawer closes it.
+                    Box(
+                        Modifier.matchParentSize()
+                            .verticalSwipe(true) { closeDrawers() }
+                            .captureClickable(shape = RectangleShape, onClick = { closeDrawers() })
+                            .testTag(CaptureTestTags.panelItem("bottom_scrim"))
+                            .semantics { contentDescription = "Close bottom drawer" }
+                    )
+                }
+                Box(Modifier.matchParentSize()) {
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = bottomOpen && arrangement.bottomDrawer.isNotEmpty(),
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                        enter = slideInVertically(tween(220)) { it },
+                        exit = slideOutVertically(tween(220)) { it }
+                    ) {
+                        CaptureDrawer(
+                            edge = DrawerEdge.Bottom,
+                            pages = arrangement.bottomDrawer,
+                            context = drawers,
+                            initialPage = bottomPageId?.let(DrawerPage::fromId),
+                            onPageChange = { bottomPageId = it.id },
+                            modifier = Modifier.fillMaxWidth().height(LookPageHeight)
+                        )
+                    }
+                }
+                if ((topOpen || drag != null || drawerShift > 0) && arrangement.topDrawer.isNotEmpty()) {
+                    CaptureDrawer(
+                        edge = DrawerEdge.Top,
+                        pages = arrangement.topDrawer,
+                        context = drawers,
+                        initialPage = topPageId?.let(DrawerPage::fromId),
+                        onPageChange = { topPageId = it.id },
                         modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().heightIn(max = maxDrawerHeight)
                             .onSizeChanged { drawerHeightPx = it.height }
                             .offset { IntOffset(0, drawerShift - drawerHeightPx) }
@@ -282,15 +373,11 @@ internal fun PhysicalCaptureLayout(
             }
             Box(
                 Modifier.fillMaxWidth().height(CaptureDimens.MonitorHeight)
-                    .background(if (prototype) Color.Black else CaptureColors.Surface)
+                    .background(Color.Black)
             ) {
-                when {
-                    isVideo && (!prototype || videoControls.recording) ->
-                        VideoTimingMonitor(videoControls, showAudioMeter = !prototype)
-                    prototype -> monitor()
-                }
+                if (isVideo && videoControls.recording) VideoTimingMonitor(videoControls, showAudioMeter = false)
+                else if (!minimal || editing) monitor()
             }
-            if (!prototype) Spacer(Modifier.height(CaptureDimens.VideoMonitorBottomInset))
         }
     }
 }

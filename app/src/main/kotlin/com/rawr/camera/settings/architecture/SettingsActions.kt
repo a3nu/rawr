@@ -1,6 +1,5 @@
 package com.rawr.camera.settings.architecture
 
-import com.rawr.camera.model.CaptureControlLayout
 import com.rawr.camera.model.ControlSurfaceStyle
 import com.rawr.camera.model.GridMode
 import com.rawr.camera.model.ImageToneState
@@ -62,13 +61,11 @@ data class SetLocalTone(val mode: PhotoToneMapping? = null, val shadowsEv: Float
 
 data class SetControlSurfaceStyle(val style: ControlSurfaceStyle) : SettingsApplicationAction
 
-data class SetCaptureControlLayout(val layout: CaptureControlLayout) : SettingsApplicationAction
 
 data class SetGridMode(val value: GridMode) : SettingsApplicationAction
 
 data class SetViewfinderDivisor(val divisor: Int) : SettingsApplicationAction
 
-data class SetShowDcpQuickSelect(val enabled: Boolean) : SettingsApplicationAction
 
 data class SetLevelMeter(val enabled: Boolean) : SettingsApplicationAction
 

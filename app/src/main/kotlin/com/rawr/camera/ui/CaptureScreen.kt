@@ -1,5 +1,6 @@
 package com.rawr.camera.ui
 
+import androidx.compose.material3.MaterialTheme
 import android.net.Uri
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Surface
@@ -11,11 +12,12 @@ import com.rawr.camera.architecture.CaptureDispatch
 import com.rawr.camera.architecture.CaptureFilmEvent
 import com.rawr.camera.architecture.CaptureQuickEvent
 import com.rawr.camera.model.ViewfinderQuickState
-import com.rawr.camera.model.CaptureControlLayout
 import com.rawr.camera.model.CaptureUiState
 import com.rawr.camera.model.FilmSimQuickState
 import com.rawr.camera.model.RenderProfileQuickState
 import com.rawr.camera.model.monitorProjection
+import com.rawr.camera.ui.controls.VideoControlState
+import com.rawr.camera.ui.viewfinder.ExposureMonitor
 
 @Composable
 fun CaptureScreen(
@@ -41,14 +43,16 @@ fun CaptureScreen(
     onToggleVideoRecording: () -> Unit = {}
 ) {
     val haptics = rememberCaptureHaptics()
+    val accent = Color(quick.arrangement.glow.argb)
     CompositionLocalProvider(
         LocalControlSurfaceStyle provides state.controlSurfaceStyle,
-        LocalCaptureHaptics provides haptics
+        LocalCaptureHaptics provides haptics,
+        LocalCaptureAccent provides accent
     ) {
         CaptureStateHaptics(state)
-        val prototype = state.captureLayout == CaptureControlLayout.Prototype
-        val background = if (prototype) Color.Black else CaptureColors.Background
-        Surface(modifier.fillMaxSize(), color = background) {
+        // Material parts of the screen (menus, switches) use the chosen accent too.
+        MaterialTheme(colorScheme = MaterialTheme.colorScheme.copy(primary = accent, secondary = CaptureColors.AccentSoft)) {
+        Surface(modifier.fillMaxSize(), color = Color.Black) {
             PhysicalCaptureLayout(
                 state = state,
                 dispatch = dispatch,
@@ -75,6 +79,7 @@ fun CaptureScreen(
                         .statusBarsPadding()
                         .navigationBarsPadding()
             )
+        }
         }
     }
 }

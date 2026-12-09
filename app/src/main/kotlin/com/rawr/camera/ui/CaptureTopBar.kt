@@ -3,12 +3,7 @@ package com.rawr.camera.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import com.rawr.camera.ui.icons.Icons
-import com.rawr.camera.ui.icons.outlined.AspectRatio
-import com.rawr.camera.ui.icons.outlined.Hd
-import com.rawr.camera.ui.icons.outlined.HighQuality
 import com.rawr.camera.ui.icons.outlined.Settings
-import com.rawr.camera.ui.icons.outlined.SlowMotionVideo
-import com.rawr.camera.ui.icons.outlined.Thermostat
 import com.rawr.camera.ui.icons.outlined.Timer
 import com.rawr.camera.ui.icons.outlined.TimerOff
 import com.rawr.camera.ui.icons.outlined.Visibility
@@ -17,7 +12,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -32,15 +26,9 @@ import com.rawr.camera.architecture.CancelSelfTimer
 import com.rawr.camera.architecture.CaptureDispatch
 import com.rawr.camera.architecture.CycleOutputFormat
 import com.rawr.camera.architecture.CycleSelfTimer
-import com.rawr.camera.architecture.CycleVideoFps
-import com.rawr.camera.architecture.CycleVideoResolution
-import com.rawr.camera.architecture.ToggleMonitorPanel
-import com.rawr.camera.architecture.ToggleWhiteBalancePanel
 import com.rawr.camera.model.CaptureMode
 import com.rawr.camera.model.CaptureUiState
-import com.rawr.camera.model.WhiteBalanceMode
 import com.rawr.camera.settings.model.SelfTimer
-import com.rawr.camera.video.VideoResolutionMode
 
 @Composable
 internal fun CaptureTopBar(
@@ -48,51 +36,19 @@ internal fun CaptureTopBar(
     dispatch: CaptureDispatch,
     onOpenSettings: () -> Unit,
     videoLocked: Boolean = false,
-    onOpenPrototypeMonitoring: (() -> Unit)? = null,
+    onOpenMonitoring: () -> Unit,
     controlsEnabled: Boolean = true
 ) {
     val haptics = LocalCaptureHaptics.current
-    val prototype = onOpenPrototypeMonitoring != null
-    val font = if (prototype) PrototypeLabelStyle.fontFamily else CaptureMono
+    val font = CaptureLabelStyle.fontFamily
     Row(
         Modifier
             .fillMaxWidth()
-            .background(if (prototype) Color.Black else CaptureColors.Surface)
+            .background(Color.Black)
             .height(CaptureDimens.TopBarHeight),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (state.captureMode == CaptureMode.Video) {
-            if (!prototype) {
-                TopBarSlot {
-                    VideoTopBarChoice(
-                        icon = state.videoResolution.topBarIcon(),
-                        label = state.videoResolution.topBarLabel(),
-                        testTag = CaptureTestTags.TOPBAR_VIDEO_RESOLUTION,
-                        description = "Video resolution ${state.videoResolution.label}. Tap to change.",
-                        enabled = controlsEnabled && !videoLocked,
-                        orientation = state.orientation,
-                        rotateLabel = false,
-                        onClick = {
-                            haptics.selection()
-                            dispatch(CycleVideoResolution)
-                        }
-                    )
-                }
-                TopBarSlot {
-                    VideoTopBarChoice(
-                        icon = Icons.Outlined.SlowMotionVideo,
-                        label = "${state.videoFps}",
-                        testTag = CaptureTestTags.TOPBAR_VIDEO_FPS,
-                        description = "Video frame rate ${state.videoFps} fps. Tap to change.",
-                        enabled = controlsEnabled && !videoLocked,
-                        orientation = state.orientation,
-                        onClick = {
-                            haptics.selection()
-                            dispatch(CycleVideoFps)
-                        }
-                    )
-                }
-            }
             TopBarSlot {
                 TextButton(
                     onClick = { haptics.selection(); dispatch(com.rawr.camera.architecture.ToggleVideoLog) },
@@ -148,37 +104,13 @@ internal fun CaptureTopBar(
         TopBarSlot {
             SelfTimerTopBarChoice(state, dispatch, enabled = controlsEnabled, font = font)
         }
-        if (!prototype) TopBarSlot {
-            IconToggleButton(
-                checked =
-                    state.whiteBalancePanelOpen ||
-                        state.whiteBalanceMode != WhiteBalanceMode.Auto,
-                onCheckedChange = {
-                    haptics.selection()
-                    dispatch(ToggleWhiteBalancePanel)
-                },
-                modifier = Modifier.testTag(CaptureTestTags.TOPBAR_WHITE_BALANCE)
-                    .semantics { contentDescription = "White balance" },
-                colors =
-                    IconButtonDefaults.iconToggleButtonColors(
-                        contentColor = CaptureColors.Muted,
-                        checkedContentColor = CaptureColors.Accent
-                    )
-            ) {
-                Icon(
-                    Icons.Outlined.Thermostat,
-                    contentDescription = null,
-                    modifier = Modifier.size(22.dp).uprightInLandscape(state.orientation)
-                )
-            }
-        }
         TopBarSlot {
             IconToggleButton(
                 checked = state.monitorPanelOpen || state.armedOverlays.isNotEmpty() ||
                     state.falseColorManual || state.activeScopes.isNotEmpty(),
                 onCheckedChange = {
                     haptics.selection()
-                    if (onOpenPrototypeMonitoring != null) onOpenPrototypeMonitoring() else dispatch(ToggleMonitorPanel)
+                    onOpenMonitoring()
                 },
                 enabled = controlsEnabled,
                 modifier = Modifier.testTag(CaptureTestTags.TOPBAR_MONITOR)
@@ -213,57 +145,6 @@ internal fun CaptureTopBar(
                     modifier = Modifier.size(21.dp).uprightInLandscape(state.orientation)
                 )
             }
-        }
-    }
-}
-
-private fun VideoResolutionMode.topBarIcon(): ImageVector = when (this) {
-    VideoResolutionMode.HD1080 -> Icons.Outlined.Hd
-    VideoResolutionMode.UHD4K -> Icons.Outlined.HighQuality
-    VideoResolutionMode.OPEN_GATE -> Icons.Outlined.AspectRatio
-}
-
-private fun VideoResolutionMode.topBarLabel(): String = when (this) {
-    VideoResolutionMode.HD1080 -> "1080p"
-    VideoResolutionMode.UHD4K -> "4K"
-    VideoResolutionMode.OPEN_GATE -> "OPEN"
-}
-
-@Composable
-private fun VideoTopBarChoice(
-    icon: ImageVector,
-    label: String,
-    testTag: String,
-    description: String,
-    enabled: Boolean,
-    orientation: com.rawr.camera.model.Orientation,
-    rotateLabel: Boolean = true,
-    onClick: () -> Unit
-) {
-    TextButton(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = Modifier.size(48.dp).testTag(testTag)
-            .semantics { contentDescription = description },
-        contentPadding = PaddingValues(0.dp)
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(
-                icon,
-                contentDescription = null,
-                tint = if (enabled) CaptureColors.Accent else CaptureColors.Muted,
-                modifier = Modifier.size(20.dp).uprightInLandscape(orientation)
-            )
-            Text(
-                label,
-                color = if (enabled) CaptureColors.Accent else CaptureColors.Muted,
-                fontFamily = CaptureMono,
-                fontSize = 8.sp,
-                lineHeight = 8.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                modifier = if (rotateLabel) Modifier.uprightInLandscape(orientation) else Modifier
-            )
         }
     }
 }

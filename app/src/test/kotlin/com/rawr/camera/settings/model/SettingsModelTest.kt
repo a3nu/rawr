@@ -1,7 +1,6 @@
 package com.rawr.camera.settings.model
 
 import com.rawr.camera.model.ControlSurfaceStyle
-import com.rawr.camera.model.CaptureControlLayout
 import com.rawr.camera.model.GridMode
 import com.rawr.camera.model.OverlayMode
 import com.rawr.camera.model.ScopeType
@@ -91,11 +90,9 @@ class SettingsModelTest {
         assertEquals("fps.12", v.autoMinFpsId)
         assertFalse(v.aePriorityDisabled)
         // Display.
-        assertEquals(CaptureControlLayout.Compact, v.captureControlLayout)
         assertEquals(ControlSurfaceStyle.Basic, v.controlSurfaceStyle)
         assertEquals(GridMode.Thirds, v.gridMode)
         assertEquals(2, v.viewfinderDivisor)
-        assertTrue(v.showDcpQuickSelect)
         // Output.
         assertEquals("dng.lossless", v.dngCompressionId)
         assertEquals(98f, v.imageTone.jpegQuality)
@@ -434,15 +431,6 @@ class SettingsModelTest {
         val controller = PersistentSettingsController()
         controller.dispatch(SetGridMode(GridMode.Cross))
         assertEquals(GridMode.Cross, controller.state.value.values.gridMode)
-    }
-
-    @Test fun dcpQuickSelectIsShownByDefaultAndHidesTheCaptureShortcut() {
-        val controller = PersistentSettingsController()
-        assertTrue(controller.state.value.values.showDcpQuickSelect)
-        controller.dispatch(SetShowDcpQuickSelect(false))
-        val values = controller.state.value.values
-        assertFalse(values.showDcpQuickSelect)
-        assertTrue(values.toViewfinderQuickState().dcps.isEmpty())
     }
 
     @Test fun levelMeterIsOffByDefaultAndReachesTheViewfinder() {

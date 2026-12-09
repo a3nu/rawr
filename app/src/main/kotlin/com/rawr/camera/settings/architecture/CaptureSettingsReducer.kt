@@ -63,19 +63,12 @@ internal fun reduceCaptureSettings(
         state.withValues(state.values.copy(lensProfiles = action.lenses))
     }
 
-    is SetCaptureControlLayout -> {
-        state.withValues(state.values.copy(captureControlLayout = action.layout))
-    }
-
     is SetGridMode -> {
         state.withValues(state.values.copy(gridMode = action.value))
     }
 
     is SetViewfinderDivisor -> {
         state.withValues(state.values.copy(viewfinderDivisor = action.divisor.coerceIn(1, 4)))
-    }
-    is SetShowDcpQuickSelect -> {
-        state.withValues(state.values.copy(showDcpQuickSelect = action.enabled))
     }
     is SetLevelMeter -> {
         state.withValues(state.values.copy(levelMeterEnabled = action.enabled))
