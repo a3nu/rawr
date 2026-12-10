@@ -22,9 +22,6 @@ import com.rawr.camera.settings.model.stillSequence
 import com.rawr.camera.settings.model.validateLensProfile
 import com.rawr.camera.settings.model.CompositionCrop
 import com.rawr.camera.settings.model.CompositionPreset
-import com.rawr.camera.settings.model.FramelineStyle
-import com.rawr.camera.settings.model.FramelineColour
-import com.rawr.camera.settings.model.FramelineThickness
 import org.json.JSONObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -51,15 +48,18 @@ class LensProfileCodecTest {
     fun compositionSettingsRoundTripWithoutChangingNativeRoute() {
         val base = LensProfile("35", "3")
         val crop = CompositionCrop(true, listOf(CompositionPreset(127, "44.5"), CompositionPreset(143, "50"),
-            CompositionPreset(200, "70")), FramelineStyle.Dashed, FramelineColour.Yellow, FramelineThickness.Thick, 40)
+            CompositionPreset(200, "70")))
         val lens = base.image { copy(compositionCrop = crop) }
         roundTrips(lens)
         assertEquals(LensProfileCodec.encode(listOf(base), enabledOnly = true),
             LensProfileCodec.encode(listOf(lens), enabledOnly = true))
         assertEquals(CompositionCrop(), LensProfileCodec.decodeBackup(LensProfileCodec.encode(listOf(base))).single().image.compositionCrop)
         val encoded = JSONObject(LensProfileCodec.encode(listOf(lens)))
-        encoded.getJSONArray("lenses").getJSONObject(0).getJSONObject("image").getJSONObject("compositionCrop")
-            .getJSONArray("presets").getJSONObject(0).put("factor100", 201)
+        val composition = encoded.getJSONArray("lenses").getJSONObject(0).getJSONObject("image").getJSONObject("compositionCrop")
+        assertEquals(setOf("enabled", "presets"), composition.keys().asSequence().toSet())
+        composition.put("style", "Dashed").put("colour", "Yellow").put("thickness", "Thick").put("dimPercent", 40)
+        assertEquals(crop, LensProfileCodec.decodeBackup(encoded.toString()).single().image.compositionCrop)
+        composition.getJSONArray("presets").getJSONObject(0).put("factor100", 201)
         assertFailsWith<IllegalArgumentException> { LensProfileCodec.decodeBackup(encoded.toString()) }
         assertEquals(CompositionCrop(), LensProfileCodec.decode(encoded.toString())!!.single().image.compositionCrop)
     }

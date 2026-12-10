@@ -1,5 +1,7 @@
 package com.rawr.camera.settings.architecture
 
+import com.rawr.camera.settings.model.CompositionAppearance
+import com.rawr.camera.settings.model.FramelineStyle
 import com.rawr.camera.settings.model.LensProfile
 import com.rawr.camera.settings.model.SettingsDestination
 import com.rawr.camera.settings.model.SettingsSection
@@ -54,6 +56,15 @@ class LensSettingsTest {
         assertEquals(SettingsDestination.Section(SettingsSection.Lens), controller.state.value.presentation.destination)
         controller.dispatch(NavigateBack)
         assertEquals(SettingsDestination.Section(SettingsSection.Capture), controller.state.value.presentation.destination)
+    }
+
+    @Test
+    fun compositionAppearanceIsGlobal() {
+        val controller = PersistentSettingsController()
+        val appearance = CompositionAppearance(style = FramelineStyle.Solid, dimPercent = 40)
+        controller.dispatch(SetCompositionAppearance(appearance))
+        controller.dispatch(SetLensProfiles(list))
+        assertEquals(appearance, controller.state.value.values.compositionAppearance)
     }
 
     @Test

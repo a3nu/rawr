@@ -10,13 +10,21 @@ enum class FramelineStyle { None, Solid, Dotted, Dashed }
 enum class FramelineColour { White, Black, Yellow }
 enum class FramelineThickness { Thin, Medium, Thick }
 
-data class CompositionCrop(
-    val enabled: Boolean = false,
-    val presets: List<CompositionPreset> = emptyList(),
+/** Global visual preferences, shared by all lenses and crop presets. */
+data class CompositionAppearance(
     val style: FramelineStyle = FramelineStyle.Dotted,
     val colour: FramelineColour = FramelineColour.White,
     val thickness: FramelineThickness = FramelineThickness.Thin,
     val dimPercent: Int = 25
+) {
+    fun sanitized(): CompositionAppearance = copy(
+        dimPercent = dimPercent.takeIf { it in 0..100 && it % 5 == 0 } ?: 25
+    )
+}
+
+data class CompositionCrop(
+    val enabled: Boolean = false,
+    val presets: List<CompositionPreset> = emptyList()
 ) {
     fun problems(): List<String> = buildList {
         if (presets.size > 3) add("At most three composition presets are supported")
@@ -25,7 +33,6 @@ data class CompositionCrop(
             if (p.factor100 !in 110..200) add("Preset ${index + 1}: factor must be 1.10–2.00")
             if (p.label.isBlank() || p.label.length > 12) add("Preset ${index + 1}: label must be 1–12 characters")
         }
-        if (dimPercent !in 0..100 || dimPercent % 5 != 0) add("Outside dimming must be 0–100% in steps of 5")
     }
 }
 

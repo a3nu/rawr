@@ -1,5 +1,6 @@
 package com.rawr.camera.settings.preferences
 
+import com.rawr.camera.settings.model.CompositionAppearance
 import com.rawr.camera.settings.model.AgxCatalog
 import com.rawr.camera.settings.model.AgxParameter
 import com.rawr.camera.settings.model.AgxPreset
@@ -508,6 +509,12 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
             saveBaseDng = p[Keys.saveBaseDng] ?: true,
             gridMode = enumOrDefault(p[Keys.gridMode], d.gridMode),
             compositionGridInside = p[Keys.compositionGridInside] ?: d.compositionGridInside,
+            compositionAppearance = CompositionAppearance(
+                style = enumOrDefault(p[Keys.compositionStyle], d.compositionAppearance.style),
+                colour = enumOrDefault(p[Keys.compositionColour], d.compositionAppearance.colour),
+                thickness = enumOrDefault(p[Keys.compositionThickness], d.compositionAppearance.thickness),
+                dimPercent = p[Keys.compositionDimming] ?: d.compositionAppearance.dimPercent
+            ).sanitized(),
             levelMeterEnabled = p[Keys.levelMeterEnabled] ?: d.levelMeterEnabled,
             armedOverlays = decodeArmedOverlays(p, d.armedOverlays),
             falseColorManual = p[Keys.falseColorManual] ?: d.falseColorManual,
@@ -719,6 +726,10 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         p[Keys.saveBaseDng] = v.saveBaseDng
         p[Keys.gridMode] = v.gridMode.name
         p[Keys.compositionGridInside] = v.compositionGridInside
+        p[Keys.compositionStyle] = v.compositionAppearance.style.name
+        p[Keys.compositionColour] = v.compositionAppearance.colour.name
+        p[Keys.compositionThickness] = v.compositionAppearance.thickness.name
+        p[Keys.compositionDimming] = v.compositionAppearance.sanitized().dimPercent
         // Placing the DCP element on the capture screen replaced this switch.
         p.remove(Keys.showDcpQuickSelect)
         p[Keys.levelMeterEnabled] = v.levelMeterEnabled
@@ -1018,6 +1029,10 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         val saveBaseDng = booleanPreferencesKey("capture_save_base_dng")
         val gridMode = stringPreferencesKey("capture_grid_mode")
         val compositionGridInside = booleanPreferencesKey("composition_grid_inside")
+        val compositionStyle = stringPreferencesKey("composition_frameline_style")
+        val compositionColour = stringPreferencesKey("composition_frameline_colour")
+        val compositionThickness = stringPreferencesKey("composition_frameline_thickness")
+        val compositionDimming = intPreferencesKey("composition_outside_dimming")
         val showDcpQuickSelect = booleanPreferencesKey("capture_show_dcp_quick_select")
         val levelMeterEnabled = booleanPreferencesKey("capture_level_meter")
         val overlayMode = stringPreferencesKey("capture_overlay_mode")

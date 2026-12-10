@@ -15,6 +15,7 @@ import com.rawr.camera.settings.model.*
 
 @Composable
 internal fun DisplayControlsSettings(state: SettingsUiState, dispatch: SettingsDispatch) {
+    val appearance = state.values.compositionAppearance
     SettingsPageContainer(testTag = SettingsTestTags.sectionRoot("DisplayControls")) {
         SettingsGroup {
             GridModeSettingsRow(state.values.gridMode) { dispatch.invoke(SetGridMode(it)) }
@@ -52,6 +53,27 @@ internal fun DisplayControlsSettings(state: SettingsUiState, dispatch: SettingsD
                     dispatch.invoke(OpenSection(SettingsSection.ControlStyle))
                 }
             )
+        }
+        SettingsGroup(title = "Composition crop", description = "Frameline appearance is shared across all lenses.") {
+            DropdownChoiceRow("Frameline style", appearance.style, FramelineStyle.entries, { it.name },
+                testTag = SettingsTestTags.row("DisplayControls", "composition_style")) {
+                dispatch.invoke(SetCompositionAppearance(appearance.copy(style = it)))
+            }
+            SettingDivider()
+            DropdownChoiceRow("Frameline colour", appearance.colour, FramelineColour.entries, { it.name },
+                testTag = SettingsTestTags.row("DisplayControls", "composition_colour")) {
+                dispatch.invoke(SetCompositionAppearance(appearance.copy(colour = it)))
+            }
+            SettingDivider()
+            DropdownChoiceRow("Frameline thickness", appearance.thickness, FramelineThickness.entries, { it.name },
+                testTag = SettingsTestTags.row("DisplayControls", "composition_thickness")) {
+                dispatch.invoke(SetCompositionAppearance(appearance.copy(thickness = it)))
+            }
+            SettingDivider()
+            DropdownChoiceRow("Outside dimming", appearance.dimPercent, (0..100 step 5).toList(), { "$it%" },
+                testTag = SettingsTestTags.row("DisplayControls", "composition_dimming")) {
+                dispatch.invoke(SetCompositionAppearance(appearance.copy(dimPercent = it)))
+            }
         }
     }
 }

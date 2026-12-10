@@ -13,7 +13,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.rawr.camera.model.CaptureUiState
 import com.rawr.camera.model.compositionBounds
-import com.rawr.camera.settings.model.CompositionCrop
+import com.rawr.camera.settings.model.CompositionAppearance
 import com.rawr.camera.settings.model.CompositionPreset
 import com.rawr.camera.settings.model.FramelineColour
 import com.rawr.camera.settings.model.FramelineStyle
@@ -23,7 +23,7 @@ import com.rawr.camera.ui.CaptureTestTags
 /** Draw-only overlay: AF/AE and the preview surface remain exactly as upstream. */
 @Composable
 internal fun CompositionFramelines(
-    state: CaptureUiState, config: CompositionCrop, preset: CompositionPreset, modifier: Modifier
+    state: CaptureUiState, config: CompositionAppearance, preset: CompositionPreset, modifier: Modifier
 ) {
     Canvas(modifier.testTag(CaptureTestTags.COMPOSITION_FRAMELINES)) {
         val rawWidth = state.compositionPreviewWidth

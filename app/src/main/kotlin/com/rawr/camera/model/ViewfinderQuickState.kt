@@ -1,5 +1,6 @@
 package com.rawr.camera.model
 
+import com.rawr.camera.settings.model.CompositionAppearance
 import com.rawr.camera.settings.model.AntiFlicker
 import com.rawr.camera.settings.model.HighlightProtection
 import com.rawr.camera.settings.model.RawrAeSettings
@@ -56,7 +57,8 @@ data class ViewfinderQuickState(
     val lensVariants: Map<String, String> = emptyMap(),
     val arrangement: ControlArrangement = ControlArrangement.Default,
     val compositionProfiles: Map<String, com.rawr.camera.settings.model.LensProfile> = emptyMap(),
-    val compositionGridInside: Boolean = false
+    val compositionGridInside: Boolean = false,
+    val compositionAppearance: CompositionAppearance = CompositionAppearance()
 ) {
     val rawrAeEnabled: Boolean get() = rawrAe.enabled
     val metering: RawrMetering get() = rawrAe.metering
@@ -78,6 +80,7 @@ internal fun SettingsValues.toViewfinderQuickState(
         arrangement = controlArrangement,
         compositionProfiles = (lensProfiles ?: deviceDefaults).filter { it.enabled && it.image.compositionCrop.enabled }.associateBy { it.name },
         compositionGridInside = compositionGridInside,
+        compositionAppearance = compositionAppearance,
         dcps = (lensProfiles ?: deviceDefaults).map { DcpQuickState(it.name, it.image.availableDcps, it.image.dcp?.file) },
         levelMeterEnabled = levelMeterEnabled,
         rawrAe = rawrAe,

@@ -67,8 +67,8 @@ internal fun CaptureViewfinder(
         val compositionProfile = quick.compositionProfiles[state.selectedLensId]
         val compositionConfig = compositionProfile?.image?.compositionCrop
         val compositionPreset = state.compositionPreset(state.selectedLensId, compositionConfig)
-        if (compositionPreset != null && compositionConfig != null) {
-            CompositionFramelines(state, compositionConfig, compositionPreset, Modifier.matchParentSize())
+        if (compositionPreset != null) {
+            CompositionFramelines(state, quick.compositionAppearance, compositionPreset, Modifier.matchParentSize())
         }
         GridOverlay(state.grid, Modifier.matchParentSize(), clearCenter = quick.levelMeterEnabled,
             composition = if (quick.compositionGridInside) compositionPreset else null,

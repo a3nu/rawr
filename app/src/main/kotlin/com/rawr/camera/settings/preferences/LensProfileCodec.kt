@@ -41,9 +41,6 @@ import com.rawr.camera.settings.model.VendorKeyScope
 import com.rawr.camera.settings.model.VendorKeyType
 import com.rawr.camera.settings.model.CompositionCrop
 import com.rawr.camera.settings.model.CompositionPreset
-import com.rawr.camera.settings.model.FramelineStyle
-import com.rawr.camera.settings.model.FramelineColour
-import com.rawr.camera.settings.model.FramelineThickness
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -660,9 +657,7 @@ internal object LensProfileCodec {
     }
 
     private fun encodeComposition(crop: CompositionCrop): JSONObject = JSONObject()
-        .put("enabled", crop.enabled).put("style", crop.style.name)
-        .put("colour", crop.colour.name).put("thickness", crop.thickness.name)
-        .put("dimPercent", crop.dimPercent)
+        .put("enabled", crop.enabled)
         .put("presets", JSONArray().apply {
             crop.presets.forEach { put(JSONObject().put("factor100", it.factor100).put("label", it.label)) }
         })
@@ -682,11 +677,7 @@ internal object LensProfileCodec {
                 val preset = presets.getJSONObject(index)
                 require(preset.get("label") is String)
                 CompositionPreset(integer(preset, "factor100"), preset.getString("label"))
-            },
-            style = FramelineStyle.valueOf(o.getString("style")),
-            colour = FramelineColour.valueOf(o.getString("colour")),
-            thickness = FramelineThickness.valueOf(o.getString("thickness")),
-            dimPercent = integer(o, "dimPercent")
+            } // Legacy per-lens appearance fields are intentionally ignored.
         )
         require(crop.problems().isEmpty())
         return crop

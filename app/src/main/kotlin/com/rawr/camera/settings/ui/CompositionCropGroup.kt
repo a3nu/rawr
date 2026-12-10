@@ -32,18 +32,7 @@ internal fun CompositionCropGroup(crop: CompositionCrop, onChange: (CompositionC
             SettingDivider()
             SettingsRow("Add crop preset", "${crop.presets.size}/3", enabled = crop.presets.size < 3,
                 testTag = lensEditorTag("composition_add"), onClick = { editing = -1 })
-            SettingDivider()
-            DropdownChoiceRow("Frameline style", crop.style, FramelineStyle.entries, { it.name },
-                testTag = lensEditorTag("composition_style")) { onChange(crop.copy(style = it)) }
-            SettingDivider()
-            DropdownChoiceRow("Frameline colour", crop.colour, FramelineColour.entries, { it.name },
-                testTag = lensEditorTag("composition_colour")) { onChange(crop.copy(colour = it)) }
-            SettingDivider()
-            DropdownChoiceRow("Frameline thickness", crop.thickness, FramelineThickness.entries, { it.name },
-                testTag = lensEditorTag("composition_thickness")) { onChange(crop.copy(thickness = it)) }
-            SettingDivider()
-            DropdownChoiceRow("Outside dimming", crop.dimPercent, (0..100 step 5).toList(), { "$it%" },
-                testTag = lensEditorTag("composition_dimming")) { onChange(crop.copy(dimPercent = it)) }
+
         }
     }
     editing?.let { index ->

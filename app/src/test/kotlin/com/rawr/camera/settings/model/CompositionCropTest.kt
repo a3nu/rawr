@@ -24,6 +24,7 @@ class CompositionCropTest {
         assertTrue(valid.copy(presets = emptyList()).problems().isNotEmpty())
         assertTrue(valid.copy(presets = List(4) { CompositionPreset(127, "44.5") }).problems().isNotEmpty())
         assertTrue(valid.copy(presets = listOf(CompositionPreset(201, "70"))).problems().isNotEmpty())
-        assertTrue(valid.copy(dimPercent = 24).problems().isNotEmpty())
+        assertEquals(25, CompositionAppearance(dimPercent = 24).sanitized().dimPercent)
+        assertEquals(40, CompositionAppearance(dimPercent = 40).sanitized().dimPercent)
     }
 }
