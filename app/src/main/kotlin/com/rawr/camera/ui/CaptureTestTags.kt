@@ -12,7 +12,6 @@ import com.rawr.camera.model.CaptureElement
 object CaptureTestTags {
     const val VIEWFINDER = "capture_viewfinder"
     const val COMPOSITION_FRAMELINES = "capture_composition_framelines"
-    const val COMPOSITION_MP = "capture_composition_mp"
     const val LEVEL_METER = "capture_level_meter"
     const val DCP_PROFILE = "capture_dcp_profile"
     fun dcpOption(file: String?): String = "capture_dcp_${file ?: "default"}"

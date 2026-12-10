@@ -24,7 +24,7 @@ allowing photographers to see beyond the frame.
   Single-tap lens selection and long-press lens settings remain available.
 - Global frameline appearance: solid, dotted, dashed or none; white, black, yellow, green, red
   or blue; three thicknesses; and outside dimming from 0% to 100% in 5% increments.
-- Full-frame or crop-aligned grid, estimated effective megapixels, and optional per-lens
+- Full-frame or crop-aligned grid and optional per-lens
   composition memory across app launches.
 - Reversible DNG cropping via `DefaultUserCrop` and Adobe Camera Raw XMP crop metadata,
   retaining the original RAW pixel data and physical focal length metadata.

@@ -45,20 +45,3 @@ internal fun compositionBounds(width: Float, height: Float, rawWidth: Int, rawHe
         width / 2 + halfWidth, height / 2 + halfHeight)
 }
 
-/** Estimate from the configured full-size stream (or current normal RAW stream).
- *  Full-size fallbacks and DNG active area can change the actual final pixel count. */
-internal fun CaptureUiState.compositionMegapixels(profile: LensProfile, preset: CompositionPreset): Double? {
-    val photo = profile.streams.photo?.choice
-    val width = photo?.width ?: compositionPreviewWidth
-    val height = photo?.height ?: compositionPreviewHeight
-    if (width <= 0 || height <= 0) return null
-    // Padded high-res captures may have different geometry. Do not claim a precise count.
-    if (photo != null && profile.image.cropEdges.enabled) return null
-    val layout = profile.image.sensorLayout
-    val reduction = if (photo == null) 1.0 else when (layout.photoOutput) {
-        "reduced" -> 4.0
-        "reduced25" -> if (layout.photoBlock == 4) 8.0 else 9.0
-        else -> 1.0
-    }
-    return width.toDouble() * height / (1e6 * reduction * preset.factor * preset.factor)
-}
