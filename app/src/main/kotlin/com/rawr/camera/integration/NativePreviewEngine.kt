@@ -188,7 +188,8 @@ class NativePreviewEngine {
         // {pitch, roll} degrees, NaN roll = absent; null = no reading. See CaptureLevel.toNative.
         level: FloatArray? = null,
         // Shutter press, SystemClock.elapsedRealtimeNanos (CLOCK_BOOTTIME); 0 = unknown.
-        pressedAtNs: Long = 0L
+        pressedAtNs: Long = 0L,
+        compositionFactor100: Int = 100
     ): Long
 
     external fun cancelPreparedMultiframeCapture(handle: Long)
@@ -253,7 +254,8 @@ class NativePreviewEngine {
         dngCompression: Int = 0,
         gps: CaptureGps? = null,
         // {pitch, roll} degrees, NaN roll = absent; null = no reading. See CaptureLevel.toNative.
-        level: FloatArray? = null
+        level: FloatArray? = null,
+        compositionFactor100: Int = 100
     ): Long
 
     external fun pollDngWriteCompletion(handle: Long): String

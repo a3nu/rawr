@@ -743,6 +743,10 @@ int td_dng_handle_tag(tinydng_context *ctx, const td_reader *r,
     case 50720:
       img->raw.has_crop = td_read_reals(r, type, data_off, count, img->raw.crop_size, 2) == 2;
       break;
+    case 51125:
+      img->raw.has_default_user_crop = count == 4 &&
+          td_read_reals(r, type, data_off, count, img->raw.default_user_crop, 4) == 4;
+      break;
     case 50740: {
       /* Retain bounded provenance including the manufacturer's NUL separator. */
       if (count > 0 && count <= 1048576) {

@@ -745,7 +745,7 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_rawr_camera_integration_NativePrevie
     jfloat defringeStrength, jfloat defringeEdgeThreshold, jfloat defringeLumaFloor, jintArray denoiseModes,
     jfloatArray denoiseStrengths, jstring captureRecipe, jfloatArray captureTone, jfloatArray captureFilmValues,
     jintArray captureFilmEnums, jboolean captureFilmEnabled, jboolean ultraHdrEnabled, jint ultraHdrGainmapQuality,
-    jint dngCompression, jobject gps, jfloatArray level) {
+    jint dngCompression, jobject gps, jfloatArray level, jint compositionFactor100) {
     const std::string deviceMake = jString(env, make);
     const std::string deviceModel = jString(env, model);
     const DenoiseIntent denoise = parseDenoiseSpec(env, denoiseModes, denoiseStrengths);
@@ -757,6 +757,7 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_rawr_camera_integration_NativePrevie
     dng.processingRecipe = jString(env, captureRecipe);
     dng.gps = captureGps(env, gps);
     dng.level = captureLevel(env, level);
+    dng.compositionFactor100 = compositionFactor100 >= 110 && compositionFactor100 <= 200 ? compositionFactor100 : 100;
     dng.appLensShadingCorrection = lensShadingCorrectionEnabled == JNI_TRUE;
     dng.appDistortionCorrection = distortionCorrectionEnabled == JNI_TRUE;
     freezeCaptureIntent(env, dng, captureTone, captureFilmValues, captureFilmEnums, captureFilmEnabled == JNI_TRUE);
@@ -785,7 +786,7 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_rawr_camera_integration_NativePrevie
     jfloat defringeStrength, jfloat defringeEdgeThreshold, jfloat defringeLumaFloor, jintArray denoiseModes,
     jfloatArray denoiseStrengths, jstring captureRecipe, jfloatArray captureTone, jfloatArray captureFilmValues,
     jintArray captureFilmEnums, jboolean captureFilmEnabled, jboolean ultraHdrEnabled, jint ultraHdrGainmapQuality,
-    jint dngCompression, jobject gps, jfloatArray level, jlong pressedAtNs) {
+    jint dngCompression, jobject gps, jfloatArray level, jlong pressedAtNs, jint compositionFactor100) {
     const std::string deviceMake = jString(env, make);
     const std::string deviceModel = jString(env, model);
     const DenoiseIntent denoise = parseDenoiseSpec(env, denoiseModes, denoiseStrengths);
@@ -798,6 +799,7 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_rawr_camera_integration_NativePrevie
     base.processingRecipe = jString(env, captureRecipe);
     base.gps = captureGps(env, gps);
     base.level = captureLevel(env, level);
+    base.compositionFactor100 = compositionFactor100 >= 110 && compositionFactor100 <= 200 ? compositionFactor100 : 100;
     base.appLensShadingCorrection = lensShadingCorrectionEnabled == JNI_TRUE;
     base.appDistortionCorrection = distortionCorrectionEnabled == JNI_TRUE;
     freezeCaptureIntent(env, base, captureTone, captureFilmValues, captureFilmEnums, captureFilmEnabled == JNI_TRUE);

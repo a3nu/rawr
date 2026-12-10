@@ -1,4 +1,5 @@
 #include "encoding/dng/DngMetadataAdapter.h"
+#include "encoding/dng/CompositionCropMetadata.h"
 #include "capture/ReducedRawMetadata.h"
 
 #include "color/DcpProfile.h"
@@ -111,6 +112,16 @@ static bool ljpegSsss16Conformant() {
 }
 
 int main() {
+    {
+        using namespace rawrcam::encoding::dng;
+        if (compositionCropBounds(100) || compositionCropBounds(109) || compositionCropBounds(201)) return 96;
+        for (int factor = 110; factor <= 200; ++factor) {
+            const auto bounds = compositionCropBounds(factor);
+            if (!bounds || std::abs((*bounds)[2] - (*bounds)[0] - 100.0/factor) > 1e-12 ||
+                (*bounds)[0] != (*bounds)[1] || (*bounds)[2] != (*bounds)[3]) return 97;
+            if (compositionCropXmp(*bounds, {}).find("crs:HasCrop=\"True\"") == std::string::npos) return 98;
+        }
+    }
     {
         namespace md = rawrcam::metadata;
         const float flat[2] = {88.5f, std::nanf("")};
@@ -348,6 +359,7 @@ int main() {
         // The frame recipe is rendered upstream and embedded verbatim; empty is omitted.
         capture.frameRecipe = pass == 0 ? R"({"version":1,"frameMarker":1})" : "";
         auto timed = capture;
+        timed.compositionFactor100 = pass == 0 ? 150 : 100;
         if (pass == 1) {
             timed.wallClockUnixMillis -= timed.wallClockUnixMillis % 1000;
             timed.utcOffsetMinutes = 0;
@@ -444,7 +456,13 @@ int main() {
             const std::string xmp = hasXmp ? std::string(reinterpret_cast<const char*>(img->raw.xmp_packet.data),
                                                          img->raw.xmp_packet.size)
                                            : std::string();
+            ok &= bool(img->raw.has_default_user_crop) == (pass == 0);
             if (pass == 0) {
+                for (size_t i = 0; i < 4; ++i)
+                    ok &= std::abs(img->raw.default_user_crop[i] - (i < 2 ? 1.0/6 : 5.0/6)) < 1e-6;
+                ok &= xmp.find("crs:HasCrop=\"True\"") != std::string::npos &&
+                      xmp.find("crs:CropTop=\"0.166666666667\"") != std::string::npos &&
+                      xmp.find("crs:CropRight=\"0.833333333333\"") != std::string::npos;
                 ok &= img->exif.has_camera_elevation_angle && img->exif.camera_elevation_angle[0] == 320 &&
                       img->exif.camera_elevation_angle[1] == 100;
                 ok &= xmp.find("rawr:Pitch=\"3.20\"") != std::string::npos &&

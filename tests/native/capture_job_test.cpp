@@ -65,6 +65,8 @@ int main(int argc, char** argv) {
     j.dng.displayName = "capture.dng";
     j.dng.gps = rawrcam::metadata::makeGps(0, 0, -5432.1, std::nullopt, 1793059200123LL);
     j.mergedDng.gps = j.dng.gps;
+    j.dng.compositionFactor100 = 127;
+    j.mergedDng.compositionFactor100 = 127;
     j.jpeg.output.gps = j.dng.gps;
     j.dng.deviceModel = "V2562";
     j.dng.deviceMake = "vivo";
@@ -104,6 +106,7 @@ int main(int argc, char** argv) {
     save(path, j);
     auto restored = load(path);
     assert(restored.dng.gps && restored.mergedDng.gps && restored.jpeg.output.gps);
+    assert(restored.dng.compositionFactor100 == 127 && restored.mergedDng.compositionFactor100 == 127);
     assert(restored.dng.gps->altitude[0] == j.dng.gps->altitude[0]);
     assert(restored.mergedDng.gps->altitude[0] == j.dng.gps->altitude[0]);
     assert(restored.jpeg.output.gps->altitude[0] == j.dng.gps->altitude[0]);
@@ -469,6 +472,7 @@ int main(int argc, char** argv) {
     uint64_t directOffset = 0;
     const auto direct = loadHeader(directPath, directOffset);
     assert(direct.dng.gps && direct.mergedDng.gps && direct.jpeg.output.gps);
+    assert(direct.dng.compositionFactor100 == 127 && direct.mergedDng.compositionFactor100 == 127);
     assert(direct.dng.gps->altitude[0] == j.dng.gps->altitude[0]);
     assert(directOffset == 24 && direct.referenceIndex == j.referenceIndex);
     assert(direct.dng.deviceDisplayModel == "X300 Ultra");
@@ -515,6 +519,18 @@ int main(int argc, char** argv) {
             constexpr size_t distortionBytes = sizeof(uint32_t) + sizeof(bool);  // absent optional
             constexpr size_t dcpBytes = sizeof(uint32_t) + sizeof(uint64_t);     // empty string
             size_t fieldEnd = acquisition ? bytes.size() - footerBytes : offset;
+            constexpr size_t cropBytes = 2 * (sizeof(uint32_t) + sizeof(int32_t));
+            bytes.erase(fieldEnd - cropBytes, cropBytes);
+            fieldEnd -= cropBytes;
+            {
+                auto v19 = bytes;
+                const uint64_t version = acquisition ? 0x524157524a4f4214ull : 0x524157524a4f4213ull;
+                std::memcpy(v19.data() + sizeof(uint32_t), &version, sizeof(version));
+                const auto legacyPath = jobPath(root, "v19-no-composition.dng");
+                { std::ofstream output(legacyPath, std::ios::binary); output.write(v19.data(), v19.size()); }
+                const auto legacy = loadHeader(legacyPath, offset);
+                assert(legacy.dng.gps && legacy.dng.compositionFactor100 == 100 && legacy.mergedDng.compositionFactor100 == 100);
+            }
             const size_t gpsBytes = sizeof(uint32_t) + sizeof(bool) + sizeof(uint32_t) + sizeof(tinydng_gps);
             bytes.erase(fieldEnd - gpsBytes, gpsBytes);
             fieldEnd -= gpsBytes;

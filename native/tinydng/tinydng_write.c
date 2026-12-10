@@ -1847,6 +1847,9 @@ tinydng_status tinydng_writer_create(tinydng_context *ctx,
         td_add_longs(&w->w, TD_WTAG_DEFAULT_CROP_ORIGIN, org, 2);
         td_add_longs(&w->w, TD_WTAG_DEFAULT_CROP_SIZE, siz, 2);
       }
+      if (raw->has_default_user_crop) {
+        td_add_rationals(&w->w, 51125u, raw->default_user_crop, 4);
+      }
       if (raw->color_matrix_present) {
         td_add_srationals(&w->w, TD_TAG_COLOR_MATRIX1, raw->color_matrix1, 9);
       }

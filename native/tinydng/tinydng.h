@@ -361,6 +361,8 @@ typedef struct tinydng_raw_info {
   double black_level_exact[4];
   double crop_origin[2], crop_size[2];
   uint8_t has_crop;
+  double default_user_crop[4]; /* normalized top, left, bottom, right */
+  uint8_t has_default_user_crop;
   char *rawr_private_data;
   size_t rawr_private_size;
   int32_t black_level[4];

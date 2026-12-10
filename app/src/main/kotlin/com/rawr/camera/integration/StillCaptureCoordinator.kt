@@ -74,7 +74,8 @@ class StillCaptureCoordinator(
                                     val requestedAtNs: Long = android.os.SystemClock.elapsedRealtimeNanos(),
                                     // Device posture at the press: a full-size burst can take seconds to
                                     // acquire, and the phone is often lowered or turned meanwhile.
-                                    val deviceRotationDegrees: Int = 0)
+                                    val deviceRotationDegrees: Int = 0,
+                                    val compositionFactor100: Int = 100)
     private val queuedInputs = java.util.concurrent.ConcurrentLinkedQueue<CaptureInput>()
     private val activeCaptures = java.util.concurrent.atomic.AtomicInteger(0)
     // Camera-session leases (native still leases), apart from process ownership (activeCaptures,
@@ -88,7 +89,7 @@ class StillCaptureCoordinator(
     // Called directly by the foreground shutter event, before dispatching provider
     // IO to the capture worker. Holds camera/process ownership across immediate Home.
     @Synchronized
-    fun enqueueCapture(format: CaptureOutputFormat) {
+    fun enqueueCapture(format: CaptureOutputFormat, compositionFactor100: Int = 100) {
         check(!closing) { "Capture coordinator is closing" }
         val requestedAtNs = android.os.SystemClock.elapsedRealtimeNanos()
         if (BuildConfig.DEBUG) Log.i(TAG, "CAPTURE_PRESS token=$requestedAtNs monoMs=${System.nanoTime() / 1e6} format=$format")
@@ -98,7 +99,8 @@ class StillCaptureCoordinator(
             snapshot.userLutProfiles.firstOrNull { it.id == snapshot.selectedUserLutProfileId })
         queuedInputs.add(CaptureInput(snapshot, CaptureTime.snapshot(), releaseAssets,
             gps = if (snapshot.locationTagging) gpsSnapshot() else null, level = levelSnapshot(),
-            requestedAtNs = requestedAtNs, deviceRotationDegrees = preview.captureDeviceRotationDegrees))
+            requestedAtNs = requestedAtNs, deviceRotationDegrees = preview.captureDeviceRotationDegrees,
+            compositionFactor100 = if (format.dng && compositionFactor100 in 110..200) compositionFactor100 else 100))
         activeCaptures.incrementAndGet()
         pressCameraLeases += 1
         preview.beginStillCapture()
@@ -295,6 +297,7 @@ class StillCaptureCoordinator(
                     wallClockMillis = now,
                     gps = input.gps,
                     level = input.level,
+                    compositionFactor100 = input.compositionFactor100,
                     utcOffsetMinutes = offsetMinutes,
                     deviceMake = Build.MANUFACTURER,
                     deviceModel = DeviceNames.marketingModel(),
@@ -345,6 +348,7 @@ class StillCaptureCoordinator(
                     wallClockMillis = now,
                     gps = input.gps,
                     level = input.level,
+                    compositionFactor100 = input.compositionFactor100,
                     utcOffsetMinutes = offsetMinutes,
                     deviceMake = Build.MANUFACTURER,
                     deviceModel = DeviceNames.marketingModel(),

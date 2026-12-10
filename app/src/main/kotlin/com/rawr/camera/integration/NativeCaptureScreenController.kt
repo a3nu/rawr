@@ -17,7 +17,8 @@ import kotlinx.coroutines.flow.asStateFlow
 class NativeCaptureScreenController(
     private val coordinator: RawPreviewCoordinator,
     private val requestStillCapture: (CaptureOutputFormat) -> Long,
-    private val onCaptureQueued: (CaptureOutputFormat) -> Unit = {},
+    private val onCaptureQueued: (CaptureOutputFormat, Int) -> Unit = { _, _ -> },
+    private val compositionConfig: (String) -> com.rawr.camera.settings.model.CompositionCrop? = { null },
     private val pollStillCompletion: () -> List<StillCaptureCoordinator.CompletionEvent>,
     private val onToneScrubbed: (ToneParameter, Int) -> Unit = { _, _ -> },
     private val onRenderExposureScrubbed: (Int) -> Unit = {},
@@ -43,7 +44,13 @@ class NativeCaptureScreenController(
     override val state: StateFlow<CaptureUiState> = mutableState.asStateFlow()
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
-    private val captureQueue = StillCaptureDispatchQueue(scope, onCaptureQueued, ::captureStill,
+    private val captureQueue = StillCaptureDispatchQueue(scope, { format ->
+        // Admission runs synchronously before the queued capture worker.
+        val current = state.value
+        val factor = if (format.dng) current.compositionPreset(current.selectedLensId,
+            compositionConfig(current.selectedLensId))?.factor100 ?: 100 else 100
+        onCaptureQueued(format, factor)
+    }, ::captureStill,
         onRejected = { format, error ->
             if (error != null) android.util.Log.e("RawrCamCapture", "Could not start photo processing", error)
             if (state.value.bracketHoldPresses > 0) update { it.copy(bracketHoldPresses = it.bracketHoldPresses - 1) }

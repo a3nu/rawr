@@ -5,10 +5,12 @@
 #include <cmath>
 #include <cstdint>
 #include <sstream>
+#include <utility>
 #include <vector>
 
 #include "encoding/LensMetadata.h"
 #include "encoding/dng/DngExif.h"
+#include "encoding/dng/CompositionCropMetadata.h"
 #include "encoding/dng/DngGainMapOpcode.h"
 #include "encoding/dng/DngProvenance.h"
 #include "geometry/CfaPattern.h"
@@ -464,6 +466,12 @@ std::optional<TinyDngWriteParams> makeTinyDngWriteParams(const rawrcam::imaging:
         p.exif.camera_elevation_angle[1] = angle[1];
         p.exif.has_camera_elevation_angle = 1;
         p.xmpPacket = rawrcam::metadata::levelXmpPacket(*captureContext.level);
+    }
+
+    if (const auto bounds = compositionCropBounds(captureContext.compositionFactor100)) {
+        raw.has_default_user_crop = 1;
+        std::copy(bounds->begin(), bounds->end(), raw.default_user_crop);
+        p.xmpPacket = compositionCropXmp(*bounds, std::move(p.xmpPacket));
     }
 
     p.privateData = buildDngProvenance(frame, captureContext, gm->mode);

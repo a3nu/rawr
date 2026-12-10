@@ -67,5 +67,7 @@ struct DngCaptureContext {
     // the legacy byte layout. Wired to the capture settings UI (follow-up);
     // JNI still constructs the default until then.
     DngCompression compression = DngCompression::LosslessJpeg;
+    // Shutter-time non-destructive composition; 100 = native.
+    int32_t compositionFactor100 = 100;
 };
 }  // namespace rawrcam::encoding::dng

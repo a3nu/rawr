@@ -500,7 +500,8 @@ class RawPreviewCoordinator(application: Application) : AutoCloseable {
         ultraHdrEnabled: Boolean = false,
         ultraHdrGainmapQuality: Int = 95,
         gps: CaptureGps? = null,
-        level: CaptureLevel? = null
+        level: CaptureLevel? = null,
+        compositionFactor100: Int = 100
     ): Long {
         val subsampling = subsamplingCode(jpegChromaSubsamplingId)
         val demosaic = demosaicCode(demosaicAlgorithm)
@@ -537,7 +538,7 @@ class RawPreviewCoordinator(application: Application) : AutoCloseable {
             denoiseStrengths,
             captureRecipe, captureTone, captureFilmValues, captureFilmEnums, captureFilmEnabled,
             ultraHdrEnabled, ultraHdrGainmapQuality.coerceIn(1, 100),
-            dngCompressionCode(dngCompressionId), gps, level?.toNative()
+            dngCompressionCode(dngCompressionId), gps, level?.toNative(), compositionFactor100
         )
     }
 
@@ -592,7 +593,8 @@ class RawPreviewCoordinator(application: Application) : AutoCloseable {
         ultraHdrGainmapQuality: Int = 95,
         gps: CaptureGps? = null,
         level: CaptureLevel? = null,
-        pressedAtNs: Long = 0L
+        pressedAtNs: Long = 0L,
+        compositionFactor100: Int = 100
     ): Long {
         val subsampling = subsamplingCode(jpegChromaSubsamplingId)
         val demosaic = demosaicCode(demosaicAlgorithm)
@@ -638,7 +640,7 @@ class RawPreviewCoordinator(application: Application) : AutoCloseable {
             denoiseStrengths,
             captureRecipe, captureTone, captureFilmValues, captureFilmEnums, captureFilmEnabled,
             ultraHdrEnabled, ultraHdrGainmapQuality.coerceIn(1, 100),
-            dngCompressionCode(dngCompressionId), gps, level?.toNative(), pressedAtNs
+            dngCompressionCode(dngCompressionId), gps, level?.toNative(), pressedAtNs, compositionFactor100
         )
     }
 

@@ -119,6 +119,8 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
         NativeCaptureScreenController(
             previewCoordinator,
             onCaptureQueued = stillCaptureCoordinator::enqueueCapture,
+            compositionConfig = { id -> latestSettings.effectiveLensProfiles(DeviceLensDefaults.lenses)
+                .firstOrNull { it.enabled && it.name == id }?.image?.compositionCrop },
             requestStillCapture = stillCaptureCoordinator::capture,
             foregroundToken = foreground::token,
             pollStillCompletion = stillCaptureCoordinator::pollCompletion,
