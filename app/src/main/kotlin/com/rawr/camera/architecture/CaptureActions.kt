@@ -46,6 +46,11 @@ data class CycleCompositionPreset(
     val config: com.rawr.camera.settings.model.CompositionCrop
 ) : PresentationCaptureAction
 
+/** Restore only the remembered composition, not the camera or other capture controls. */
+data class RestoreCompositionSelections(
+    val selections: Map<String, com.rawr.camera.settings.model.CompositionPreset>
+) : PresentationCaptureAction
+
 data object CycleVideoResolution : PresentationCaptureAction
 
 data object CycleVideoFps : PresentationCaptureAction

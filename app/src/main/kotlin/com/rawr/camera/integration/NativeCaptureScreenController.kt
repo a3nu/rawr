@@ -19,6 +19,7 @@ class NativeCaptureScreenController(
     private val requestStillCapture: (CaptureOutputFormat) -> Long,
     private val onCaptureQueued: (CaptureOutputFormat, Int) -> Unit = { _, _ -> },
     private val compositionConfig: (String) -> com.rawr.camera.settings.model.CompositionCrop? = { null },
+    private val onCompositionSelectionsChanged: (Map<String, com.rawr.camera.settings.model.CompositionPreset>) -> Unit = {},
     private val pollStillCompletion: () -> List<StillCaptureCoordinator.CompletionEvent>,
     private val onToneScrubbed: (ToneParameter, Int) -> Unit = { _, _ -> },
     private val onRenderExposureScrubbed: (Int) -> Unit = {},
@@ -110,6 +111,9 @@ class NativeCaptureScreenController(
             is PresentationCaptureAction -> {
                 val before = state.value
                 update { CaptureReducer.reduce(it, action) }
+                if (action is CycleCompositionPreset && before.compositionSelections != state.value.compositionSelections) {
+                    onCompositionSelectionsChanged(state.value.compositionSelections)
+                }
                 if (action is ToggleOverlayArmed || action is ToggleFalseColor ||
                     action is RestoreCapturePreferences
                 ) {

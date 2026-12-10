@@ -15,11 +15,25 @@ class CompositionAppearancePreferencesTest {
     @Test fun globalAppearanceRoundTripsThroughBackup() {
         val defaults = SettingsCatalog.initialState().values
         val repository = SettingsPreferencesRepository(ApplicationProvider.getApplicationContext<Context>(), defaults)
-        val appearance = CompositionAppearance(FramelineStyle.Dashed, FramelineColour.Yellow,
-            FramelineThickness.Thick, 40)
-        val values = defaults.copy(compositionAppearance = appearance, compositionGridInside = true)
+        for (colour in FramelineColour.entries) {
+            val appearance = CompositionAppearance(FramelineStyle.Dashed, colour, FramelineThickness.Thick, 40)
+            val values = defaults.copy(compositionAppearance = appearance, compositionGridInside = true)
+            val restored = repository.decodeBackup(repository.encodeForBackup(values))!!
+            assertEquals(appearance, restored.compositionAppearance)
+            assertEquals(true, restored.compositionGridInside)
+        }
+    }
+
+    @Test fun remembersOnlyWhenEnabled() {
+        val defaults = SettingsCatalog.initialState().values
+        val repository = SettingsPreferencesRepository(ApplicationProvider.getApplicationContext<Context>(), defaults)
+        val selections = mapOf("14" to CompositionPreset(143, "20"), "35" to CompositionPreset(127, "44.5"))
+        val values = defaults.copy(rememberCompositionSelections = true, lastCompositionSelections = selections)
         val restored = repository.decodeBackup(repository.encodeForBackup(values))!!
-        assertEquals(appearance, restored.compositionAppearance)
-        assertEquals(true, restored.compositionGridInside)
+        assertEquals(true, restored.rememberCompositionSelections)
+        assertEquals(selections, restored.lastCompositionSelections)
+        val off = repository.decodeBackup(repository.encodeForBackup(values.copy(rememberCompositionSelections = false)))!!
+        assertEquals(false, off.rememberCompositionSelections)
+        assertEquals(emptyMap(), off.lastCompositionSelections)
     }
 }

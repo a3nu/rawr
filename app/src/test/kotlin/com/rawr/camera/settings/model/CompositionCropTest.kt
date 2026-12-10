@@ -27,4 +27,16 @@ class CompositionCropTest {
         assertEquals(25, CompositionAppearance(dimPercent = 24).sanitized().dimPercent)
         assertEquals(40, CompositionAppearance(dimPercent = 40).sanitized().dimPercent)
     }
+    @Test
+    fun savedSelectionsMatchExactEnabledPresetRatherThanPosition() {
+        val selected = CompositionPreset(127, "44.5")
+        val other = CompositionPreset(150, "52.5")
+        val lens = LensProfile("35", "3").image { copy(compositionCrop = CompositionCrop(true, listOf(other, selected))) }
+        val values = SettingsCatalog.initialState().values.copy(lensProfiles = listOf(lens))
+        val saved = mapOf("35" to selected, "removed" to other)
+        assertEquals(mapOf("35" to selected), values.validCompositionSelections(saved, emptyList()))
+        assertTrue(values.validCompositionSelections(mapOf("35" to selected.copy(label = "changed")), emptyList()).isEmpty())
+        assertTrue(values.copy(lensProfiles = listOf(lens.copy(enabled = false)))
+            .validCompositionSelections(saved, emptyList()).isEmpty())
+    }
 }

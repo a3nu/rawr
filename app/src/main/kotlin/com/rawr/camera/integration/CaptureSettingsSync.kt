@@ -2,6 +2,7 @@ package com.rawr.camera.integration
 
 import com.rawr.camera.architecture.CaptureScreenController
 import com.rawr.camera.architecture.SetControlSurfaceStyle
+import com.rawr.camera.architecture.RestoreCompositionSelections
 import com.rawr.camera.architecture.SyncToneControls
 import com.rawr.camera.model.CaptureMode
 import com.rawr.camera.settings.model.*
@@ -21,7 +22,8 @@ internal class CaptureSettingsSync(
     private val values: Flow<SettingsValues>,
     private val latestSettings: () -> SettingsValues,
     private val previewCoordinator: RawPreviewCoordinator,
-    private val controller: CaptureScreenController
+    private val controller: CaptureScreenController,
+    private val onCompositionMemoryEnabled: () -> Unit = {}
 ) {
     private val bindings = mutableListOf<suspend () -> Unit>()
     private var firstApplies = 0
@@ -76,6 +78,20 @@ internal class CaptureSettingsSync(
         // the user's own switches, and replaying one could undo a newer switch.
         // Native falls back to the first lens if this one left the profile.
         syncStream(values.map { it.lastLensId }.take(1)) { id -> id?.let(previewCoordinator::selectLens) }
+        // Restore before native startup, then save the current session when the option is enabled.
+        // Do not replay saved selections on each settings update.
+        var firstCompositionMemory = true
+        syncSetting({ it.rememberCompositionSelections }) { enabled ->
+            if (firstCompositionMemory) {
+                firstCompositionMemory = false
+                if (enabled) {
+                    val settings = latestSettings()
+                    controller.dispatch(RestoreCompositionSelections(
+                        settings.validCompositionSelections(settings.lastCompositionSelections, DeviceLensDefaults.lenses)
+                    ))
+                }
+            } else if (enabled) onCompositionMemoryEnabled()
+        }
         syncSetting({ it.antiFlicker }) {
             previewCoordinator.setAntibandingMode(com.rawr.camera.settings.model.antibandingModeFor(it))
         }

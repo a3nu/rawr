@@ -9,6 +9,7 @@ import com.rawr.camera.architecture.CaptureScreenController
 import com.rawr.camera.architecture.SyncToneControls
 import com.rawr.camera.integration.DeviceLensDefaults
 import com.rawr.camera.settings.model.effectiveLensProfiles
+import com.rawr.camera.settings.model.validCompositionSelections
 import com.rawr.camera.integration.NativeCaptureScreenController
 import com.rawr.camera.integration.RawPreviewCoordinator
 import com.rawr.camera.integration.StillCaptureCoordinator
@@ -121,6 +122,7 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
             onCaptureQueued = stillCaptureCoordinator::enqueueCapture,
             compositionConfig = { id -> latestSettings.effectiveLensProfiles(DeviceLensDefaults.lenses)
                 .firstOrNull { it.enabled && it.name == id }?.image?.compositionCrop },
+            onCompositionSelectionsChanged = ::persistCompositionSelections,
             requestStillCapture = stillCaptureCoordinator::capture,
             foregroundToken = foreground::token,
             pollStillCompletion = stillCaptureCoordinator::pollCompletion,
@@ -146,7 +148,8 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
 
     private val settingsSync by lazy {
         com.rawr.camera.integration.CaptureSettingsSync(
-            viewModelScope, settingsEditor.values, { latestSettings }, previewCoordinator, controller
+            viewModelScope, settingsEditor.values, { latestSettings }, previewCoordinator, controller,
+            onCompositionMemoryEnabled = { persistCompositionSelections(controller.state.value.compositionSelections) }
         )
     }
 
@@ -211,6 +214,14 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
             }.collect { mutableFilmSimQuick.value = it.toFilmSimQuickState() }
         }
         settingsSync.start()
+    }
+
+    private fun persistCompositionSelections(selections: Map<String, com.rawr.camera.settings.model.CompositionPreset>) {
+        settingsEditor.update { current ->
+            if (!current.rememberCompositionSelections) current else current.copy(
+                lastCompositionSelections = current.validCompositionSelections(selections, DeviceLensDefaults.lenses)
+            )
+        }
     }
 
     fun refreshLatestGalleryImage() {

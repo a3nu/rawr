@@ -1,6 +1,7 @@
 package com.rawr.camera.settings.preferences
 
 import com.rawr.camera.settings.model.CompositionAppearance
+import com.rawr.camera.settings.model.CompositionPreset
 import com.rawr.camera.settings.model.AgxCatalog
 import com.rawr.camera.settings.model.AgxParameter
 import com.rawr.camera.settings.model.AgxPreset
@@ -509,6 +510,9 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
             saveBaseDng = p[Keys.saveBaseDng] ?: true,
             gridMode = enumOrDefault(p[Keys.gridMode], d.gridMode),
             compositionGridInside = p[Keys.compositionGridInside] ?: d.compositionGridInside,
+            rememberCompositionSelections = p[Keys.rememberCompositionSelections] ?: false,
+            lastCompositionSelections = if (p[Keys.rememberCompositionSelections] == true)
+                decodeCompositionSelections(p[Keys.lastCompositionSelections]) else emptyMap(),
             compositionAppearance = CompositionAppearance(
                 style = enumOrDefault(p[Keys.compositionStyle], d.compositionAppearance.style),
                 colour = enumOrDefault(p[Keys.compositionColour], d.compositionAppearance.colour),
@@ -726,6 +730,14 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         p[Keys.saveBaseDng] = v.saveBaseDng
         p[Keys.gridMode] = v.gridMode.name
         p[Keys.compositionGridInside] = v.compositionGridInside
+        p[Keys.rememberCompositionSelections] = v.rememberCompositionSelections
+        if (v.rememberCompositionSelections && v.lastCompositionSelections.isNotEmpty()) {
+            p[Keys.lastCompositionSelections] = JSONObject().apply {
+                v.lastCompositionSelections.forEach { (id, preset) ->
+                    put(id, JSONObject().put("factor100", preset.factor100).put("label", preset.label))
+                }
+            }.toString()
+        } else p.remove(Keys.lastCompositionSelections)
         p[Keys.compositionStyle] = v.compositionAppearance.style.name
         p[Keys.compositionColour] = v.compositionAppearance.colour.name
         p[Keys.compositionThickness] = v.compositionAppearance.thickness.name
@@ -926,6 +938,19 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
     private inline fun <reified T : Enum<T>> enumOrDefault(raw: String?, default: T): T =
         raw?.let { value -> enumValues<T>().firstOrNull { it.name == value } } ?: default
 
+    private fun decodeCompositionSelections(raw: String?): Map<String, CompositionPreset> {
+        val selections = raw?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return emptyMap()
+        return buildMap {
+            for (id in selections.keys()) {
+                val entry = selections.optJSONObject(id) ?: continue
+                val factor = entry.opt("factor100") as? Int ?: continue
+                val label = entry.opt("label") as? String ?: continue
+                if (id.isNotBlank() && factor in 110..200 && label.isNotBlank() && label.length <= 12)
+                    put(id, CompositionPreset(factor, label))
+            }
+        }
+    }
+
     private fun decodeLensVariants(raw: String?): Map<String, String> {
         val variants = raw?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return emptyMap()
         return buildMap {
@@ -1029,6 +1054,8 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         val saveBaseDng = booleanPreferencesKey("capture_save_base_dng")
         val gridMode = stringPreferencesKey("capture_grid_mode")
         val compositionGridInside = booleanPreferencesKey("composition_grid_inside")
+        val rememberCompositionSelections = booleanPreferencesKey("remember_composition_selections")
+        val lastCompositionSelections = stringPreferencesKey("last_composition_selections")
         val compositionStyle = stringPreferencesKey("composition_frameline_style")
         val compositionColour = stringPreferencesKey("composition_frameline_colour")
         val compositionThickness = stringPreferencesKey("composition_frameline_thickness")

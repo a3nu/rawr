@@ -86,4 +86,16 @@ class LensSettingsTest {
         controller.dispatch(SetLensProfiles(null))
         assertNull(controller.state.value.values.lensProfiles)
     }
+    @Test fun compositionMemoryDefaultsOffAndClearsSavedSelectionsWhenDisabled() {
+        val defaults = com.rawr.camera.settings.model.SettingsCatalog.initialState()
+        assertEquals(false, defaults.values.rememberCompositionSelections)
+        val initial = defaults.copy(values = defaults.values.copy(rememberCompositionSelections = true,
+            lastCompositionSelections = mapOf("35" to com.rawr.camera.settings.model.CompositionPreset(127, "44.5"))))
+        val controller = PersistentSettingsController(initialState = initial)
+        controller.dispatch(SetRememberCompositionSelections(false))
+        assertEquals(false, controller.state.value.values.rememberCompositionSelections)
+        assertEquals(emptyMap(), controller.state.value.values.lastCompositionSelections)
+        controller.dispatch(SetRememberCompositionSelections(true))
+        assertEquals(true, controller.state.value.values.rememberCompositionSelections)
+    }
 }

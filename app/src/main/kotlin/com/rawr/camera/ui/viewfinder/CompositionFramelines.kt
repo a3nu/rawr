@@ -43,6 +43,9 @@ internal fun CompositionFramelines(
             FramelineColour.White -> Color.White
             FramelineColour.Black -> Color.Black
             FramelineColour.Yellow -> Color.Yellow
+            FramelineColour.Green -> Color.Green
+            FramelineColour.Red -> Color.Red
+            FramelineColour.Blue -> Color.Blue
         }
         val strokeWidth = when (config.thickness) {
             FramelineThickness.Thin -> 1.dp.toPx()

@@ -640,6 +640,8 @@ data class SettingsValues(
     val gridMode: GridMode = GridMode.Thirds,
     val compositionGridInside: Boolean = false,
     val compositionAppearance: CompositionAppearance = CompositionAppearance(),
+    val rememberCompositionSelections: Boolean = false,
+    val lastCompositionSelections: Map<String, CompositionPreset> = emptyMap(),
     /** Capture-screen DCP shortcut next to the lens selector. */
     /** Horizon/level overlay on the capture viewfinder. */
     val levelMeterEnabled: Boolean = false,

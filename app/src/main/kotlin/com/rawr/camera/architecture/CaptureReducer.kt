@@ -79,6 +79,7 @@ object CaptureReducer {
         is SetCaptureGrid -> state.copy(grid = action.mode)
 
         is CycleCompositionPreset -> state.cycleComposition(action.lensId, action.config)
+        is RestoreCompositionSelections -> state.copy(compositionSelections = action.selections)
 
         CycleVideoResolution -> {
             state.copy(videoResolution = state.videoResolution.next())

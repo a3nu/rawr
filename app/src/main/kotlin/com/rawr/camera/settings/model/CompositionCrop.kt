@@ -7,7 +7,7 @@ data class CompositionPreset(val factor100: Int = 150, val label: String = "") {
 }
 
 enum class FramelineStyle { None, Solid, Dotted, Dashed }
-enum class FramelineColour { White, Black, Yellow }
+enum class FramelineColour { White, Black, Yellow, Green, Red, Blue }
 enum class FramelineThickness { Thin, Medium, Thick }
 
 /** Global visual preferences, shared by all lenses and crop presets. */
@@ -33,6 +33,17 @@ data class CompositionCrop(
             if (p.factor100 !in 110..200) add("Preset ${index + 1}: factor must be 1.10–2.00")
             if (p.label.isBlank() || p.label.length > 12) add("Preset ${index + 1}: label must be 1–12 characters")
         }
+    }
+}
+
+/** Match saved selections by lens ID and exact preset, never by a stale list index. */
+internal fun SettingsValues.validCompositionSelections(
+    selections: Map<String, CompositionPreset>, deviceDefaults: List<LensProfile>
+): Map<String, CompositionPreset> {
+    val lenses = effectiveLensProfiles(deviceDefaults).filter { it.enabled }.associateBy { it.name }
+    return selections.filter { (id, preset) ->
+        val crop = lenses[id]?.image?.compositionCrop
+        crop != null && crop.enabled && crop.problems().isEmpty() && preset in crop.presets
     }
 }
 

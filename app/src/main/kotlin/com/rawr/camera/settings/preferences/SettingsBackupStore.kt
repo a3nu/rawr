@@ -383,6 +383,7 @@ class PreparedBackup internal constructor(
                 videoUserLutProfileId = current.videoUserLutProfileId,
                 saveLocationId = current.saveLocationId,
                 lastLensId = current.lastLensId,
+                lastCompositionSelections = if (backup.rememberCompositionSelections) current.lastCompositionSelections else emptyMap(),
                 customGpuDriverEnabled = current.customGpuDriverEnabled,
                 customGpuDriverName = current.customGpuDriverName
             )

@@ -65,6 +65,7 @@ data class SetControlSurfaceStyle(val style: ControlSurfaceStyle) : SettingsAppl
 data class SetGridMode(val value: GridMode) : SettingsApplicationAction
 data class SetCompositionGridInside(val enabled: Boolean) : SettingsApplicationAction
 data class SetCompositionAppearance(val value: CompositionAppearance) : SettingsApplicationAction
+data class SetRememberCompositionSelections(val enabled: Boolean) : SettingsApplicationAction
 
 data class SetViewfinderDivisor(val divisor: Int) : SettingsApplicationAction
 

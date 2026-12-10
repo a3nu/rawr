@@ -55,6 +55,13 @@ internal fun DisplayControlsSettings(state: SettingsUiState, dispatch: SettingsD
             )
         }
         SettingsGroup(title = "Composition crop", description = "Frameline appearance is shared across all lenses.") {
+            SettingsSwitchRow(
+                title = "Remember crop presets on relaunch",
+                checked = state.values.rememberCompositionSelections,
+                supportingText = "Restore each lens’s last composition. Off: start at the native composition on relaunch.",
+                testTag = SettingsTestTags.row("DisplayControls", "remember_composition_selections")
+            ) { dispatch.invoke(SetRememberCompositionSelections(it)) }
+            SettingDivider()
             DropdownChoiceRow("Frameline style", appearance.style, FramelineStyle.entries, { it.name },
                 testTag = SettingsTestTags.row("DisplayControls", "composition_style")) {
                 dispatch.invoke(SetCompositionAppearance(appearance.copy(style = it)))
