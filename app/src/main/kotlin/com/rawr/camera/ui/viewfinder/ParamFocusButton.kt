@@ -1,8 +1,11 @@
 package com.rawr.camera.ui.viewfinder
 
+import com.rawr.camera.ui.rememberLatest
+import com.rawr.camera.ui.rememberLiveState
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DontMemoize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,44 +36,50 @@ import com.rawr.camera.ui.ParamShell
  */
 @Composable
 internal fun ParamFocusButton(state: CaptureUiState, dispatch: CaptureDispatch, modifier: Modifier = Modifier) {
+    val liveState = rememberLiveState(state)
     val haptics = LocalCaptureHaptics.current
     val capability = state.capabilities.manualFocus
     val ladder = FocusLadder.forCapability(capability)
     val mode = state.focus.mode
     val latestMode by rememberUpdatedState(mode)
     // Seed: the requested value once in MF, otherwise the live lens position so
-    // grabbing the control never jumps focus.
-    val seedDiopters =
+    // grabbing the control never jumps focus. Read when the gesture starts.
+    fun seedDioptersNow(): Float =
         if (mode == FocusMode.Mf || ladder == null) {
             ladder?.dioptersOf(state.focus.mfNormalized) ?: 0f
         } else {
-            state.focus.appliedFocusDiopters?.takeIf { it.isFinite() } ?: ladder.dioptersOf(state.focus.mfNormalized)
+            liveState().focus.appliedFocusDiopters?.takeIf { it.isFinite() } ?: ladder.dioptersOf(state.focus.mfNormalized)
         }
-    val latestSeedDiopters by rememberUpdatedState(seedDiopters)
+    // Not memoized: a cached function would keep the first composition's values.
+    val latestSeedDiopters by rememberUpdatedState(@DontMemoize { seedDioptersNow() })
     val title = when (mode) {
         FocusMode.Af -> "AF"
         FocusMode.AfLock -> "AF-L"
         FocusMode.Mf -> "MF"
     }
-    val valueText = state.focusDistanceLabel()
+    fun valueNow() = liveState().focusDistanceLabel()
     val locked = mode != FocusMode.Af
 
     var dragging by remember { mutableStateOf(false) }
     var position by remember { mutableStateOf(FocusScrubPosition(0f)) }
 
-    ParamShell(
-        icon = Icons.Outlined.CenterFocusStrong,
-        title = title,
-        valueText = valueText,
-        locked = locked,
-        testTag = CaptureTestTags.PARAM_FOCUS,
-        semanticsDescription = "Focus $title $valueText. " +
+    val shownValue = rememberLatest(@DontMemoize { valueNow() })
+    val shownDescription = rememberLatest(@DontMemoize {
+        "Focus $title ${valueNow()}. " +
             if (ladder != null) {
                 "Scrub horizontally or vertically for manual focus, right or up is farther. " +
                     "Long press to lock autofocus, double tap for continuous autofocus."
             } else {
                 "Manual focus unavailable. Double tap for continuous autofocus."
-            },
+            }
+    })
+    ParamShell(
+        icon = Icons.Outlined.CenterFocusStrong,
+        title = title,
+        valueText = shownValue,
+        locked = locked,
+        testTag = CaptureTestTags.PARAM_FOCUS,
+        semanticsDescription = shownDescription,
         modifier = modifier
             .then(if (ladder == null) Modifier.graphicsLayer(alpha = .45f) else Modifier)
             .pointerInput(state.capabilities.tapAfSupported) {
@@ -97,7 +106,7 @@ internal fun ParamFocusButton(state: CaptureUiState, dispatch: CaptureDispatch, 
                             onDragStart = {
                                 dragging = true
                                 // Exact current lens position: entering MF never moves focus.
-                                position = ladder.start(latestSeedDiopters)
+                                position = ladder.start(latestSeedDiopters())
                                 if (latestMode != FocusMode.Mf) {
                                     haptics.selection()
                                     dispatch(SetManualFocus(ladder.normalizedOf(position.diopters)))
