@@ -312,7 +312,8 @@ data class LensImage(
     val dcp: LensDcp? = null,
     val exposure: LensExposure = LensExposure(),
     /** Imported choices retained even while camera colour is selected. */
-    val dcpProfiles: List<LensDcp> = emptyList()
+    val dcpProfiles: List<LensDcp> = emptyList(),
+    val compositionCrop: CompositionCrop = CompositionCrop()
 ) {
     /** Includes the selection from older settings that stored only one profile. */
     val availableDcps: List<LensDcp> get() = (dcpProfiles + listOfNotNull(dcp)).distinctBy { it.file }
@@ -433,6 +434,7 @@ fun validateLensProfile(lens: LensProfile, others: List<LensProfile>): List<Stri
         if (it.mergeFrameLimit !in 0..30) add("Merged photo frame limit must be between 0 and 30")
         if (it.bufferCount != 0 && it.bufferCount !in 2..16) add("Photo stream buffer count must be 2 to 16")
     }
+    addAll(lens.image.compositionCrop.problems())
     val layout = lens.image.sensorLayout
     val crop = lens.image.cropEdges
     val highFpsCrop = lens.image.cropEdgesHighFps

@@ -243,6 +243,7 @@ internal fun LensEditorScreen(state: SettingsUiState, lensName: String?, dispatc
             rawHeight = draft.streams.raw.choice.height,
             cfaBlock = draft.image.sensorLayout.block
         ) { draft = draft.image { copy(cropEdges = it) } }
+        CompositionCropGroup(draft.image.compositionCrop) { draft = draft.image { copy(compositionCrop = it) } }
         LensDcpProfiles(
             image = draft.image,
             importing = importingDcp,

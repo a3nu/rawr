@@ -57,6 +57,17 @@ class LensSettingsTest {
     }
 
     @Test
+    fun compositionGridIsGlobalAndDefaultsToFullFrame() {
+        val controller = PersistentSettingsController()
+        assertEquals(false, controller.state.value.values.compositionGridInside)
+        controller.dispatch(SetCompositionGridInside(true))
+        controller.dispatch(SetLensProfiles(list))
+        assertEquals(true, controller.state.value.values.compositionGridInside)
+        controller.dispatch(SetCompositionGridInside(false))
+        assertEquals(false, controller.state.value.values.compositionGridInside)
+    }
+
+    @Test
     fun setLensProfilesStoresAndResets() {
         val controller = PersistentSettingsController()
         controller.dispatch(SetLensProfiles(list))

@@ -20,6 +20,11 @@ import com.rawr.camera.settings.model.StillSequence
 import com.rawr.camera.settings.model.needsJavaCameraApi
 import com.rawr.camera.settings.model.stillSequence
 import com.rawr.camera.settings.model.validateLensProfile
+import com.rawr.camera.settings.model.CompositionCrop
+import com.rawr.camera.settings.model.CompositionPreset
+import com.rawr.camera.settings.model.FramelineStyle
+import com.rawr.camera.settings.model.FramelineColour
+import com.rawr.camera.settings.model.FramelineThickness
 import org.json.JSONObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -41,6 +46,23 @@ class LensProfileCodecTest {
         LensProfileCodec.decodeBackup("""{"schema":2,"lenses":[{"id":"T50","camera":{"id":"4"},$field}]}""")
     }
     private val photo8160 = PhotoStreamSettings(RawStreamChoice(RawStreamFormat.Raw16, 8160, 6144))
+
+    @Test
+    fun compositionSettingsRoundTripWithoutChangingNativeRoute() {
+        val base = LensProfile("35", "3")
+        val crop = CompositionCrop(true, listOf(CompositionPreset(127, "44.5"), CompositionPreset(143, "50"),
+            CompositionPreset(200, "70")), FramelineStyle.Dashed, FramelineColour.Yellow, FramelineThickness.Thick, 40)
+        val lens = base.image { copy(compositionCrop = crop) }
+        roundTrips(lens)
+        assertEquals(LensProfileCodec.encode(listOf(base), enabledOnly = true),
+            LensProfileCodec.encode(listOf(lens), enabledOnly = true))
+        assertEquals(CompositionCrop(), LensProfileCodec.decodeBackup(LensProfileCodec.encode(listOf(base))).single().image.compositionCrop)
+        val encoded = JSONObject(LensProfileCodec.encode(listOf(lens)))
+        encoded.getJSONArray("lenses").getJSONObject(0).getJSONObject("image").getJSONObject("compositionCrop")
+            .getJSONArray("presets").getJSONObject(0).put("factor100", 201)
+        assertFailsWith<IllegalArgumentException> { LensProfileCodec.decodeBackup(encoded.toString()) }
+        assertEquals(CompositionCrop(), LensProfileCodec.decode(encoded.toString())!!.single().image.compositionCrop)
+    }
 
     @Test
     fun writesSchemaTwoGroupedBySection() {

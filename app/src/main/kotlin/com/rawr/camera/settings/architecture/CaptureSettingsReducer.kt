@@ -63,6 +63,8 @@ internal fun reduceCaptureSettings(
         state.withValues(state.values.copy(lensProfiles = action.lenses))
     }
 
+    is SetCompositionGridInside -> state.withValues(state.values.copy(compositionGridInside = action.enabled))
+
     is SetGridMode -> {
         state.withValues(state.values.copy(gridMode = action.value))
     }

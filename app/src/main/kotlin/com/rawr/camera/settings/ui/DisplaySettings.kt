@@ -20,6 +20,13 @@ internal fun DisplayControlsSettings(state: SettingsUiState, dispatch: SettingsD
             GridModeSettingsRow(state.values.gridMode) { dispatch.invoke(SetGridMode(it)) }
             SettingDivider()
             SettingsSwitchRow(
+                title = "Grid within composition crop",
+                checked = state.values.compositionGridInside,
+                supportingText = "Off: full frame. On: crop region when a photo crop is active.",
+                testTag = SettingsTestTags.row("DisplayControls", "composition_grid_inside")
+            ) { dispatch.invoke(SetCompositionGridInside(it)) }
+            SettingDivider()
+            SettingsSwitchRow(
                 title = "Level meter",
                 checked = state.values.levelMeterEnabled,
                 supportingText = "Horizon line for tilt, a pitch gauge for up/down, and a bubble level when the camera points at the sky or ground.",

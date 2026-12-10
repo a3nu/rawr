@@ -507,6 +507,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
                     ?: d.dngCompressionId,
             saveBaseDng = p[Keys.saveBaseDng] ?: true,
             gridMode = enumOrDefault(p[Keys.gridMode], d.gridMode),
+            compositionGridInside = p[Keys.compositionGridInside] ?: d.compositionGridInside,
             levelMeterEnabled = p[Keys.levelMeterEnabled] ?: d.levelMeterEnabled,
             armedOverlays = decodeArmedOverlays(p, d.armedOverlays),
             falseColorManual = p[Keys.falseColorManual] ?: d.falseColorManual,
@@ -717,6 +718,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         p[Keys.dngCompressionId] = v.dngCompressionId
         p[Keys.saveBaseDng] = v.saveBaseDng
         p[Keys.gridMode] = v.gridMode.name
+        p[Keys.compositionGridInside] = v.compositionGridInside
         // Placing the DCP element on the capture screen replaced this switch.
         p.remove(Keys.showDcpQuickSelect)
         p[Keys.levelMeterEnabled] = v.levelMeterEnabled
@@ -1015,6 +1017,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         val dngCompressionId = stringPreferencesKey("capture_dng_compression_id")
         val saveBaseDng = booleanPreferencesKey("capture_save_base_dng")
         val gridMode = stringPreferencesKey("capture_grid_mode")
+        val compositionGridInside = booleanPreferencesKey("composition_grid_inside")
         val showDcpQuickSelect = booleanPreferencesKey("capture_show_dcp_quick_select")
         val levelMeterEnabled = booleanPreferencesKey("capture_level_meter")
         val overlayMode = stringPreferencesKey("capture_overlay_mode")

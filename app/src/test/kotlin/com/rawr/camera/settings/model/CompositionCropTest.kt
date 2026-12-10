@@ -1,0 +1,29 @@
+package com.rawr.camera.settings.model
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class CompositionCropTest {
+    @Test
+    fun factorsAreExactHundredths() {
+        for (n in 110..200) assertEquals(n, parseCompositionFactor(formatCompositionFactor(n)))
+        for (invalid in listOf("1.09", "2.01", "1.275", "NaN", "", "1", "-1.5", "1,27"))
+            assertNull(parseCompositionFactor(invalid), invalid)
+        assertEquals(150, parseCompositionFactor("1.5"))
+        assertEquals(200, parseCompositionFactor("2"))
+        assertEquals(1.0 / 6.0, CompositionPreset(150, "52.5").margin, 1e-12)
+    }
+
+    @Test
+    fun presetValidation() {
+        assertTrue(CompositionCrop().problems().isEmpty())
+        val valid = CompositionCrop(true, listOf(CompositionPreset(127, "44.5")))
+        assertTrue(valid.problems().isEmpty())
+        assertTrue(valid.copy(presets = emptyList()).problems().isNotEmpty())
+        assertTrue(valid.copy(presets = List(4) { CompositionPreset(127, "44.5") }).problems().isNotEmpty())
+        assertTrue(valid.copy(presets = listOf(CompositionPreset(201, "70"))).problems().isNotEmpty())
+        assertTrue(valid.copy(dimPercent = 24).problems().isNotEmpty())
+    }
+}

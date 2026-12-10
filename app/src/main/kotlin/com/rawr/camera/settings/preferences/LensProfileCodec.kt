@@ -39,6 +39,11 @@ import com.rawr.camera.settings.model.RawStreamFormat
 import com.rawr.camera.settings.model.VendorKey
 import com.rawr.camera.settings.model.VendorKeyScope
 import com.rawr.camera.settings.model.VendorKeyType
+import com.rawr.camera.settings.model.CompositionCrop
+import com.rawr.camera.settings.model.CompositionPreset
+import com.rawr.camera.settings.model.FramelineStyle
+import com.rawr.camera.settings.model.FramelineColour
+import com.rawr.camera.settings.model.FramelineThickness
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -56,7 +61,7 @@ internal object LensProfileCodec {
     /** [dcpDir]: the camera profile directory, for the native form (each "dcp" gets its absolute "path"). */
     fun encode(lenses: List<LensProfile>, enabledOnly: Boolean = false, dcpDir: java.io.File? = null): String {
         val array = JSONArray()
-        lenses.filter { !enabledOnly || it.enabled }.forEach { array.put(encodeLens(it, dcpDir)) }
+        lenses.filter { !enabledOnly || it.enabled }.forEach { array.put(encodeLens(it, dcpDir, includeComposition = !enabledOnly)) }
         return JSONObject().put("id", PROFILE_ID).put("schema", SCHEMA).put("lenses", array).toString()
     }
 
@@ -375,6 +380,7 @@ internal object LensProfileCodec {
                 if (layout.optString("photoOutput", "full") != "full")
                     require(layout.optInt("photoBlock", 1) in listOf(1, 4)) { "photoOutput reduced needs photoBlock 1 or 4" }
             }
+            objectField(image, "compositionCrop")?.let { decodeComposition(it) }
             objectField(image, "distortion")
             choice(image, "mirror", LensMirror.entries.map { it.wireName })
         }
@@ -385,7 +391,7 @@ internal object LensProfileCodec {
         .put("width", choice.width.coerceAtLeast(0))
         .put("height", choice.height.coerceAtLeast(0))
 
-    private fun encodeLens(lens: LensProfile, dcpDir: java.io.File?): JSONObject {
+    private fun encodeLens(lens: LensProfile, dcpDir: java.io.File?, includeComposition: Boolean): JSONObject {
         val streams = lens.streams
         val raw = encodeStream(streams.raw.choice).apply {
             if (streams.raw.choice.highResLive) put("highResLive", true)
@@ -478,6 +484,9 @@ internal object LensProfileCodec {
                         if (edges.bottom > 0) put("bottom", edges.bottom)
                     })
                 }
+                // UI-only configuration; never send this block to the Camera2/native route parser.
+                if (includeComposition && i.compositionCrop != CompositionCrop())
+                    put("compositionCrop", encodeComposition(i.compositionCrop))
                 i.distortion?.let { put("distortion", JSONObject(it)) }
                 if (i.mirror != LensMirror.None) put("mirror", i.mirror.wireName)
                 if (i.dcpProfiles.isNotEmpty() && dcpDir == null) {
@@ -624,6 +633,9 @@ internal object LensProfileCodec {
                                   right = it.optInt("right", 0).coerceAtLeast(0),
                                   bottom = it.optInt("bottom", 0).coerceAtLeast(0))
                 } ?: LensCropEdges(),
+                compositionCrop = image?.optJSONObject("compositionCrop")?.let {
+                    runCatching { decodeComposition(it) }.getOrDefault(CompositionCrop())
+                } ?: CompositionCrop(),
                 distortion = image?.optJSONObject("distortion")?.toString(),
                 mirror = LensMirror.fromWire(image?.optString("mirror")),
                 dcp = image?.optJSONObject("dcp")?.let { d ->
@@ -645,6 +657,39 @@ internal object LensProfileCodec {
                 }
             )
         )
+    }
+
+    private fun encodeComposition(crop: CompositionCrop): JSONObject = JSONObject()
+        .put("enabled", crop.enabled).put("style", crop.style.name)
+        .put("colour", crop.colour.name).put("thickness", crop.thickness.name)
+        .put("dimPercent", crop.dimPercent)
+        .put("presets", JSONArray().apply {
+            crop.presets.forEach { put(JSONObject().put("factor100", it.factor100).put("label", it.label)) }
+        })
+
+    private fun decodeComposition(o: JSONObject): CompositionCrop {
+        fun integer(obj: JSONObject, key: String): Int {
+            val value = obj.get(key)
+            require(value is Number && value.toDouble() == value.toInt().toDouble())
+            return value.toInt()
+        }
+        require(o.get("enabled") is Boolean)
+        val presets = o.getJSONArray("presets")
+        require(presets.length() <= 3)
+        val crop = CompositionCrop(
+            enabled = o.getBoolean("enabled"),
+            presets = (0 until presets.length()).map { index ->
+                val preset = presets.getJSONObject(index)
+                require(preset.get("label") is String)
+                CompositionPreset(integer(preset, "factor100"), preset.getString("label"))
+            },
+            style = FramelineStyle.valueOf(o.getString("style")),
+            colour = FramelineColour.valueOf(o.getString("colour")),
+            thickness = FramelineThickness.valueOf(o.getString("thickness")),
+            dimPercent = integer(o, "dimPercent")
+        )
+        require(crop.problems().isEmpty())
+        return crop
     }
 
     private fun decodeSize(o: JSONObject?): LensOutputSize? =

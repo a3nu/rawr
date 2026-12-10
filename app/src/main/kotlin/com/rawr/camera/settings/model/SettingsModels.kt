@@ -638,6 +638,7 @@ data class SettingsValues(
     val dngEnabled: Boolean = true,
     val dngCompressionId: String = "dng.lossless",
     val gridMode: GridMode = GridMode.Thirds,
+    val compositionGridInside: Boolean = false,
     /** Capture-screen DCP shortcut next to the lens selector. */
     /** Horizon/level overlay on the capture viewfinder. */
     val levelMeterEnabled: Boolean = false,
