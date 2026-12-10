@@ -668,6 +668,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
             videoHighlightThreshold = (p[Keys.videoHighlightThreshold] ?: p[Keys.highlightThreshold] ?: d.videoHighlightThreshold).coerceIn(0.5f, 2f),
             videoHighlightCompression = (p[Keys.videoHighlightCompression] ?: p[Keys.highlightCompression] ?: d.videoHighlightCompression).coerceIn(0f, 300f),
             ultraHdrEnabled = p[Keys.ultraHdr] ?: d.ultraHdrEnabled,
+            jpegCompositionCrop = p[Keys.jpegCompositionCrop] ?: d.jpegCompositionCrop,
             aePriorityDisabled = p[Keys.aePriorityDisabled] ?: d.aePriorityDisabled,
             rawrAe = RawrAeSettings(
                 enabled = p[Keys.rawrAeEnabled] ?: d.rawrAe.enabled,
@@ -910,6 +911,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         p[Keys.videoHighlightThreshold] = v.videoHighlightThreshold
         p[Keys.videoHighlightCompression] = v.videoHighlightCompression
         p[Keys.ultraHdr] = v.ultraHdrEnabled
+        p[Keys.jpegCompositionCrop] = v.jpegCompositionCrop
         p[Keys.aePriorityDisabled] = v.aePriorityDisabled
         p[Keys.rawrAeEnabled] = v.rawrAe.enabled
         p[Keys.rawrAeNightLook] = v.rawrAe.nightLook.name
@@ -1221,6 +1223,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         val highlightThreshold = floatPreferencesKey("capture_highlight_threshold")
         val highlightCompression = floatPreferencesKey("capture_highlight_compression")
         val ultraHdr = booleanPreferencesKey("capture_ultra_hdr_enabled")
+        val jpegCompositionCrop = booleanPreferencesKey("jpeg_composition_crop")
         val aePriorityDisabled = booleanPreferencesKey("capture_ae_priority_disabled")
         val rawrAeEnabled = booleanPreferencesKey("capture_rawr_ae_enabled")
         val rawrAeNightLook = stringPreferencesKey("capture_rawr_ae_night_look")

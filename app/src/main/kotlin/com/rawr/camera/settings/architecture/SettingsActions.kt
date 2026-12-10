@@ -111,6 +111,8 @@ data class SetSaveBaseDng(val enabled: Boolean) : SettingsApplicationAction
 
 data class SetExperimentalMultiframeEnabled(val enabled: Boolean) : SettingsApplicationAction
 
+data class SetJpegCompositionCrop(val enabled: Boolean) : SettingsApplicationAction
+
 data class SetUltraHdrEnabled(val enabled: Boolean) : SettingsApplicationAction
 
 data class SetAePriorityDisabled(val disabled: Boolean) : SettingsApplicationAction

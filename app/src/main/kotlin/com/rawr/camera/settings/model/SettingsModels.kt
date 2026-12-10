@@ -753,6 +753,7 @@ data class SettingsValues(
     // UltraHDR (JPEG_R) still output: GPU gain map + MPF/XMP/ISO mux.
     // On by default; legacy SDR JPEG when off.
     val ultraHdrEnabled: Boolean = true,
+    val jpegCompositionCrop: Boolean = true,
     // Ignore Camera2 shutter/ISO priority modes: locking SS or ISO always enters
     // full Manual. Off by default.
     val aePriorityDisabled: Boolean = false,

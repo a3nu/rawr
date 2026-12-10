@@ -266,6 +266,13 @@ internal fun JpegSettings(state: SettingsUiState, dispatch: SettingsDispatch) {
                 checked = state.values.ultraHdrEnabled,
                 onCheckedChange = { dispatch.invoke(SetUltraHdrEnabled(it)) }
             )
+            SettingDivider()
+            SettingsSwitchRow(
+                title = "Crop JPEG to framelines",
+                checked = state.values.jpegCompositionCrop,
+                supportingText = "Save the selected composition as JPEG pixels. Off keeps JPEGs full-frame; DNG crops remain reversible.",
+                testTag = SettingsTestTags.row("Jpeg", "composition_crop")
+            ) { dispatch.invoke(SetJpegCompositionCrop(it)) }
         }
     }
 }

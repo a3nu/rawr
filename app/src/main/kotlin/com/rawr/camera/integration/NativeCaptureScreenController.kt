@@ -48,8 +48,8 @@ class NativeCaptureScreenController(
     private val captureQueue = StillCaptureDispatchQueue(scope, { format ->
         // Admission runs synchronously before the queued capture worker.
         val current = state.value
-        val factor = if (format.dng) current.compositionPreset(current.selectedLensId,
-            compositionConfig(current.selectedLensId))?.factor100 ?: 100 else 100
+        val factor = current.compositionPreset(current.selectedLensId,
+            compositionConfig(current.selectedLensId))?.factor100 ?: 100
         onCaptureQueued(format, factor)
     }, ::captureStill,
         onRejected = { format, error ->

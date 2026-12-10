@@ -42,6 +42,8 @@ struct JpegCaptureContext {
     std::optional<rawrcam::metadata::CaptureLevel> level;
     std::optional<std::array<uint8_t, 4>> sourceExifVersion;
     int quality = 98;
+    // Frozen at shutter; only the encoder consumes this composition intent.
+    int32_t compositionFactor100 = 100;
     ChromaSubsampling subsampling = ChromaSubsampling::Yuv420;
     rawrcam::color::UltraHdrParams ultraHdr;
     std::string rendererDisplayName;

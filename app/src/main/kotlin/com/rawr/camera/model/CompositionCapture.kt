@@ -4,9 +4,11 @@ import com.rawr.camera.settings.model.CompositionCrop
 import com.rawr.camera.settings.model.CompositionPreset
 import com.rawr.camera.settings.model.LensProfile
 
-/** A crop guide describes a DNG, not a separate JPEG or a video recording. */
-internal fun CaptureUiState.compositionAvailable(): Boolean =
-    captureMode == CaptureMode.Photo && CaptureOutputFormat.from(dngEnabled, jpegEnabled, capabilities.dngOnly).dng
+/** The guide is available when at least one requested photo output follows it. */
+internal fun CaptureUiState.compositionAvailable(): Boolean {
+    val format = CaptureOutputFormat.from(dngEnabled, jpegEnabled, capabilities.dngOnly)
+    return captureMode == CaptureMode.Photo && (format.dng || (format.jpeg && jpegCompositionCrop))
+}
 
 internal fun CompositionCrop.availablePresets(): List<CompositionPreset> =
     if (enabled && problems().isEmpty()) presets else emptyList()

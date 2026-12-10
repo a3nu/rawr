@@ -144,6 +144,7 @@ data class CaptureUiState(
     val videoLogEnabled: Boolean = false,
     val jpegEnabled: Boolean = true,
     val dngEnabled: Boolean = true,
+    val jpegCompositionCrop: Boolean = true,
     val grid: GridMode = GridMode.Off,
     val exposureControl: ExposureControlState = ExposureControlState.initial(capabilities),
     val exposureApplied: ExposureAppliedState = ExposureAppliedState.initial(capabilities),

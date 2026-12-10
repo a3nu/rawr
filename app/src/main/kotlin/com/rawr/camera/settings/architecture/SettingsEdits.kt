@@ -79,6 +79,7 @@ internal fun SettingsValues.withCapturePreferenceChanges(
 internal fun SettingsValues.capturePreferences() = com.rawr.camera.architecture.RestoreCapturePreferences(
     jpegEnabled = jpegEnabled,
     dngEnabled = dngEnabled,
+    jpegCompositionCrop = jpegCompositionCrop,
     grid = gridMode,
     armedOverlays = armedOverlays,
     falseColorManual = falseColorManual,

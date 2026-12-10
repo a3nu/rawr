@@ -100,7 +100,8 @@ class StillCaptureCoordinator(
         queuedInputs.add(CaptureInput(snapshot, CaptureTime.snapshot(), releaseAssets,
             gps = if (snapshot.locationTagging) gpsSnapshot() else null, level = levelSnapshot(),
             requestedAtNs = requestedAtNs, deviceRotationDegrees = preview.captureDeviceRotationDegrees,
-            compositionFactor100 = if (format.dng && compositionFactor100 in 110..200) compositionFactor100 else 100))
+            compositionFactor100 = if ((format.dng || (format.jpeg && snapshot.jpegCompositionCrop)) &&
+                compositionFactor100 in 110..200) compositionFactor100 else 100))
         activeCaptures.incrementAndGet()
         pressCameraLeases += 1
         preview.beginStillCapture()
@@ -298,6 +299,7 @@ class StillCaptureCoordinator(
                     gps = input.gps,
                     level = input.level,
                     compositionFactor100 = input.compositionFactor100,
+                    jpegCompositionFactor100 = if (input.settings.jpegCompositionCrop) input.compositionFactor100 else 100,
                     utcOffsetMinutes = offsetMinutes,
                     deviceMake = Build.MANUFACTURER,
                     deviceModel = DeviceNames.marketingModel(),
@@ -349,6 +351,7 @@ class StillCaptureCoordinator(
                     gps = input.gps,
                     level = input.level,
                     compositionFactor100 = input.compositionFactor100,
+                    jpegCompositionFactor100 = if (input.settings.jpegCompositionCrop) input.compositionFactor100 else 100,
                     utcOffsetMinutes = offsetMinutes,
                     deviceMake = Build.MANUFACTURER,
                     deviceModel = DeviceNames.marketingModel(),

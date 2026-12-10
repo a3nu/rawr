@@ -7,6 +7,7 @@ import kotlin.math.roundToInt
 data class RestoreCapturePreferences(
     val jpegEnabled: Boolean,
     val dngEnabled: Boolean = true,
+    val jpegCompositionCrop: Boolean = true,
     val grid: GridMode,
     val armedOverlays: Set<OverlayMode>,
     val falseColorManual: Boolean,

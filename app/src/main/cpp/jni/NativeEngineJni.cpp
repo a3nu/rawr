@@ -745,7 +745,7 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_rawr_camera_integration_NativePrevie
     jfloat defringeStrength, jfloat defringeEdgeThreshold, jfloat defringeLumaFloor, jintArray denoiseModes,
     jfloatArray denoiseStrengths, jstring captureRecipe, jfloatArray captureTone, jfloatArray captureFilmValues,
     jintArray captureFilmEnums, jboolean captureFilmEnabled, jboolean ultraHdrEnabled, jint ultraHdrGainmapQuality,
-    jint dngCompression, jobject gps, jfloatArray level, jint compositionFactor100) {
+    jint dngCompression, jobject gps, jfloatArray level, jint compositionFactor100, jint jpegCompositionFactor100) {
     const std::string deviceMake = jString(env, make);
     const std::string deviceModel = jString(env, model);
     const DenoiseIntent denoise = parseDenoiseSpec(env, denoiseModes, denoiseStrengths);
@@ -773,6 +773,7 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_rawr_camera_integration_NativePrevie
     fillCaptureSharpening(env, jpeg, captureRecipe);
     jpeg.output.gps = dng.gps;
     jpeg.output.level = dng.level;
+    jpeg.output.compositionFactor100 = jpegCompositionFactor100 >= 110 && jpegCompositionFactor100 <= 200 ? jpegCompositionFactor100 : 100;
     return static_cast<jlong>(rawrcam::session::requestRawStillCapture(handle(h), std::move(dng), std::move(jpeg)));
 }
 extern "C" JNIEXPORT jlong JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_startPreparedMultiframeCapture(
@@ -786,7 +787,7 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_rawr_camera_integration_NativePrevie
     jfloat defringeStrength, jfloat defringeEdgeThreshold, jfloat defringeLumaFloor, jintArray denoiseModes,
     jfloatArray denoiseStrengths, jstring captureRecipe, jfloatArray captureTone, jfloatArray captureFilmValues,
     jintArray captureFilmEnums, jboolean captureFilmEnabled, jboolean ultraHdrEnabled, jint ultraHdrGainmapQuality,
-    jint dngCompression, jobject gps, jfloatArray level, jlong pressedAtNs, jint compositionFactor100) {
+    jint dngCompression, jobject gps, jfloatArray level, jlong pressedAtNs, jint compositionFactor100, jint jpegCompositionFactor100) {
     const std::string deviceMake = jString(env, make);
     const std::string deviceModel = jString(env, model);
     const DenoiseIntent denoise = parseDenoiseSpec(env, denoiseModes, denoiseStrengths);
@@ -820,6 +821,7 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_rawr_camera_integration_NativePrevie
     jpeg.develop.multiframeChromaDenoise = multiframeChromaDenoise(env, tuningValues);
     jpeg.output.gps = base.gps;
     jpeg.output.level = base.level;
+    jpeg.output.compositionFactor100 = jpegCompositionFactor100 >= 110 && jpegCompositionFactor100 <= 200 ? jpegCompositionFactor100 : 100;
     jpeg.output.pressedAtBoottimeNs = static_cast<int64_t>(pressedAtNs);
     auto baseMode = rawrcam::capture::multiframe::MultiframeBaseFrameMode::Sharpest;
     if (baseFrameMode == 0) baseMode = rawrcam::capture::multiframe::MultiframeBaseFrameMode::Middle;

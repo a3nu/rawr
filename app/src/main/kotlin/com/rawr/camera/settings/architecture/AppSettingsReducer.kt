@@ -24,6 +24,7 @@ internal fun reduceAppSettings(
         state.withValues(state.values.copy(experimentalMultiframeEnabled = action.enabled))
     }
 
+    is SetJpegCompositionCrop -> state.withValues(state.values.copy(jpegCompositionCrop = action.enabled))
     is SetUltraHdrEnabled -> {
         state.withValues(state.values.copy(ultraHdrEnabled = action.enabled))
     }

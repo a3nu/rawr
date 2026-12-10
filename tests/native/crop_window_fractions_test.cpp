@@ -1,6 +1,9 @@
 // The presentation window of a crop (video framing, padded raw edges) in the rotated frame the shader samples.
 #include <cassert>
 #include <cmath>
+#include <vector>
+
+#include "encoding/jpeg/CompositionJpegCrop.h"
 
 #include "geometry/DisplayToSensorMapper.h"
 
@@ -57,6 +60,48 @@ int main() {
                                       SourceCropRect{0, 600, 4096, 2560, true}, SourceCropRect{10, 0, 4096, 100, true}}) {
         cropWindowFractions(4096, 3072, bad, 1, x0, y0, x1, y1);
         assert(near(x0, 0) && near(y0, 0) && near(x1, 1) && near(y1, 1));
+    }
+    // Composition JPEGs use the same centered crop as the DNG metadata, but round to whole pixels.
+    using namespace rawrcam::encoding::jpeg;
+    const uint32_t photoSizes[][2] = {{8176, 6128}, {4096, 3072}, {16384, 12288}, {6128, 8176}, {801, 603}, {1, 1}};
+    for (const auto& s : photoSizes) {
+        for (int f = 100; f <= 200; ++f) {
+            if (f > 100 && f < 110) continue;
+            const auto crop = compositionJpegRect(s[0], s[1], f);
+            assert(crop.width > 0 && crop.height > 0);
+            assert(crop.left + crop.width <= s[0] && crop.top + crop.height <= s[1]);
+            assert(std::abs(double(crop.width) - double(s[0]) * 100.0 / f) <= .5 + 1e-9);
+            assert(std::abs(double(crop.height) - double(s[1]) * 100.0 / f) <= .5 + 1e-9);
+            assert(s[0] - crop.left - crop.width - crop.left <= 1);
+            assert(s[1] - crop.top - crop.height - crop.top <= 1);
+            const auto fullMap = compositionMapRect(crop, s[0], s[1], s[0], s[1]);
+            assert(fullMap.left == crop.left && fullMap.top == crop.top && fullMap.width == crop.width && fullMap.height == crop.height);
+            const auto mw = std::max(1u, s[0] / 2), mh = std::max(1u, s[1] / 2);
+            const auto halfMap = compositionMapRect(crop, s[0], s[1], mw, mh);
+            assert(halfMap.width > 0 && halfMap.height > 0);
+            assert(halfMap.left + halfMap.width <= mw && halfMap.top + halfMap.height <= mh);
+            assert(std::abs(double(halfMap.left) - double(crop.left) * mw / s[0]) <= 1.0);
+            assert(std::abs(double(halfMap.top) - double(crop.top) * mh / s[1]) <= 1.0);
+            assert(std::abs(double(halfMap.left + halfMap.width) - double(crop.left + crop.width) * mw / s[0]) <= 1.0);
+            assert(std::abs(double(halfMap.top + halfMap.height) - double(crop.top + crop.height) * mh / s[1]) <= 1.0);
+        }
+    }
+    // Non-packed rows must start at the correct source pixel, without mutating the input.
+    constexpr uint32_t w = 103, h = 77;
+    std::vector<unsigned char> pixels(w * h * 4);
+    for (size_t i = 0; i < pixels.size(); ++i) pixels[i] = static_cast<unsigned char>(i % 251);
+    const auto original = pixels;
+    for (int f = 110; f <= 200; ++f) {
+        const auto crop = compositionJpegRect(w, h, f);
+        const auto* start = compositionPixels(pixels.data(), w, crop);
+        for (uint32_t y = 0; y < crop.height; ++y)
+            for (uint32_t x = 0; x < crop.width * 4; ++x)
+                assert(start[size_t(y) * w * 4 + x] == original[(size_t(y + crop.top) * w + crop.left) * 4 + x]);
+    }
+    assert(original == pixels);
+    for (int invalid : {0, 109, 201}) {
+        const auto full = compositionJpegRect(w, h, invalid);
+        assert(full.left == 0 && full.top == 0 && full.width == w && full.height == h);
     }
     return 0;
 }

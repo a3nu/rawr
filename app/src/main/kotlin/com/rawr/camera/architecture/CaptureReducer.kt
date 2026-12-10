@@ -9,6 +9,7 @@ object CaptureReducer {
             state.copy(
                 jpegEnabled = action.jpegEnabled,
                 dngEnabled = action.dngEnabled,
+                jpegCompositionCrop = action.jpegCompositionCrop,
                 grid = action.grid,
                 armedOverlays = action.armedOverlays,
                 falseColorManual = action.falseColorManual,

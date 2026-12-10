@@ -1,5 +1,6 @@
 #include "encoding/jpeg/JpegCaptureWriter.h"
 #include "encoding/jpeg/JpegExif.h"
+#include "encoding/jpeg/CompositionJpegCrop.h"
 
 #include <android/log.h>
 #include <gainmap/UltrahdrMux.h>
@@ -169,7 +170,7 @@ bool writeUltraHdrFallback(int fd, const unsigned char* baseJpeg, std::size_t ba
 // The strip-parallel encoder (pixels identical to one tj3Compress8 with these settings); false = encode on one
 // thread as before. The output, like tj3Compress8's, is released with tj3Free.
 bool encodeParallel(const unsigned char* pixels, std::uint32_t width, std::uint32_t height, int quality, int subsamp,
-                    std::uint64_t requestId, unsigned char** jpeg, std::size_t* size, StripJpeg* segmented = nullptr) {
+                    std::uint64_t requestId, unsigned char** jpeg, std::size_t* size, StripJpeg* segmented = nullptr, int pitch = 0) {
     // `adb shell setprop debug.rawr.jpeg_strips 0` encodes on one thread (A/B checks of the strip encoder).
     char prop[PROP_VALUE_MAX] = {};
     if (__system_property_get("debug.rawr.jpeg_strips", prop) > 0 && prop[0] == '0') {
@@ -180,9 +181,9 @@ bool encodeParallel(const unsigned char* pixels, std::uint32_t width, std::uint3
     int strips = 0;
     std::string why;
     const bool encoded = segmented
-        ? segmented->encodeRgba8(pixels, static_cast<int>(width), static_cast<int>(height), quality, subsamp, &why)
+        ? segmented->encodeRgba8(pixels, static_cast<int>(width), static_cast<int>(height), quality, subsamp, &why, pitch)
         : encodeStripsRgba8(pixels, static_cast<int>(width), static_cast<int>(height), quality, subsamp, jpeg, size,
-                            &strips, &why);
+                            &strips, &why, pitch);
     if (encoded) {
         if (segmented) {
             strips = segmented->stripsUsed();
@@ -244,6 +245,9 @@ bool JpegCaptureWriter::start(std::uint64_t requestId, const void* rgba8, std::s
             tjhandle handle = tj3Init(TJINIT_COMPRESS);
             unsigned char* jpegBuf = nullptr;
             std::size_t jpegSize = 0;
+            const auto crop = compositionJpegRect(width, height, context.compositionFactor100);
+            const auto* cropped = compositionPixels(pixels, width, crop);
+            const int pitch = crop.width == width ? 0 : static_cast<int>(width * 4u);
             StripJpeg segmented;
             // A/B the allocation change in the same APK, with identical pixels,
             // encoder settings and GPU work. Default remains the segmented path.
@@ -260,9 +264,9 @@ bool JpegCaptureWriter::start(std::uint64_t requestId, const void* rgba8, std::s
                            // production contract and device diagnostics independent of library defaults.
                            tj3Set(handle, TJPARAM_FASTDCT, 0) != 0) {
                     done.error = tj3GetErrorStr(handle);
-                } else if (!encodeParallel(pixels, width, height, context.quality, tjSubsampling(context.subsampling),
-                                           requestId, &jpegBuf, &jpegSize, streamStrips ? &segmented : nullptr) &&
-                           tj3Compress8(handle, pixels, static_cast<int>(width), 0, static_cast<int>(height), TJPF_RGBA,
+                } else if (!encodeParallel(cropped, crop.width, crop.height, context.quality, tjSubsampling(context.subsampling),
+                                           requestId, &jpegBuf, &jpegSize, streamStrips ? &segmented : nullptr, pitch) &&
+                           tj3Compress8(handle, cropped, static_cast<int>(crop.width), pitch, static_cast<int>(crop.height), TJPF_RGBA,
                                         &jpegBuf, &jpegSize) != 0) {
                     done.error = tj3GetErrorStr(handle);
                 } else if (jpegSize < 2 || (!segmented.byteSize() &&
@@ -272,7 +276,7 @@ bool JpegCaptureWriter::start(std::uint64_t requestId, const void* rgba8, std::s
                     const auto encodedAt = std::chrono::steady_clock::now();
                     done.encodeMs = std::chrono::duration<double, std::milli>(encodedAt - t0).count();
                     context.imageDescription = appendProcessingTimes(context, done.encodeMs);
-                    const auto exif = buildExif(context, width, height);
+                    const auto exif = buildExif(context, crop.width, crop.height);
                     const auto xmp = buildXmp(context.imageDescription, context.level);
                     if (exif.size() + 2u > 65535u || xmp.size() + 2u > 65535u) {
                         done.error = "metadata APP1 payload too large";
@@ -405,6 +409,11 @@ bool JpegCaptureWriter::startUltraHdr(std::uint64_t requestId, const void* rgba8
             diagnostics::RuntimeTraceRecorder::instance().record(diagnostics::RuntimeTraceStage::JpegEncodeBegin, 0,
                                                                  requestId);
             const auto t0 = std::chrono::steady_clock::now();
+            const auto crop = compositionJpegRect(width, height, context.compositionFactor100);
+            const auto* cropped = compositionPixels(pixels, width, crop);
+            const int pitch = crop.width == width ? 0 : static_cast<int>(width * 4u);
+            const auto mapCrop = compositionMapRect(crop, width, height, mapWidth, mapHeight);
+            const int mapPitch = mapCrop.width == mapWidth ? 0 : static_cast<int>(mapWidth * 4u);
             tjhandle baseHandle = tj3Init(TJINIT_COMPRESS);
             tjhandle mapHandle = tj3Init(TJINIT_COMPRESS);
             unsigned char* baseBuf = nullptr;
@@ -437,9 +446,9 @@ bool JpegCaptureWriter::startUltraHdr(std::uint64_t requestId, const void* rgba8
                      std::string baseError;
                      std::thread baseWorker([&] {
                          ::setpriority(PRIO_PROCESS, 0, 10);
-                         if (!encodeParallel(pixels, width, height, context.quality,
-                                             tjSubsampling(context.subsampling), requestId, &baseBuf, &baseSize) &&
-                             tj3Compress8(baseHandle, pixels, static_cast<int>(width), 0, static_cast<int>(height),
+                         if (!encodeParallel(cropped, crop.width, crop.height, context.quality,
+                                             tjSubsampling(context.subsampling), requestId, &baseBuf, &baseSize, nullptr, pitch) &&
+                             tj3Compress8(baseHandle, cropped, static_cast<int>(crop.width), pitch, static_cast<int>(crop.height),
                                           TJPF_RGBA, &baseBuf, &baseSize) != 0) {
                              baseError = tj3GetErrorStr(baseHandle);
                          } else if (baseSize < 2 || baseBuf[0] != 0xFFu || baseBuf[1] != 0xD8u) {
@@ -492,10 +501,12 @@ bool JpegCaptureWriter::startUltraHdr(std::uint64_t requestId, const void* rgba8
                                          std::chrono::duration<double, std::milli>(fitT1 - fitT0).count(), mapWidth,
                                          mapHeight, colorRestored ? 1 : 0, context.ultraHdr.gainMapMinLog2,
                                          context.ultraHdr.gainMapMaxLog2, context.fittedGainMap ? "gpu" : "cpu");
-                     if (!encodeParallel(mapEncodePixels, mapWidth, mapHeight, mapQuality, kGainMapSubsampling, requestId,
-                                         &mapBuf, &mapSize) &&
-                         tj3Compress8(mapHandle, mapEncodePixels, static_cast<int>(mapWidth), 0,
-                                      static_cast<int>(mapHeight), TJPF_RGBA, &mapBuf, &mapSize) != 0) {
+                     // Keep fitting and chromaticity restoration full-frame; crop only the final encoded map.
+                     const auto* croppedMap = compositionPixels(mapEncodePixels, mapWidth, mapCrop);
+                     if (!encodeParallel(croppedMap, mapCrop.width, mapCrop.height, mapQuality, kGainMapSubsampling, requestId,
+                                         &mapBuf, &mapSize, nullptr, mapPitch) &&
+                         tj3Compress8(mapHandle, croppedMap, static_cast<int>(mapCrop.width), mapPitch,
+                                      static_cast<int>(mapCrop.height), TJPF_RGBA, &mapBuf, &mapSize) != 0) {
                         uhError = tj3GetErrorStr(mapHandle);
                     } else if (mapSize < 2 || mapBuf[0] != 0xFFu || mapBuf[1] != 0xD8u) {
                         uhError = "libjpeg-turbo returned invalid gain map JPEG SOI";
@@ -515,7 +526,7 @@ bool JpegCaptureWriter::startUltraHdr(std::uint64_t requestId, const void* rgba8
                         // done.encodeMs (logcat-exact) and is excluded from
                         // the printed total by contract.
                         context.imageDescription = appendProcessingTimes(context, bothMs, mapMs, true);
-                        const auto exif = buildExif(context, width, height);
+                        const auto exif = buildExif(context, crop.width, crop.height);
                         if (exif.size() + 2u > 65535u) {
                             uhError = "metadata APP1 payload too large";
                         } else {
@@ -547,7 +558,7 @@ bool JpegCaptureWriter::startUltraHdr(std::uint64_t requestId, const void* rgba8
                         // pixels are already encoded, so splice EXIF + XMP
                         // around them exactly like the legacy path.
                         double fallbackEncodeMs = 0.0;
-                        if (writeUltraHdrFallback(fd, baseBuf, baseSize, context, width, height, baseMs, requestId,
+                        if (writeUltraHdrFallback(fd, baseBuf, baseSize, context, crop.width, crop.height, baseMs, requestId,
                                                   uhError, fallbackEncodeMs)) {
                             done.encodeMs = fallbackEncodeMs;
                         } else {

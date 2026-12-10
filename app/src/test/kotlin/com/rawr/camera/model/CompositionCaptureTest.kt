@@ -25,15 +25,18 @@ class CompositionCaptureTest {
         assertEquals(initial, CaptureReducer.reduce(state, CycleCompositionPreset(initial.selectedLensId, config)))
     }
 
-    @Test fun rememberedSelectionIsSessionLocalAndDisabledInVideoOrJpegOnly() {
+    @Test fun rememberedSelectionIsSessionLocalAndDisabledWhenNoOutputFollowsCrop() {
         val state = initial.cycleComposition(initial.selectedLensId, config)
         val lens = initial.selectedLensId
         val video = state.copy(captureMode = CaptureMode.Video)
         assertNull(video.compositionPreset(lens, config))
         assertEquals(video, video.cycleComposition(lens, config))
         val jpeg = state.copy(dngEnabled = false, jpegEnabled = true, capabilities = state.capabilities.copy(dngOnly = false))
-        assertNull(jpeg.compositionPreset(lens, config))
-        assertEquals(jpeg, jpeg.cycleComposition(lens, config))
+        assertEquals(config.presets.first(), jpeg.compositionPreset(lens, config))
+        val uncroppedJpeg = jpeg.copy(jpegCompositionCrop = false)
+        assertNull(uncroppedJpeg.compositionPreset(lens, config))
+        assertEquals(uncroppedJpeg, uncroppedJpeg.cycleComposition(lens, config))
+        assertEquals(config.presets.first(), uncroppedJpeg.copy(dngEnabled = true).compositionPreset(lens, config))
         assertNull(state.compositionPreset(lens, config.copy(enabled = false)))
         assertNull(state.compositionPreset(lens, config.copy(presets = config.presets.drop(1))))
         assertEquals(config.presets.first(), video.copy(captureMode = CaptureMode.Photo).compositionPreset(lens, config))

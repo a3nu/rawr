@@ -24,6 +24,16 @@ class CompositionAppearancePreferencesTest {
         }
     }
 
+    @Test fun jpegCropPreferenceRoundTripsThroughBackup() {
+        val defaults = SettingsCatalog.initialState().values
+        val repository = SettingsPreferencesRepository(ApplicationProvider.getApplicationContext<Context>(), defaults)
+        for (enabled in listOf(false, true)) {
+            val values = defaults.copy(jpegCompositionCrop = enabled)
+            val restored = repository.decodeBackup(repository.encodeForBackup(values))!!
+            assertEquals(enabled, restored.jpegCompositionCrop)
+        }
+    }
+
     @Test fun remembersOnlyWhenEnabled() {
         val defaults = SettingsCatalog.initialState().values
         val repository = SettingsPreferencesRepository(ApplicationProvider.getApplicationContext<Context>(), defaults)
