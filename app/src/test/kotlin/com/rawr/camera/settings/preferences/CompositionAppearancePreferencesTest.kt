@@ -15,12 +15,14 @@ class CompositionAppearancePreferencesTest {
     @Test fun globalAppearanceRoundTripsThroughBackup() {
         val defaults = SettingsCatalog.initialState().values
         val repository = SettingsPreferencesRepository(ApplicationProvider.getApplicationContext<Context>(), defaults)
-        for (colour in FramelineColour.entries) {
-            val appearance = CompositionAppearance(FramelineStyle.Dashed, colour, FramelineThickness.Thick, 40)
-            val values = defaults.copy(compositionAppearance = appearance, compositionGridInside = true)
-            val restored = repository.decodeBackup(repository.encodeForBackup(values))!!
-            assertEquals(appearance, restored.compositionAppearance)
-            assertEquals(true, restored.compositionGridInside)
+        for (style in FramelineStyle.entries) {
+            for (colour in FramelineColour.entries) {
+                val appearance = CompositionAppearance(style, colour, FramelineThickness.Thick, 40)
+                val values = defaults.copy(compositionAppearance = appearance, compositionGridInside = true)
+                val restored = repository.decodeBackup(repository.encodeForBackup(values))!!
+                assertEquals(appearance, restored.compositionAppearance)
+                assertEquals(true, restored.compositionGridInside)
+            }
         }
     }
 

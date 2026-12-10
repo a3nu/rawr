@@ -6,7 +6,7 @@ data class CompositionPreset(val factor100: Int = 150, val label: String = "") {
     val margin: Double get() = (1.0 - 1.0 / factor) / 2.0
 }
 
-enum class FramelineStyle { None, Solid, Dotted, Dashed }
+enum class FramelineStyle { None, Solid, Dotted, Dashed, Corners, Classic, Ticks, Hybrid }
 enum class FramelineColour { White, Black, Yellow, Green, Red, Blue }
 enum class FramelineThickness { Thin, Medium, Thick }
 
