@@ -137,6 +137,8 @@ internal fun ControlTray(
                 state = state,
                 groups = lensGroups,
                 preferredVariants = preferredLensVariants,
+                compositionProfiles = context.quick.compositionProfiles,
+                onCycleComposition = { lensId, config -> dispatch(CycleCompositionPreset(lensId, config)) },
                 enabled = !videoLocked && editing == null,
                 overPreview = overlay,
                 pickerOpen = lensPickerOpen,

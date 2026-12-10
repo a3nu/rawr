@@ -217,7 +217,12 @@ data class CaptureUiState(
     val fullSizeBinnedStills: Long = 0L,
     val fullSizeBurstsToSingle: Long = 0L,
     /** Post-shutter capture presses native has not armed yet (hold starts at the press). */
-    val bracketHoldPresses: Int = 0
+    val bracketHoldPresses: Int = 0,
+    /** Session-local choices, keyed by the unchanged RAWR lens id. */
+    val compositionSelections: Map<String, com.rawr.camera.settings.model.CompositionPreset> = emptyMap(),
+    /** Native kept-area dimensions, not the Compose surface size. */
+    val compositionPreviewWidth: Int = 0,
+    val compositionPreviewHeight: Int = 0
 ) {
     /** From the shutter press until the post-shutter frames are in: the user should hold still. */
     val bracketHoldActive: Boolean

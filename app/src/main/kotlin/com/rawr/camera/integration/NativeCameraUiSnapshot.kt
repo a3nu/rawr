@@ -99,7 +99,9 @@ internal data class NativeCameraUiSnapshot(
     /** The lens never delivered a frame and recovery gave up; switch lens to retry. */
     val lensUnavailable: Boolean = false,
     /** Why the last lens profile was refused (the previous one stays in force); empty when none. */
-    val profileError: String = ""
+    val profileError: String = "",
+    val compositionPreviewWidth: Int = 0,
+    val compositionPreviewHeight: Int = 0
 ) {
     val restoringPreview: Boolean
         get() = fullSizeCapture && fullSizeLastExposureTimestamp > 0 &&
@@ -209,6 +211,8 @@ internal data class NativeCameraUiSnapshot(
                 dngOnly = j.optBoolean("dngOnly", false),
                 lensUnavailable = j.optBoolean("lensUnavailable", false),
                 profileError = j.optString("profileError", ""),
+                compositionPreviewWidth = j.optInt("keptWidth").takeIf { it > 0 } ?: j.optInt("rawWidth"),
+                compositionPreviewHeight = j.optInt("keptHeight").takeIf { it > 0 } ?: j.optInt("rawHeight"),
                 cameraProfileId = j.optString("cameraProfile"),
                 profileLenses = buildList {
                     val lenses = j.optJSONArray("profileLenses") ?: return@buildList

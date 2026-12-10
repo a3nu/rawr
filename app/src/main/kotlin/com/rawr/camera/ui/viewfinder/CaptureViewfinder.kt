@@ -64,8 +64,25 @@ internal fun CaptureViewfinder(
         if (!preview.nativeContent) {
             MonitoringOverlay(state.armedOverlays, state.falseColorManual, Modifier.matchParentSize())
         }
-        GridOverlay(state.grid, Modifier.matchParentSize(), clearCenter = quick.levelMeterEnabled)
+        val compositionProfile = quick.compositionProfiles[state.selectedLensId]
+        val compositionConfig = compositionProfile?.image?.compositionCrop
+        val compositionPreset = state.compositionPreset(state.selectedLensId, compositionConfig)
+        if (compositionPreset != null && compositionConfig != null) {
+            CompositionFramelines(state, compositionConfig, compositionPreset, Modifier.matchParentSize())
+        }
+        GridOverlay(state.grid, Modifier.matchParentSize(), clearCenter = quick.levelMeterEnabled,
+            composition = if (quick.compositionGridInside) compositionPreset else null,
+            rawWidth = state.compositionPreviewWidth, rawHeight = state.compositionPreviewHeight)
         if (quick.levelMeterEnabled) LevelMeterOverlay(Modifier.matchParentSize())
+        if (compositionPreset != null && compositionProfile != null && showControls) {
+            val mp = state.compositionMegapixels(compositionProfile, compositionPreset)
+            if (mp != null) com.rawr.camera.ui.CaptureText(
+                label = String.format(java.util.Locale.ROOT, "~%.1f MP DNG crop", mp),
+                color = Color.White, orientation = state.orientation, size = 11, overPreview = true,
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp)
+                    .testTag(CaptureTestTags.COMPOSITION_MP)
+            )
+        }
 
         var viewfinderSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
         // Focus selector swaps the bottom slot to focus controls instead of

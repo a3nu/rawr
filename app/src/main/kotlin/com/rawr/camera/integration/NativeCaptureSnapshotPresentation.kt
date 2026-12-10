@@ -96,6 +96,8 @@ internal class PreparedCaptureSnapshot(
         val exposure = NativeExposurePresentation.project(reconciled, snapshot, projection, videoFpsChanged)
         val whiteBalance = NativeWhiteBalancePresentation.project(exposure, snapshot, latestWhiteBalanceRequestId)
         return whiteBalance.copy(
+            compositionPreviewWidth = snapshot.compositionPreviewWidth,
+            compositionPreviewHeight = snapshot.compositionPreviewHeight,
             focus = NativeFocusPresentation.project(
                 whiteBalance.focus, snapshot, latestFocusRequestId,
                 projection.capabilities.manualFocus.distanceReadoutTrustworthy

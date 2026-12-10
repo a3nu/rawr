@@ -51,6 +51,8 @@ internal fun LensRail(
     state: CaptureUiState,
     groups: List<PhysicalLensGroup>,
     preferredVariants: Map<String, String>,
+    compositionProfiles: Map<String, com.rawr.camera.settings.model.LensProfile>,
+    onCycleComposition: (String, com.rawr.camera.settings.model.CompositionCrop) -> Unit,
     enabled: Boolean,
     overPreview: Boolean,
     pickerOpen: Boolean,
@@ -110,22 +112,28 @@ internal fun LensRail(
     ) {
         itemsIndexed(lenses, key = { index, _ -> groups[index].id }) { index, lens ->
             val active = lens.id == state.selectedLensId
+            val config = compositionProfiles[lens.id]?.image?.compositionCrop
+            val preset = state.compositionPreset(lens.id, config)
+            val cycle = active && state.compositionAvailable() && config != null && config.availablePresets().isNotEmpty()
+            val displayLabel = preset?.label ?: labels.getValue(lens.id)
             val tint = if (overPreview) PreviewLabelMuted else MutedLabelColor
             CaptureButton(
                 tag = CaptureTestTags.lens(lens.id),
-                description = "Lens ${lens.displayName}",
+                description = "Lens ${preset?.label ?: lens.displayName}",
                 active = active,
-                stateLabel = if (active && pickerOpen) "Picker open" else null,
+                stateLabel = if (active && pickerOpen) "Picker open" else preset?.let { "Composition ${it.factor}x" },
                 role = Role.RadioButton,
                 enabled = enabled,
                 modifier = Modifier.widthIn(min = 48.dp, max = 170.dp).height(CameraRowHeight),
                 // Tapping the selected lens again opens its variants, when it has any.
                 onClick = { if (!active) onSelectLens(lens.id) else if (groups[index].lenses.size > 1) onOpenPicker() },
                 onHold = { onOpenLensSettings(lens.id) },
-                holdLabel = "Lens settings"
+                holdLabel = "Lens settings",
+                onDoubleTap = if (cycle) ({ onCycleComposition(lens.id, config) }) else null,
+                doubleTapLabel = if (cycle) "Cycle composition crop" else null
             ) {
                 CaptureText(
-                    labels.getValue(lens.id),
+                    displayLabel,
                     tint,
                     Orientation.Portrait,
                     Modifier.padding(horizontal = 8.dp),

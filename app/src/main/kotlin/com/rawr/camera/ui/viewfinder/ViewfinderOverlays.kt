@@ -97,7 +97,11 @@ private val GRID_UNDERLAY = Color.Black.copy(alpha = .30f)
 private const val LEVEL_CLEARANCE_DP = 60f
 
 @Composable
-internal fun GridOverlay(mode: GridMode, modifier: Modifier, clearCenter: Boolean = false) {
+internal fun GridOverlay(
+    mode: GridMode, modifier: Modifier, clearCenter: Boolean = false,
+    composition: com.rawr.camera.settings.model.CompositionPreset? = null,
+    rawWidth: Int = 0, rawHeight: Int = 0
+) {
     if (mode == GridMode.Off) return
     Canvas(modifier) {
         val color = Color.White.copy(alpha = GRID_ALPHA)
@@ -111,6 +115,9 @@ internal fun GridOverlay(mode: GridMode, modifier: Modifier, clearCenter: Boolea
         val hole = if (clearCenter) LEVEL_CLEARANCE_DP.dp.toPx() else 0f
         val cx = size.width / 2f
         val cy = size.height / 2f
+        val bounds = composition?.let {
+            com.rawr.camera.model.compositionBounds(size.width, size.height, rawWidth, rawHeight, it.factor)
+        } ?: com.rawr.camera.model.CompositionBounds(0f, 0f, size.width, size.height)
 
         // A vertical/horizontal line, broken around the centre when the level meter needs it.
         fun vertical(x: Float, y0: Float, y1: Float, c: Color) {
@@ -129,22 +136,22 @@ internal fun GridOverlay(mode: GridMode, modifier: Modifier, clearCenter: Boolea
         when (mode) {
             GridMode.Thirds -> {
                 listOf(1f / 3f, 2f / 3f).forEach { fraction ->
-                    vertical(size.width * fraction, 0f, size.height, color)
-                    horizontal(size.height * fraction, 0f, size.width, color)
+                    vertical(bounds.left + bounds.width * fraction, bounds.top, bounds.bottom, color)
+                    horizontal(bounds.top + bounds.height * fraction, bounds.left, bounds.right, color)
                 }
             }
 
             GridMode.FourByFour -> {
                 (1..3).forEach { index ->
                     val fraction = index / 4f
-                    vertical(size.width * fraction, 0f, size.height, color.copy(alpha = GRID_ALPHA_FINE))
-                    horizontal(size.height * fraction, 0f, size.width, color.copy(alpha = GRID_ALPHA_FINE))
+                    vertical(bounds.left + bounds.width * fraction, bounds.top, bounds.bottom, color.copy(alpha = GRID_ALPHA_FINE))
+                    horizontal(bounds.top + bounds.height * fraction, bounds.left, bounds.right, color.copy(alpha = GRID_ALPHA_FINE))
                 }
             }
 
             GridMode.Cross -> {
-                vertical(cx, size.height * .2f, size.height * .8f, color)
-                horizontal(cy, size.width * .2f, size.width * .8f, color)
+                vertical(cx, bounds.top + bounds.height * .2f, bounds.top + bounds.height * .8f, color)
+                horizontal(cy, bounds.left + bounds.width * .2f, bounds.left + bounds.width * .8f, color)
             }
 
             GridMode.Off -> {

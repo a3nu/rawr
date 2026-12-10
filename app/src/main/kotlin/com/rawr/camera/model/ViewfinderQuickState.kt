@@ -54,7 +54,9 @@ data class ViewfinderQuickState(
     /** Recording locks the rail like it locks the render profile. */
     val locked: Boolean = false,
     val lensVariants: Map<String, String> = emptyMap(),
-    val arrangement: ControlArrangement = ControlArrangement.Default
+    val arrangement: ControlArrangement = ControlArrangement.Default,
+    val compositionProfiles: Map<String, com.rawr.camera.settings.model.LensProfile> = emptyMap(),
+    val compositionGridInside: Boolean = false
 ) {
     val rawrAeEnabled: Boolean get() = rawrAe.enabled
     val metering: RawrMetering get() = rawrAe.metering
@@ -74,6 +76,8 @@ internal fun SettingsValues.toViewfinderQuickState(
     return ViewfinderQuickState(
         lensVariants = lensVariants,
         arrangement = controlArrangement,
+        compositionProfiles = (lensProfiles ?: deviceDefaults).filter { it.enabled && it.image.compositionCrop.enabled }.associateBy { it.name },
+        compositionGridInside = compositionGridInside,
         dcps = (lensProfiles ?: deviceDefaults).map { DcpQuickState(it.name, it.image.availableDcps, it.image.dcp?.file) },
         levelMeterEnabled = levelMeterEnabled,
         rawrAe = rawrAe,

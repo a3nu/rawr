@@ -367,6 +367,8 @@ class NativeCaptureScreenController(
             )
             CaptureTransitions.selectLens(pending, lensId).copy(
                 exposureApplied = ExposureAppliedState.pending(),
+                compositionPreviewWidth = 0,
+                compositionPreviewHeight = 0,
                 sensitivityBoost = null,
                 rawFps = null,
                 viewfinderFps = null,

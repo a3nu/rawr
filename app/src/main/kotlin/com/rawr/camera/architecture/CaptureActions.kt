@@ -40,6 +40,12 @@ data class SetCaptureMode(val mode: CaptureMode) : PresentationCaptureAction
 
 data class SetCaptureGrid(val mode: GridMode) : PresentationCaptureAction
 
+/** Only changes composition state; never selects or reconfigures the camera. */
+data class CycleCompositionPreset(
+    val lensId: String,
+    val config: com.rawr.camera.settings.model.CompositionCrop
+) : PresentationCaptureAction
+
 data object CycleVideoResolution : PresentationCaptureAction
 
 data object CycleVideoFps : PresentationCaptureAction
