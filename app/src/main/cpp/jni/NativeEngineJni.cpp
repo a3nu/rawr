@@ -18,6 +18,7 @@
 #include "camera/CameraVideoCapabilities.h"
 #include "camera/NativeCameraController.h"
 #include "capture/CaptureRequest.h"
+#include "encoding/CompositionFactor.h"
 #include "color/DcpProfile.h"
 #include "diagnostics/logging/RuntimeTraceRecorder.h"
 #include "jni/CaptureGps.h"
@@ -757,7 +758,7 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_rawr_camera_integration_NativePrevie
     dng.processingRecipe = jString(env, captureRecipe);
     dng.gps = captureGps(env, gps);
     dng.level = captureLevel(env, level);
-    dng.compositionFactor100 = compositionFactor100 >= 110 && compositionFactor100 <= 200 ? compositionFactor100 : 100;
+    dng.compositionFactor100 = rawrcam::encoding::compositionFactorOrNative(compositionFactor100);
     dng.appLensShadingCorrection = lensShadingCorrectionEnabled == JNI_TRUE;
     dng.appDistortionCorrection = distortionCorrectionEnabled == JNI_TRUE;
     freezeCaptureIntent(env, dng, captureTone, captureFilmValues, captureFilmEnums, captureFilmEnabled == JNI_TRUE);
@@ -773,7 +774,7 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_rawr_camera_integration_NativePrevie
     fillCaptureSharpening(env, jpeg, captureRecipe);
     jpeg.output.gps = dng.gps;
     jpeg.output.level = dng.level;
-    jpeg.output.compositionFactor100 = jpegCompositionFactor100 >= 110 && jpegCompositionFactor100 <= 200 ? jpegCompositionFactor100 : 100;
+    jpeg.output.compositionFactor100 = rawrcam::encoding::compositionFactorOrNative(jpegCompositionFactor100);
     return static_cast<jlong>(rawrcam::session::requestRawStillCapture(handle(h), std::move(dng), std::move(jpeg)));
 }
 extern "C" JNIEXPORT jlong JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_startPreparedMultiframeCapture(
@@ -800,7 +801,7 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_rawr_camera_integration_NativePrevie
     base.processingRecipe = jString(env, captureRecipe);
     base.gps = captureGps(env, gps);
     base.level = captureLevel(env, level);
-    base.compositionFactor100 = compositionFactor100 >= 110 && compositionFactor100 <= 200 ? compositionFactor100 : 100;
+    base.compositionFactor100 = rawrcam::encoding::compositionFactorOrNative(compositionFactor100);
     base.appLensShadingCorrection = lensShadingCorrectionEnabled == JNI_TRUE;
     base.appDistortionCorrection = distortionCorrectionEnabled == JNI_TRUE;
     freezeCaptureIntent(env, base, captureTone, captureFilmValues, captureFilmEnums, captureFilmEnabled == JNI_TRUE);
@@ -821,7 +822,7 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_rawr_camera_integration_NativePrevie
     jpeg.develop.multiframeChromaDenoise = multiframeChromaDenoise(env, tuningValues);
     jpeg.output.gps = base.gps;
     jpeg.output.level = base.level;
-    jpeg.output.compositionFactor100 = jpegCompositionFactor100 >= 110 && jpegCompositionFactor100 <= 200 ? jpegCompositionFactor100 : 100;
+    jpeg.output.compositionFactor100 = rawrcam::encoding::compositionFactorOrNative(jpegCompositionFactor100);
     jpeg.output.pressedAtBoottimeNs = static_cast<int64_t>(pressedAtNs);
     auto baseMode = rawrcam::capture::multiframe::MultiframeBaseFrameMode::Sharpest;
     if (baseFrameMode == 0) baseMode = rawrcam::capture::multiframe::MultiframeBaseFrameMode::Middle;

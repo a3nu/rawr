@@ -1,5 +1,10 @@
 package com.rawr.camera.settings.model
 
+/** Preset factors in hundredths. Keep in sync with encoding/CompositionFactor.h; 100 is native. */
+internal val COMPOSITION_FACTOR_RANGE = 105..200
+internal val compositionFactorRangeLabel: String
+    get() = "${formatCompositionFactor(COMPOSITION_FACTOR_RANGE.first)}–${formatCompositionFactor(COMPOSITION_FACTOR_RANGE.last)}"
+
 /** Non-destructive composition only. Factors are exact hundredths; 100 is native. */
 data class CompositionPreset(val factor100: Int = 150, val label: String = "") {
     val factor: Double get() = factor100 / 100.0
@@ -35,7 +40,7 @@ data class CompositionCrop(
         if (presets.size > 3) add("At most three composition presets are supported")
         if (enabled && presets.isEmpty()) add("Add a composition preset or disable composition crops")
         presets.forEachIndexed { index, p ->
-            if (p.factor100 !in 110..200) add("Preset ${index + 1}: factor must be 1.10–2.00")
+            if (p.factor100 !in COMPOSITION_FACTOR_RANGE) add("Preset ${index + 1}: factor must be $compositionFactorRangeLabel")
             if (p.label.isBlank() || p.label.length > 12) add("Preset ${index + 1}: label must be 1–12 characters")
         }
     }
@@ -58,7 +63,7 @@ internal fun parseCompositionFactor(text: String): Int? {
     if (parts.size !in 1..2 || parts[0] !in listOf("1", "2")) return null
     val fraction = parts.getOrElse(1) { "" }
     if (fraction.length > 2 || fraction.any { it !in '0'..'9' }) return null
-    return (parts[0].toInt() * 100 + fraction.padEnd(2, '0').toInt()).takeIf { it in 110..200 }
+    return (parts[0].toInt() * 100 + fraction.padEnd(2, '0').toInt()).takeIf { it in COMPOSITION_FACTOR_RANGE }
 }
 
 internal fun formatCompositionFactor(factor100: Int): String =

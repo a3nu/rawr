@@ -1,4 +1,5 @@
 #pragma once
+#include "encoding/CompositionFactor.h"
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -9,7 +10,7 @@ struct CompositionJpegRect {
 };
 
 inline CompositionJpegRect compositionJpegRect(uint32_t width, uint32_t height, int factor100) noexcept {
-    if (!width || !height || factor100 < 110 || factor100 > 200) return {0, 0, width, height};
+    if (!width || !height || !isCompositionFactor(factor100)) return {0, 0, width, height};
     const auto extent = [factor100](uint32_t n) {
         return std::max(1u, uint32_t((uint64_t(n) * 100u + factor100 / 2u) / factor100));
     };

@@ -1,5 +1,6 @@
 package com.rawr.camera.settings.preferences
 
+import com.rawr.camera.settings.model.COMPOSITION_FACTOR_RANGE
 import com.rawr.camera.settings.model.CompositionAppearance
 import com.rawr.camera.settings.model.CompositionPreset
 import com.rawr.camera.settings.model.AgxCatalog
@@ -947,7 +948,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
                 val entry = selections.optJSONObject(id) ?: continue
                 val factor = entry.opt("factor100") as? Int ?: continue
                 val label = entry.opt("label") as? String ?: continue
-                if (id.isNotBlank() && factor in 110..200 && label.isNotBlank() && label.length <= 12)
+                if (id.isNotBlank() && factor in COMPOSITION_FACTOR_RANGE && label.isNotBlank() && label.length <= 12)
                     put(id, CompositionPreset(factor, label))
             }
         }

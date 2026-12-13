@@ -19,7 +19,7 @@ allowing photographers to see beyond the frame.
 ### Composition features
 
 - Up to three configurable crop presets per physical lens, with custom labels and multipliers
-  from 1.10× to 2.00× in 0.01× increments. Presets can be enabled per lens and reordered.
+  from 1.05× to 2.00× in 0.01× increments. Presets can be enabled per lens and reordered.
 - Double-tap the active lens to cycle through its native composition and enabled crop presets.
   Single-tap lens selection and long-press lens settings remain available.
 - Global frameline appearance: solid, dotted, dashed, corners, classic, ticks, hybrid or none;

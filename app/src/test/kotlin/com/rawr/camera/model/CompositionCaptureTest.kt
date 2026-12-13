@@ -68,7 +68,7 @@ class CompositionCaptureTest {
     }
 
     @Test fun allCropFactorsAgreeWithNormalizedMetadataBounds() {
-        for (factor100 in 110..200) {
+        for (factor100 in 105..200) {
             val factor = factor100 / 100.0
             val margin = (factor100 - 100) / (2.0 * factor100)
             for ((width, height) in listOf(1080f to 1440f, 1080f to 1800f, 1440f to 1080f)) {

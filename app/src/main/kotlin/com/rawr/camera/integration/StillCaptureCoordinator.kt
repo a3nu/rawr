@@ -9,6 +9,7 @@ import android.util.Log
 import com.rawr.camera.BuildConfig
 import androidx.core.content.ContextCompat
 import com.rawr.camera.model.CaptureOutputFormat
+import com.rawr.camera.settings.model.COMPOSITION_FACTOR_RANGE
 import com.rawr.camera.settings.model.MultiframeMergeAlgorithm
 import com.rawr.camera.settings.model.SettingsValues
 import com.rawr.camera.settings.model.StillPath
@@ -101,7 +102,7 @@ class StillCaptureCoordinator(
             gps = if (snapshot.locationTagging) gpsSnapshot() else null, level = levelSnapshot(),
             requestedAtNs = requestedAtNs, deviceRotationDegrees = preview.captureDeviceRotationDegrees,
             compositionFactor100 = if ((format.dng || (format.jpeg && snapshot.jpegCompositionCrop)) &&
-                compositionFactor100 in 110..200) compositionFactor100 else 100))
+                compositionFactor100 in COMPOSITION_FACTOR_RANGE) compositionFactor100 else 100))
         activeCaptures.incrementAndGet()
         pressCameraLeases += 1
         preview.beginStillCapture()

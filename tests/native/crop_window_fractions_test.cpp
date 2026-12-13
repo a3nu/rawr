@@ -63,10 +63,15 @@ int main() {
     }
     // Composition JPEGs use the same centered crop as the DNG metadata, but round to whole pixels.
     using namespace rawrcam::encoding::jpeg;
+    for (int f = -1; f <= 201; ++f) {
+        const bool valid = f >= 105 && f <= 200;
+        assert(rawrcam::encoding::isCompositionFactor(f) == valid);
+        assert(rawrcam::encoding::compositionFactorOrNative(f) == (valid ? f : 100));
+    }
     const uint32_t photoSizes[][2] = {{8176, 6128}, {4096, 3072}, {16384, 12288}, {6128, 8176}, {801, 603}, {1, 1}};
     for (const auto& s : photoSizes) {
         for (int f = 100; f <= 200; ++f) {
-            if (f > 100 && f < 110) continue;
+            if (f > 100 && f < 105) continue;
             const auto crop = compositionJpegRect(s[0], s[1], f);
             assert(crop.width > 0 && crop.height > 0);
             assert(crop.left + crop.width <= s[0] && crop.top + crop.height <= s[1]);
@@ -91,7 +96,7 @@ int main() {
     std::vector<unsigned char> pixels(w * h * 4);
     for (size_t i = 0; i < pixels.size(); ++i) pixels[i] = static_cast<unsigned char>(i % 251);
     const auto original = pixels;
-    for (int f = 110; f <= 200; ++f) {
+    for (int f = 105; f <= 200; ++f) {
         const auto crop = compositionJpegRect(w, h, f);
         const auto* start = compositionPixels(pixels.data(), w, crop);
         for (uint32_t y = 0; y < crop.height; ++y)
@@ -99,7 +104,7 @@ int main() {
                 assert(start[size_t(y) * w * 4 + x] == original[(size_t(y + crop.top) * w + crop.left) * 4 + x]);
     }
     assert(original == pixels);
-    for (int invalid : {0, 109, 201}) {
+    for (int invalid : {0, 100, 104, 201}) {
         const auto full = compositionJpegRect(w, h, invalid);
         assert(full.left == 0 && full.top == 0 && full.width == w && full.height == h);
     }

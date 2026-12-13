@@ -54,7 +54,7 @@ internal fun CompositionCropGroup(crop: CompositionCrop, onChange: (CompositionC
                     OutlinedTextField(label, { label = it }, label = { Text("Alternate lens label") },
                         singleLine = true, isError = label.isBlank() || label.length > 12,
                         modifier = Modifier.fillMaxWidth().testTag(lensEditorTag("composition_label")))
-                    OutlinedTextField(factor, { factor = it }, label = { Text("Crop factor (1.10–2.00)") },
+                    OutlinedTextField(factor, { factor = it }, label = { Text("Crop factor ($compositionFactorRangeLabel)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true,
                         isError = parsed == null,
                         modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag(lensEditorTag("composition_factor")))

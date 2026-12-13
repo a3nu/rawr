@@ -114,8 +114,8 @@ static bool ljpegSsss16Conformant() {
 int main() {
     {
         using namespace rawrcam::encoding::dng;
-        if (compositionCropBounds(100) || compositionCropBounds(109) || compositionCropBounds(201)) return 96;
-        for (int factor = 110; factor <= 200; ++factor) {
+        if (compositionCropBounds(100) || compositionCropBounds(104) || compositionCropBounds(201)) return 96;
+        for (int factor = 105; factor <= 200; ++factor) {
             const auto bounds = compositionCropBounds(factor);
             if (!bounds || std::abs((*bounds)[2] - (*bounds)[0] - 100.0/factor) > 1e-12 ||
                 (*bounds)[0] != (*bounds)[1] || (*bounds)[2] != (*bounds)[3]) return 97;
@@ -160,6 +160,18 @@ int main() {
         withoutGps.gps.reset();
         auto params = rawrcam::encoding::dng::makeTinyDngWriteParams(good, withoutGps, &error);
         if (!params || params->gps || params->image.gps) return 80;
+    }
+
+    // Newly supported factors must reach the actual DNG metadata adapter too.
+    for (int factor = 105; factor <= 109; ++factor) {
+        auto cropped = capture;
+        cropped.compositionFactor100 = factor;
+        auto params = rawrcam::encoding::dng::makeTinyDngWriteParams(good, cropped, &error);
+        const double margin = double(factor - 100) / (2.0 * factor);
+        if (!params || !params->raw.has_default_user_crop) return 97;
+        for (size_t i = 0; i < 4; ++i)
+            if (std::abs(params->raw.default_user_crop[i] - (i < 2 ? margin : 1.0 - margin)) > 1e-12) return 97;
+        if (params->xmpPacket.find("crs:HasCrop=\"True\"") == std::string::npos) return 98;
     }
 
     // Lens identity follows the physical module, not the crop or RAW pixel scale.

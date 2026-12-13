@@ -1,4 +1,5 @@
 #pragma once
+#include "encoding/CompositionFactor.h"
 #include <array>
 #include <iomanip>
 #include <locale>
@@ -8,7 +9,7 @@
 
 namespace rawrcam::encoding::dng {
 inline std::optional<std::array<double, 4>> compositionCropBounds(int factor100) {
-    if (factor100 < 110 || factor100 > 200) return std::nullopt;
+    if (!isCompositionFactor(factor100)) return std::nullopt;
     const double margin = double(factor100 - 100) / (2.0 * factor100);
     return std::array<double, 4>{margin, margin, 1.0 - margin, 1.0 - margin};
 }

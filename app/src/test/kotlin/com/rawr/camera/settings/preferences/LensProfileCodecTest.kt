@@ -65,6 +65,17 @@ class LensProfileCodecTest {
     }
 
     @Test
+    fun smallCompositionFactorsRoundTripWithoutChangingNativeRoute() {
+        val base = LensProfile("35", "3")
+        for (factor in 105..109) {
+            val lens = base.image { copy(compositionCrop = CompositionCrop(true, listOf(CompositionPreset(factor, "crop")))) }
+            roundTrips(lens)
+            assertEquals(LensProfileCodec.encode(listOf(base), enabledOnly = true),
+                LensProfileCodec.encode(listOf(lens), enabledOnly = true))
+        }
+    }
+
+    @Test
     fun writesSchemaTwoGroupedBySection() {
         val root = JSONObject(LensProfileCodec.encode(listOf(LensProfile("T12", "4", "2"))))
         assertEquals(2, root.getInt("schema"))

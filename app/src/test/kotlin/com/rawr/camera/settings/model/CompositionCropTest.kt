@@ -8,8 +8,8 @@ import kotlin.test.assertTrue
 class CompositionCropTest {
     @Test
     fun factorsAreExactHundredths() {
-        for (n in 110..200) assertEquals(n, parseCompositionFactor(formatCompositionFactor(n)))
-        for (invalid in listOf("1.09", "2.01", "1.275", "NaN", "", "1", "-1.5", "1,27"))
+        for (n in 105..200) assertEquals(n, parseCompositionFactor(formatCompositionFactor(n)))
+        for (invalid in listOf("1.04", "1.01", "2.01", "1.275", "NaN", "", "1", "-1.5", "1,27"))
             assertNull(parseCompositionFactor(invalid), invalid)
         assertEquals(150, parseCompositionFactor("1.5"))
         assertEquals(200, parseCompositionFactor("2"))
@@ -21,6 +21,10 @@ class CompositionCropTest {
         assertTrue(CompositionCrop().problems().isEmpty())
         val valid = CompositionCrop(true, listOf(CompositionPreset(127, "44.5")))
         assertTrue(valid.problems().isEmpty())
+        for (factor in 105..200)
+            assertTrue(valid.copy(presets = listOf(CompositionPreset(factor, "crop"))).problems().isEmpty())
+        for (factor in listOf(0, 100, 104, 201))
+            assertTrue(valid.copy(presets = listOf(CompositionPreset(factor, "crop"))).problems().isNotEmpty())
         assertTrue(valid.copy(presets = emptyList()).problems().isNotEmpty())
         assertTrue(valid.copy(presets = List(4) { CompositionPreset(127, "44.5") }).problems().isNotEmpty())
         assertTrue(valid.copy(presets = listOf(CompositionPreset(201, "70"))).problems().isNotEmpty())
@@ -46,7 +50,7 @@ class CompositionCropTest {
 
     @Test
     fun savedSelectionsMatchExactEnabledPresetRatherThanPosition() {
-        val selected = CompositionPreset(127, "44.5")
+        val selected = CompositionPreset(105, "36.75")
         val other = CompositionPreset(150, "52.5")
         val lens = LensProfile("35", "3").image { copy(compositionCrop = CompositionCrop(true, listOf(other, selected))) }
         val values = SettingsCatalog.initialState().values.copy(lensProfiles = listOf(lens))

@@ -59,6 +59,17 @@ class CompositionAppearancePreferencesTest {
         }
     }
 
+    @Test fun newSmallCropSelectionsRoundTripThroughBackup() {
+        val defaults = SettingsCatalog.initialState().values
+        val repository = SettingsPreferencesRepository(ApplicationProvider.getApplicationContext<Context>(), defaults)
+        for (factor in 105..109) {
+            val selections = mapOf("35" to CompositionPreset(factor, "crop"))
+            val values = defaults.copy(rememberCompositionSelections = true, lastCompositionSelections = selections)
+            val restored = repository.decodeBackup(repository.encodeForBackup(values))!!
+            assertEquals(selections, restored.lastCompositionSelections)
+        }
+    }
+
     @Test fun remembersOnlyWhenEnabled() {
         val defaults = SettingsCatalog.initialState().values
         val repository = SettingsPreferencesRepository(ApplicationProvider.getApplicationContext<Context>(), defaults)
