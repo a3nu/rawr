@@ -22,8 +22,9 @@ allowing photographers to see beyond the frame.
   from 1.10× to 2.00× in 0.01× increments. Presets can be enabled per lens and reordered.
 - Double-tap the active lens to cycle through its native composition and enabled crop presets.
   Single-tap lens selection and long-press lens settings remain available.
-- Global frameline appearance: solid, dotted, dashed or none; white, black, yellow, green, red
-  or blue; three thicknesses; and outside dimming from 0% to 100% in 5% increments.
+- Global frameline appearance: solid, dotted, dashed, corners, classic, ticks, hybrid or none;
+  white, black, yellow, green, red or blue; three thicknesses; and outside dimming from 0% to 100%
+  in 5% increments (minimum 15% when framelines are hidden).
 - Full-frame or crop-aligned grid and optional per-lens
   composition memory across app launches.
 - Reversible DNG cropping via `DefaultUserCrop` and Adobe Camera Raw XMP crop metadata,

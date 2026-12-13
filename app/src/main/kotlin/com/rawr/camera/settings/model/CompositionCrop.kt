@@ -17,8 +17,13 @@ data class CompositionAppearance(
     val thickness: FramelineThickness = FramelineThickness.Thin,
     val dimPercent: Int = 25
 ) {
+    /** A crop must retain a visible boundary even when framelines are hidden. */
+    val dimmingOptions: IntProgression
+        get() = (if (style == FramelineStyle.None) 15 else 0)..100 step 5
+
     fun sanitized(): CompositionAppearance = copy(
-        dimPercent = dimPercent.takeIf { it in 0..100 && it % 5 == 0 } ?: 25
+        dimPercent = (dimPercent.takeIf { it in 0..100 && it % 5 == 0 } ?: 25)
+            .coerceAtLeast(dimmingOptions.first)
     )
 }
 

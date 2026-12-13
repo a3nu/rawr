@@ -77,7 +77,8 @@ internal fun DisplayControlsSettings(state: SettingsUiState, dispatch: SettingsD
                 dispatch.invoke(SetCompositionAppearance(appearance.copy(thickness = it)))
             }
             SettingDivider()
-            DropdownChoiceRow("Outside dimming", appearance.dimPercent, (0..100 step 5).toList(), { "$it%" },
+            DropdownChoiceRow("Outside dimming", appearance.dimPercent, appearance.dimmingOptions.toList(), { "$it%" },
+                supportingText = if (appearance.style == FramelineStyle.None) "Minimum 15% when framelines are hidden." else null,
                 testTag = SettingsTestTags.row("DisplayControls", "composition_dimming")) {
                 dispatch.invoke(SetCompositionAppearance(appearance.copy(dimPercent = it)))
             }

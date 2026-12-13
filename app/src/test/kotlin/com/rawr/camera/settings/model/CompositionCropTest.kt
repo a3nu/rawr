@@ -28,6 +28,23 @@ class CompositionCropTest {
         assertEquals(40, CompositionAppearance(dimPercent = 40).sanitized().dimPercent)
     }
     @Test
+    fun dimmingOptionsAndSanitizationAgreeForEveryStyle() {
+        for (style in FramelineStyle.entries) {
+            val minimum = if (style == FramelineStyle.None) 15 else 0
+            val base = CompositionAppearance(style = style)
+            assertEquals((minimum..100 step 5).toList(), base.dimmingOptions.toList())
+            for (dim in -5..105) {
+                val original = base.copy(dimPercent = dim)
+                val expected = (if (dim in 0..100 && dim % 5 == 0) dim else 25).coerceAtLeast(minimum)
+                val sanitized = original.sanitized()
+                assertEquals(original.copy(dimPercent = expected), sanitized)
+                assertTrue(sanitized.dimPercent in sanitized.dimmingOptions)
+                assertEquals(sanitized, sanitized.sanitized())
+            }
+        }
+    }
+
+    @Test
     fun savedSelectionsMatchExactEnabledPresetRatherThanPosition() {
         val selected = CompositionPreset(127, "44.5")
         val other = CompositionPreset(150, "52.5")

@@ -68,6 +68,23 @@ class LensSettingsTest {
     }
 
     @Test
+    fun hidingFramelinesRaisesDimmingWithoutRestoringAnOldValue() {
+        val controller = PersistentSettingsController()
+        val low = CompositionAppearance(style = FramelineStyle.Solid, dimPercent = 0)
+        controller.dispatch(SetCompositionAppearance(low))
+        assertEquals(low, controller.state.value.values.compositionAppearance)
+        controller.dispatch(SetCompositionAppearance(low.copy(style = FramelineStyle.None)))
+        val hidden = low.copy(style = FramelineStyle.None, dimPercent = 15)
+        assertEquals(hidden, controller.state.value.values.compositionAppearance)
+        controller.dispatch(SetCompositionAppearance(hidden.copy(dimPercent = 5)))
+        assertEquals(hidden, controller.state.value.values.compositionAppearance)
+        controller.dispatch(SetCompositionAppearance(hidden.copy(style = FramelineStyle.Solid)))
+        assertEquals(hidden.copy(style = FramelineStyle.Solid), controller.state.value.values.compositionAppearance)
+        controller.dispatch(SetCompositionAppearance(low))
+        assertEquals(low, controller.state.value.values.compositionAppearance)
+    }
+
+    @Test
     fun compositionGridIsGlobalAndDefaultsToFullFrame() {
         val controller = PersistentSettingsController()
         assertEquals(false, controller.state.value.values.compositionGridInside)

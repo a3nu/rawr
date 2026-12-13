@@ -2,6 +2,9 @@ package com.rawr.camera.settings.preferences
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.mutablePreferencesOf
 import com.rawr.camera.settings.model.*
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -22,6 +25,26 @@ class CompositionAppearancePreferencesTest {
                 val restored = repository.decodeBackup(repository.encodeForBackup(values))!!
                 assertEquals(appearance, restored.compositionAppearance)
                 assertEquals(true, restored.compositionGridInside)
+            }
+        }
+    }
+
+    @Test fun legacyHiddenFramelinesCannotRestoreInvisibleCrop() {
+        val defaults = SettingsCatalog.initialState().values
+        val repository = SettingsPreferencesRepository(ApplicationProvider.getApplicationContext<Context>(), defaults)
+        for (style in FramelineStyle.entries) {
+            for (dim in listOf(0, 5, 10, 15, 25, 100)) {
+                // Construct old persisted keys directly, bypassing the new encoder's sanitization.
+                val old = mutablePreferencesOf(
+                    stringPreferencesKey("composition_frameline_style") to style.name,
+                    intPreferencesKey("composition_outside_dimming") to dim
+                )
+                val expected = if (style == FramelineStyle.None) dim.coerceAtLeast(15) else dim
+                val restored = repository.decodeBackup(old)!!.compositionAppearance
+                assertEquals(style, restored.style)
+                assertEquals(expected, restored.dimPercent)
+                val values = defaults.copy(compositionAppearance = restored.copy(dimPercent = dim))
+                assertEquals(restored, repository.decodeBackup(repository.encodeForBackup(values))!!.compositionAppearance)
             }
         }
     }
