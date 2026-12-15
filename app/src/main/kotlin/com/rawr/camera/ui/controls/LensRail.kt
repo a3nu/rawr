@@ -130,7 +130,8 @@ internal fun LensRail(
                 onHold = { onOpenLensSettings(lens.id) },
                 holdLabel = "Lens settings",
                 onDoubleTap = if (cycle) ({ onCycleComposition(lens.id, config) }) else null,
-                doubleTapLabel = if (cycle) "Cycle composition crop" else null
+                doubleTapLabel = if (cycle) "Cycle composition crop" else null,
+                exclusiveDoubleTap = cycle && groups[index].lenses.size > 1
             ) {
                 CaptureText(
                     displayLabel,

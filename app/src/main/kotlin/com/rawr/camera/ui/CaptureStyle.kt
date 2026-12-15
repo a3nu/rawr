@@ -146,6 +146,7 @@ internal fun CaptureButton(
     holdLabel: String? = null,
     onDoubleTap: (() -> Unit)? = null,
     doubleTapLabel: String? = null,
+    exclusiveDoubleTap: Boolean = false,
     content: @Composable BoxScope.() -> Unit
 ) {
     val haptics = LocalCaptureHaptics.current
@@ -154,7 +155,9 @@ internal fun CaptureButton(
     // effect lands in the same place.
     val doubleTapWindowNs = LocalViewConfiguration.current.doubleTapTimeoutMillis * 1_000_000L
     val lastTap = remember { longArrayOf(0L) }
-    val click = if (onDoubleTap == null) {
+    // Exclusive recognition is needed when the first tap
+    // would remove the button before a second tap can arrive.
+    val click = if (onDoubleTap == null || exclusiveDoubleTap) {
         { haptics.selection(); onClick() }
     } else {
         {
@@ -178,6 +181,11 @@ internal fun CaptureButton(
             enabled = enabled,
             role = role,
             onClick = click,
+            onDoubleClick = if (exclusiveDoubleTap) {
+                onDoubleTap?.let { action ->
+                    { haptics.selection(); action() }
+                }
+            } else null,
             onLongClick = onHold?.let { { haptics.longPress(); it() } },
             onLongClickLabel = holdLabel
         )
