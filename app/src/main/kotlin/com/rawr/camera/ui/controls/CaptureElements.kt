@@ -44,12 +44,14 @@ import com.rawr.camera.model.DrawerPage
 import com.rawr.camera.model.ExposureMode
 import com.rawr.camera.model.FocusMode
 import com.rawr.camera.model.GridMode
+import com.rawr.camera.model.LevelMeterStyle
 import com.rawr.camera.model.HighlightQuickMode
 import com.rawr.camera.model.ViewfinderQuickState
 import com.rawr.camera.model.WhiteBalanceMode
 import com.rawr.camera.settings.model.AutoKeyExposure
 import com.rawr.camera.settings.model.CaptureSharpeningLevel
 import com.rawr.camera.settings.model.RawrMetering
+import com.rawr.camera.settings.model.SettingsScrollTarget
 import com.rawr.camera.ui.CaptureButton
 import com.rawr.camera.ui.CaptureColors
 import com.rawr.camera.ui.CaptureLabelStyle
@@ -85,14 +87,16 @@ internal class ElementContext(
     val onOpenMultiframeSettings: () -> Unit,
     val onOpenFilmSimSettings: () -> Unit,
     /** Opens [edge]'s drawer; with a page, at that page. */
-    val onOpenDrawer: (DrawerEdge, DrawerPage?) -> Unit
+    val onOpenDrawer: (DrawerEdge, DrawerPage?) -> Unit,
+    val onOpenDisplayControls: (com.rawr.camera.settings.model.SettingsScrollTarget) -> Unit = {}
 ) {
     val mutedLabel: Color get() = if (overPreview) PreviewLabelMuted else MutedLabelColor
 
     /** The same context for something laid over the image: labels get their shadow and lighter tint. */
     fun overImage(): ElementContext = if (overPreview) this else ElementContext(
         state, dispatch, quick, onQuickEvent, videoLocked, true, showViewfinderControls, onToggleViewfinderControls,
-        onSelectRulers, onOpenWhiteBalance, onOpenMonitoring, onOpenMultiframeSettings, onOpenFilmSimSettings, onOpenDrawer
+        onSelectRulers, onOpenWhiteBalance, onOpenMonitoring, onOpenMultiframeSettings, onOpenFilmSimSettings, onOpenDrawer,
+        onOpenDisplayControls
     )
 
     /** Hold on an element whose details live on a drawer page opens that page, wherever the user put it. */
@@ -238,9 +242,13 @@ internal fun ElementButton(element: CaptureElement, context: ElementContext, mod
             val label = aspect.captureLabel(state.compositionPreviewWidth, state.compositionPreviewHeight)
             CaptureButton(
                 tag = tag,
-                description = "Aspect ratio: $label. Tap to cycle.",
+                description = "Aspect ratio: $label. Tap to cycle. Hold for settings.",
                 modifier = modifier,
-                onClick = { dispatch(CycleCompositionAspect) }
+                onClick = { dispatch(CycleCompositionAspect) },
+                onHold = {
+                    context.onOpenDisplayControls(SettingsScrollTarget.AspectRatio)
+                },
+                holdLabel = "Aspect ratio settings"
             ) {
                 CaptureText(label, LabelColor, state.orientation, size = if (label.length > 7) 9 else 12,
                     overPreview = context.overPreview, glow = if (!aspect.isNative) CaptureColors.Accent else null)
@@ -356,13 +364,46 @@ internal fun ElementButton(element: CaptureElement, context: ElementContext, mod
                 description = "Grid ${state.grid.name}. Tap for ${next.name}."
             ) { dispatch(SetCaptureGrid(next)) }
         }
-        CaptureElement.LevelMeter -> SettingElement(
-            context, element, modifier,
-            caption = "LEVEL", value = if (quick.levelMeterEnabled) "ON" else "OFF",
-            active = quick.levelMeterEnabled, enabled = true,
-            description = "Level meter ${if (quick.levelMeterEnabled) "on" else "off"}. Tap to switch.",
-            role = Role.Switch
-        ) { context.onQuickEvent(CaptureQuickEvent.SetLevelMeter(!quick.levelMeterEnabled)) }
+        CaptureElement.LevelMeter -> {
+            val fnShortcut = quick.arrangement
+                .slotOf(state.captureMode, element)
+                ?.let { isPhotoFnSlot(context, it) } == true
+
+            val value = when {
+                !quick.levelMeterEnabled -> "OFF"
+                !fnShortcut -> "ON"
+                quick.levelMeterStyle == LevelMeterStyle.Original -> "+"
+                else -> "---"
+            }
+
+            val next = when {
+                !fnShortcut ->
+                    CaptureQuickEvent.SetLevelMeter(!quick.levelMeterEnabled)
+                !quick.levelMeterEnabled ->
+                    CaptureQuickEvent.SetLevelMeter(true, LevelMeterStyle.Original)
+                quick.levelMeterStyle == LevelMeterStyle.Original ->
+                    CaptureQuickEvent.SetLevelMeter(true, LevelMeterStyle.Horizon)
+                else ->
+                    CaptureQuickEvent.SetLevelMeter(false)
+            }
+
+            SettingElement(
+                context, element, modifier,
+                caption = "LEVEL", value = value,
+                active = quick.levelMeterEnabled, enabled = true,
+                description = "Level meter " + when {
+                    !quick.levelMeterEnabled -> "off"
+                    !fnShortcut -> "on"
+                    quick.levelMeterStyle == LevelMeterStyle.Original -> "Original"
+                    else -> "Horizon"
+                } + ". Tap to switch.",
+                role = if (fnShortcut) Role.Button else Role.Switch,
+                onHold = if (fnShortcut) ({
+                    context.onOpenDisplayControls(SettingsScrollTarget.LevelMeter)
+                }) else null,
+                holdLabel = if (fnShortcut) "Level meter settings" else null
+            ) { context.onQuickEvent(next) }
+        }
         CaptureElement.Monitoring -> {
             val on = state.armedOverlays.isNotEmpty() || state.falseColorManual || state.activeScopes.isNotEmpty()
             IconElement(context, tag, "Monitoring and overlays", Icons.Outlined.Visibility, on, true, modifier, context.onOpenMonitoring)

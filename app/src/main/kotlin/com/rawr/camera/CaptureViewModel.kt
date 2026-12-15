@@ -306,7 +306,10 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
                         if (lens.name == event.lensId) lens.image { selectDcp(event.file) } else lens
                     })
                 is CaptureQuickEvent.SetArrangement -> c.copy(controlArrangement = event.arrangement)
-                is CaptureQuickEvent.SetLevelMeter -> c.copy(levelMeterEnabled = event.enabled)
+                is CaptureQuickEvent.SetLevelMeter -> c.copy(
+                    levelMeterEnabled = event.enabled,
+                    levelMeterStyle = event.style ?: c.levelMeterStyle
+                )
                 CaptureQuickEvent.ToggleRawrAe -> c.copy(rawrAe = c.rawrAe.copy(enabled = !c.rawrAe.enabled))
                 is CaptureQuickEvent.SetMetering -> c.copy(rawrAe = c.rawrAe.copy(metering = event.metering))
                 is CaptureQuickEvent.SetRawrAe -> c.copy(rawrAe = event.value)

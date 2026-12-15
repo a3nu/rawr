@@ -105,6 +105,7 @@ internal fun PhysicalCaptureLayout(
     onOpenRenderer: () -> Unit,
     onOpenFilmSimSettings: () -> Unit,
     onOpenMultiframeSettings: () -> Unit = {},
+    onOpenDisplayControls: (com.rawr.camera.settings.model.SettingsScrollTarget) -> Unit = {},
     onOpenLensSettings: (String) -> Unit = {},
     modifier: Modifier,
     filmQuick: FilmSimQuickState? = null,
@@ -233,6 +234,7 @@ internal fun PhysicalCaptureLayout(
         onOpenWhiteBalance = { openViewfinderPanel(whiteBalance = true) },
         onOpenMonitoring = { openViewfinderPanel(whiteBalance = false) },
         onOpenMultiframeSettings = onOpenMultiframeSettings,
+        onOpenDisplayControls = onOpenDisplayControls,
         onOpenFilmSimSettings = onOpenFilmSimSettings,
         onOpenDrawer = { edge, page ->
             if (if (edge == DrawerEdge.Top) canOpenTop else canOpenBottom) openDrawer(edge, page)

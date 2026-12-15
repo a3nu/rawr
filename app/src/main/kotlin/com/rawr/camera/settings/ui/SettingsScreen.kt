@@ -32,11 +32,24 @@ fun SettingsRoute(
     onExportBackup: () -> Unit = {},
     onImportBackup: () -> Unit = {},
     onRequestSaveNotificationPermission: () -> Unit = {},
-    lensHardware: LensHardware = LensHardware.None
+    lensHardware: LensHardware = LensHardware.None,
+    initialScrollTarget: SettingsScrollTarget? = null
 ) {
     val state by controller.state.collectAsStateWithLifecycle()
     val haptics = rememberSettingsHaptics()
-    CompositionLocalProvider(LocalSettingsHaptics provides haptics, LocalLensHardware provides lensHardware) {
+    var pendingAnchor by androidx.compose.runtime.saveable.rememberSaveable {
+        androidx.compose.runtime.mutableStateOf(initialScrollTarget)
+    }
+
+    val anchorRequest = pendingAnchor?.let { target ->
+        SettingsAnchorRequest(target) { pendingAnchor = null }
+    }
+
+    CompositionLocalProvider(
+        LocalSettingsHaptics provides haptics,
+        LocalLensHardware provides lensHardware,
+        LocalSettingsAnchorRequest provides anchorRequest
+    ) {
         SettingsScreen(
             state = state,
             dispatch = controller::dispatch,

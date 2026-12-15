@@ -144,6 +144,7 @@ internal fun settingsHighlightModifier(title: String?): Modifier {
 internal fun SettingsPageContainer(
     modifier: Modifier = Modifier,
     testTag: String? = null,
+    anchorRequest: SettingsAnchorRequest? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val session = LocalSettingsScrollSession.current
@@ -159,17 +160,22 @@ internal fun SettingsPageContainer(
         } else {
             androidx.compose.foundation.rememberScrollState()
         }
-    Column(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
-                .widthIn(max = SettingsContentWidth)
-                .verticalScroll(scrollState)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(SettingsSectionSpacing),
-        content = content
-    )
+    val anchor = rememberSettingsAnchorScroll(anchorRequest, scrollState)
+
+    CompositionLocalProvider(LocalSettingsAnchorScroll provides anchor) {
+        Column(
+            modifier =
+                modifier
+                    .fillMaxWidth()
+                    .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
+                    .widthIn(max = SettingsContentWidth)
+                    .then(anchor?.viewportModifier ?: Modifier)
+                    .verticalScroll(scrollState)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(SettingsSectionSpacing),
+            content = content
+        )
+    }
 }
 
 @Composable

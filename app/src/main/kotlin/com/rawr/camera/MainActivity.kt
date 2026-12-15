@@ -223,6 +223,15 @@ class MainActivity : ComponentActivity() {
                             )
                         )
                     },
+                    onOpenDisplayControls = { target ->
+                        startActivity(
+                            SettingsActivity.openIntent(
+                                this@MainActivity,
+                                com.rawr.camera.settings.model.SettingsSection.DisplayControls,
+                                target
+                            )
+                        )
+                    },
                     latestImageUri = latestGalleryImage,
                     onOpenLatestImage = { latestGalleryImage?.let(::openGalleryImage) },
                     onOpenRenderer = { startActivity(Intent(this@MainActivity, com.rawr.camera.renderer.RendererActivity::class.java)) },

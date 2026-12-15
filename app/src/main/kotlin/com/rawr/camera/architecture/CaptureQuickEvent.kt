@@ -17,7 +17,10 @@ sealed interface CaptureQuickEvent {
     data class PreferLensVariant(val lensId: String) : CaptureQuickEvent
     /** The user rearranged the capture-screen slots or drawers. */
     data class SetArrangement(val arrangement: com.rawr.camera.model.ControlArrangement) : CaptureQuickEvent
-    data class SetLevelMeter(val enabled: Boolean) : CaptureQuickEvent
+    data class SetLevelMeter(
+        val enabled: Boolean,
+        val style: com.rawr.camera.model.LevelMeterStyle? = null
+    ) : CaptureQuickEvent
     data object ToggleRawrAe : CaptureQuickEvent
     data class SetMetering(val metering: RawrMetering) : CaptureQuickEvent
     /** Any rawr AE setting; the drawer sends the whole value with one field changed. */

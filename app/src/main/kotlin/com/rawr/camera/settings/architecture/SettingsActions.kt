@@ -76,6 +76,11 @@ data class SetViewfinderDivisor(val divisor: Int) : SettingsApplicationAction
 
 data class SetLevelMeter(val enabled: Boolean) : SettingsApplicationAction
 
+data class SetFnShortcut(
+    val slot: com.rawr.camera.model.ControlSlot,
+    val element: com.rawr.camera.model.CaptureElement?
+) : SettingsApplicationAction
+
 data class SetLevelMeterStyle(
     val value: com.rawr.camera.model.LevelMeterStyle
 ) : SettingsApplicationAction

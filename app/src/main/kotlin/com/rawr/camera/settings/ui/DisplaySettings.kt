@@ -29,7 +29,10 @@ import com.rawr.camera.settings.model.*
 @Composable
 internal fun DisplayControlsSettings(state: SettingsUiState, dispatch: SettingsDispatch) {
     val appearance = state.values.compositionAppearance
-    SettingsPageContainer(testTag = SettingsTestTags.sectionRoot("DisplayControls")) {
+    SettingsPageContainer(
+        testTag = SettingsTestTags.sectionRoot("DisplayControls"),
+        anchorRequest = LocalSettingsAnchorRequest.current
+    ) {
         SettingsGroup {
             GridModeSettingsRow(state.values.gridMode) { dispatch.invoke(SetGridMode(it)) }
             SettingDivider()
@@ -40,21 +43,23 @@ internal fun DisplayControlsSettings(state: SettingsUiState, dispatch: SettingsD
                 testTag = SettingsTestTags.row("DisplayControls", "composition_grid_inside")
             ) { dispatch.invoke(SetCompositionGridInside(it)) }
             SettingDivider()
-            SettingsSwitchRow(
-                title = "Level meter",
-                checked = state.values.levelMeterEnabled,
-                supportingText = "Show roll and pitch alignment in the viewfinder.",
-                testTag = SettingsTestTags.row("DisplayControls", "level_meter")
-            ) { dispatch.invoke(SetLevelMeter(it)) }
-            SettingDivider()
-            DropdownChoiceRow(
-                "Level style",
-                state.values.levelMeterStyle,
-                LevelMeterStyle.entries,
-                { it.name },
-                testTag = SettingsTestTags.row("DisplayControls", "level_meter_style")
-            ) {
-                dispatch.invoke(SetLevelMeterStyle(it))
+            SettingsAnchor(SettingsScrollTarget.LevelMeter) {
+                SettingsSwitchRow(
+                    title = "Level meter",
+                    checked = state.values.levelMeterEnabled,
+                    supportingText = "Show roll and pitch alignment in the viewfinder.",
+                    testTag = SettingsTestTags.row("DisplayControls", "level_meter")
+                ) { dispatch.invoke(SetLevelMeter(it)) }
+                SettingDivider()
+                DropdownChoiceRow(
+                    "Level style",
+                    state.values.levelMeterStyle,
+                    LevelMeterStyle.entries,
+                    { it.name },
+                    testTag = SettingsTestTags.row("DisplayControls", "level_meter_style")
+                ) {
+                    dispatch.invoke(SetLevelMeterStyle(it))
+                }
             }
             SettingDivider()
             ViewfinderResolutionRow(state.values.viewfinderDivisor) { dispatch.invoke(SetViewfinderDivisor(it)) }
@@ -77,7 +82,12 @@ internal fun DisplayControlsSettings(state: SettingsUiState, dispatch: SettingsD
                 }
             )
         }
-        GlobalAspectPresetGroup(state.values.globalCompositionAspects, dispatch)
+        SettingsAnchor(SettingsScrollTarget.FnShortcuts) {
+            FnShortcutSettings(state, dispatch)
+        }
+        SettingsAnchor(SettingsScrollTarget.AspectRatio) {
+            GlobalAspectPresetGroup(state.values.globalCompositionAspects, dispatch)
+        }
         SettingsGroup(title = "Composition crop", description = "Frameline appearance is shared across all lenses.") {
             SettingsSwitchRow(
                 title = "Remember crop presets on relaunch",

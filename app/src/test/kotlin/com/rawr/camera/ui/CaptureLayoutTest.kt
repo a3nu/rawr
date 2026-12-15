@@ -129,7 +129,10 @@ class CaptureLayoutTest {
                                 quickState = quickState.copy(deviceAe = quickState.deviceAe.copy(aePriorityDisabled = event.disabled))
                             is CaptureQuickEvent.CompareLook -> compareLog += event.active
                             is CaptureQuickEvent.SetArrangement -> quickState = quickState.copy(arrangement = event.arrangement)
-                            is CaptureQuickEvent.SetLevelMeter -> quickState = quickState.copy(levelMeterEnabled = event.enabled)
+                            is CaptureQuickEvent.SetLevelMeter -> quickState = quickState.copy(
+                                levelMeterEnabled = event.enabled,
+                                levelMeterStyle = event.style ?: quickState.levelMeterStyle
+                            )
                             is CaptureQuickEvent.SetDynamicRange -> quickState = quickState.copy(dynamicRange = event.level)
                             is CaptureQuickEvent.SetCaptureSharpening -> quickState = quickState.copy(captureSharpening = event.level)
                             is CaptureQuickEvent.SetHighlightCompression ->

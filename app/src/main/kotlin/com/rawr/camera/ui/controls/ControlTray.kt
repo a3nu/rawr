@@ -110,6 +110,8 @@ internal fun TraySlot(context: ElementContext, slot: ControlSlot, editing: SlotE
         EditableSlot(slot, element, context, editing.selected == slot, size) { editing.onSelect(slot) }
     } else if (element != null) {
         ElementButton(element, context, size)
+    } else if (isPhotoFnSlot(context, slot)) {
+        FnShortcutPlaceholder(context, slot, size)
     }
 }
 
@@ -306,7 +308,9 @@ internal fun ControlTray(
             val right = listOf(ControlSlot.ShutterRightTop, ControlSlot.ShutterRightBottom)
             // Editing shows every slot, filled or not; otherwise a side with one element centres it.
             val shownLeft = if (editing != null) left else left.filter { it in slots }
-            val shownRight = if (editing != null) right else right.filter { it in slots }
+            val shownRight =
+                if (editing != null || (photo && !minimal)) right
+                else right.filter { it in slots }
             Box(
                 Modifier.fillMaxWidth().trayBlock(ClusterInsets.top, ClusterInsets.bottom, TrayRow.Shutter).height(ClusterBoxHeight)
                     .testTag(CaptureTestTags.trayRow(TrayRow.Shutter)).draggable(TrayRow.Shutter)

@@ -80,6 +80,18 @@ internal fun reduceCaptureSettings(
     is SetLevelMeter -> {
         state.withValues(state.values.copy(levelMeterEnabled = action.enabled))
     }
+    is SetFnShortcut -> {
+        if (action.slot == com.rawr.camera.model.ControlSlot.ShutterRightTop ||
+            action.slot == com.rawr.camera.model.ControlSlot.ShutterRightBottom) {
+            state.withValues(state.values.copy(
+                controlArrangement = state.values.controlArrangement.assign(
+                    com.rawr.camera.model.CaptureMode.Photo,
+                    action.slot,
+                    action.element
+                )
+            ))
+        } else state
+    }
     is SetLevelMeterStyle -> {
         state.withValues(state.values.copy(levelMeterStyle = action.value))
     }

@@ -146,7 +146,8 @@ internal fun ToggleKey(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
-    onLongClickLabel: String? = null
+    onLongClickLabel: String? = null,
+    labelModifier: Modifier = Modifier
 ) {
     val haptics = LocalCaptureHaptics.current
     val contentColor = if (icon == null) {
@@ -194,6 +195,7 @@ internal fun ToggleKey(
             GlowBox(active) { tint ->
                 Text(
                     tr(label),
+                    modifier = labelModifier,
                     onTextLayout = { if (it.hasVisualOverflow && scale > .55f) fitScale = minOf(fitScale, scale * .9f) },
                     color = tint ?: contentColor,
                     style = CaptureLabelStyle.copy(fontSize = (11 * fitScale).sp, letterSpacing = .6.sp, fontFeatureSettings = null),

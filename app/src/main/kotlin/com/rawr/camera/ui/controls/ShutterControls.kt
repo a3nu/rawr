@@ -65,6 +65,7 @@ import com.rawr.camera.model.LongExposureUiState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.rawr.camera.ui.ToggleKey
+import com.rawr.camera.ui.uprightInLandscape
 import com.rawr.camera.ui.CaptureColors
 import com.rawr.camera.ui.CaptureTestTags
 import com.rawr.camera.ui.LocalCaptureHaptics
@@ -79,10 +80,7 @@ internal fun MultiframeToggle(
 ) {
     ToggleKey(
         icon = null,
-        label = when (state.multiframeAlgorithm) {
-            com.rawr.camera.settings.model.MultiframeMergeAlgorithm.HdrPlusQuality -> "HDR+ Q"
-            com.rawr.camera.settings.model.MultiframeMergeAlgorithm.Rexture -> "REXTURE"
-        },
+        label = "MULTI",
         active = state.experimentalMultiframeEnabled,
         testTag = CaptureTestTags.MULTIFRAME_BUTTON,
         contentDescription = if (state.experimentalMultiframeEnabled) {
@@ -93,7 +91,8 @@ internal fun MultiframeToggle(
         onClick = { dispatch(ToggleMultiframe) },
         onLongClick = onOpenSettings,
         onLongClickLabel = "Multiframe settings",
-        modifier = modifier
+        modifier = modifier,
+        labelModifier = Modifier.uprightInLandscape(state.orientation)
     )
 }
 
@@ -117,7 +116,8 @@ internal fun FilmSimToggle(
         onClick = { dispatch(ToggleFilmSim) },
         onLongClick = onOpenSettings,
         onLongClickLabel = "Film simulation settings",
-        modifier = modifier
+        modifier = modifier,
+        labelModifier = Modifier.uprightInLandscape(state.orientation)
     )
 }
 

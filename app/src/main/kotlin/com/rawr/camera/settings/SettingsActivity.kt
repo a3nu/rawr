@@ -23,6 +23,7 @@ import com.rawr.camera.settings.architecture.SetCustomGpuDriverInstalled
 import com.rawr.camera.settings.architecture.SetSaveLocationTree
 import com.rawr.camera.settings.model.ChoiceSelectorKind
 import com.rawr.camera.settings.model.SettingsSection
+import com.rawr.camera.settings.model.SettingsScrollTarget
 import com.rawr.camera.settings.preferences.BackupSection
 import com.rawr.camera.settings.preferences.GpuDriverFileStore
 import com.rawr.camera.settings.preferences.LutProfileFileStore
@@ -135,7 +136,13 @@ class SettingsActivity : ComponentActivity() {
                     onExportBackup = ::chooseExportSections,
                     onImportBackup = { launchFolderPicker(backupImportFolderPicker) },
                     onRequestSaveNotificationPermission = ::requestSaveNotificationPermission,
-                    lensHardware = lensHardware
+                    lensHardware = lensHardware,
+                    initialScrollTarget =
+                        intent.getStringExtra(EXTRA_SCROLL_TARGET)?.let {
+                            runCatching {
+                                SettingsScrollTarget.valueOf(it)
+                            }.getOrNull()
+                        }
                 )
             }
         }
@@ -378,11 +385,20 @@ class SettingsActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_SECTION = "settings_section"
+        private const val EXTRA_SCROLL_TARGET = "settings_scroll_target"
         const val EXTRA_LENS = "settings_lens"
 
-        fun openIntent(context: Context, section: SettingsSection? = null): Intent =
+        fun openIntent(
+            context: Context,
+            section: SettingsSection? = null,
+            scrollTarget: SettingsScrollTarget? = null
+        ): Intent =
             Intent(context, SettingsActivity::class.java).apply {
                 if (section != null) putExtra(EXTRA_SECTION, section.name)
+                if (section == SettingsSection.DisplayControls &&
+                    scrollTarget != null) {
+                    putExtra(EXTRA_SCROLL_TARGET, scrollTarget.name)
+                }
             }
 
         /** Opens a lens profile's editor (lens names match the capture screen's lens ids). */
