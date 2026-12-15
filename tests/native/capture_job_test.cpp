@@ -68,6 +68,10 @@ int main(int argc, char** argv) {
     j.dng.compositionFactor100 = 127;
     j.mergedDng.compositionFactor100 = 127;
     j.jpeg.output.compositionFactor100 = 143;
+    j.dng.aspectNum = j.mergedDng.aspectNum = 65;
+    j.dng.aspectDen = j.mergedDng.aspectDen = 24;
+    j.jpeg.output.aspectNum = 0;
+    j.jpeg.output.aspectDen = 0;
     j.jpeg.output.gps = j.dng.gps;
     j.dng.deviceModel = "V2562";
     j.dng.deviceMake = "vivo";
@@ -109,6 +113,9 @@ int main(int argc, char** argv) {
     assert(restored.dng.gps && restored.mergedDng.gps && restored.jpeg.output.gps);
     assert(restored.dng.compositionFactor100 == 127 && restored.mergedDng.compositionFactor100 == 127);
     assert(restored.jpeg.output.compositionFactor100 == 143);
+    assert(restored.jpeg.output.aspectNum == 0 && restored.jpeg.output.aspectDen == 0);
+    assert(restored.dng.aspectNum == 65 && restored.dng.aspectDen == 24);
+    assert(restored.mergedDng.aspectNum == 65 && restored.mergedDng.aspectDen == 24);
     assert(restored.dng.gps->altitude[0] == j.dng.gps->altitude[0]);
     assert(restored.mergedDng.gps->altitude[0] == j.dng.gps->altitude[0]);
     assert(restored.jpeg.output.gps->altitude[0] == j.dng.gps->altitude[0]);
@@ -476,6 +483,9 @@ int main(int argc, char** argv) {
     assert(direct.dng.gps && direct.mergedDng.gps && direct.jpeg.output.gps);
     assert(direct.dng.compositionFactor100 == 127 && direct.mergedDng.compositionFactor100 == 127);
     assert(direct.jpeg.output.compositionFactor100 == 143);
+    assert(direct.jpeg.output.aspectNum == 0 && direct.jpeg.output.aspectDen == 0);
+    assert(direct.dng.aspectNum == 65 && direct.dng.aspectDen == 24);
+    assert(direct.mergedDng.aspectNum == 65 && direct.mergedDng.aspectDen == 24);
     assert(direct.dng.gps->altitude[0] == j.dng.gps->altitude[0]);
     assert(directOffset == 24 && direct.referenceIndex == j.referenceIndex);
     assert(direct.dng.deviceDisplayModel == "X300 Ultra");
@@ -491,6 +501,8 @@ int main(int argc, char** argv) {
     // including the header-only path used by lazy multiframe loading.
     for (uint32_t iterations : {0u, 2u, 3u, 4u, 5u, 6u, 7u}) {
         j.jpeg.develop.captureSharpenIterations = iterations;
+        j.jpeg.output.aspectNum = iterations % 2 ? 65 : 0;
+        j.jpeg.output.aspectDen = iterations % 2 ? 24 : 0;
         for (bool acquisition : {false, true}) {
             const auto sharpeningPath = jobPath(root, acquisition ? "sharp-acquired.dng" : "sharp-burst.dng");
             if (acquisition) {
@@ -510,6 +522,9 @@ int main(int argc, char** argv) {
                 ++consumed;
             });
             assert(consumed == 2 && loaded.jpeg.develop.captureSharpenIterations == iterations);
+            assert(loaded.jpeg.output.aspectNum == j.jpeg.output.aspectNum && loaded.jpeg.output.aspectDen == j.jpeg.output.aspectDen);
+            assert(loaded.dng.aspectNum == 65 && loaded.dng.aspectDen == 24);
+            assert(loaded.mergedDng.aspectNum == 65 && loaded.mergedDng.aspectDen == 24);
 
             // Recreate v15/v16 by removing the mirror, then v13/v14 by removing the empty camera profile,
             // v11/v12 by also removing the (absent) lens distortion, then
@@ -522,6 +537,22 @@ int main(int argc, char** argv) {
             constexpr size_t distortionBytes = sizeof(uint32_t) + sizeof(bool);  // absent optional
             constexpr size_t dcpBytes = sizeof(uint32_t) + sizeof(uint64_t);     // empty string
             size_t fieldEnd = acquisition ? bytes.size() - footerBytes : offset;
+            constexpr size_t aspectBytes = 6 * (sizeof(uint32_t) + sizeof(uint32_t));
+            bytes.erase(fieldEnd - aspectBytes, aspectBytes);
+            fieldEnd -= aspectBytes;
+            {
+                auto v23 = bytes;
+                const uint64_t version = acquisition ? 0x524157524a4f4218ull : 0x524157524a4f4217ull;
+                std::memcpy(v23.data() + sizeof(uint32_t), &version, sizeof(version));
+                const auto legacyPath = jobPath(root, "v23-no-photo-aspect.dng");
+                { std::ofstream output(legacyPath, std::ios::binary); output.write(v23.data(), v23.size()); }
+                const auto legacy = loadHeader(legacyPath, offset);
+                assert(legacy.jpeg.output.compositionFactor100 == 143);
+                assert(legacy.dng.compositionFactor100 == 127);
+                assert(legacy.jpeg.output.aspectNum == 0 && legacy.jpeg.output.aspectDen == 0);
+                assert(legacy.dng.aspectNum == 0 && legacy.dng.aspectDen == 0);
+                assert(legacy.mergedDng.aspectNum == 0 && legacy.mergedDng.aspectDen == 0);
+            }
             constexpr size_t jpegCropBytes = sizeof(uint32_t) + sizeof(int32_t);
             bytes.erase(fieldEnd - jpegCropBytes, jpegCropBytes);
             fieldEnd -= jpegCropBytes;
@@ -763,10 +794,19 @@ int main(int argc, char** argv) {
         auto token = reserve(root, 25 * 1024 * 1024, true);
         assert(token);
     }
+    constexpr uint64_t reservationBytes = 25ull * 1024 * 1024;
+    const long pages = sysconf(_SC_PHYS_PAGES);
+    const long pageSize = sysconf(_SC_PAGESIZE);
+    const uint64_t physical = pages > 0 && pageSize > 0
+        ? uint64_t(pages) * uint64_t(pageSize) : 0;
+    constexpr uint64_t baselineCeiling = 256ull * 1024 * 1024;
+    const uint64_t ceiling = physical / 4 > baselineCeiling
+        ? physical / 4 : baselineCeiling;
+
     std::vector<std::shared_ptr<void>> held;
-    while (auto token = reserve(root, 25 * 1024 * 1024, true)) {
+    while (auto token = reserve(root, reservationBytes, true)) {
         held.push_back(token);
-        assert(held.size() < 100);
+        assert(held.size() <= ceiling / reservationBytes);
     }
     assert(!held.empty());
     held.clear();

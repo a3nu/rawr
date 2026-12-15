@@ -15,6 +15,45 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class CompositionAppearancePreferencesTest {
+    @Test fun globalAspectSlotsRoundTripIndependentlyOfLensMemory() {
+        val defaults = SettingsCatalog.initialState().values
+        val repository = SettingsPreferencesRepository(ApplicationProvider.getApplicationContext<Context>(), defaults)
+        val aspects = GlobalCompositionAspects().withPreset(1,
+            CompositionAspect(CompositionAspectChoice.Custom, 7, 3)).copy(selectedIndex = 2)
+        val values = defaults.copy(globalCompositionAspects = aspects, rememberCompositionSelections = false)
+        val restored = repository.decodeBackup(repository.encodeForBackup(values))!!
+        assertEquals(aspects, restored.globalCompositionAspects)
+        assertEquals(false, restored.rememberCompositionSelections)
+        assertEquals(defaults.lensProfiles, restored.lensProfiles)
+    }
+
+    @Test fun orderedAndEmptyAspectListsRoundTrip() {
+        val defaults = SettingsCatalog.initialState().values
+        val repository = SettingsPreferencesRepository(ApplicationProvider.getApplicationContext<Context>(), defaults)
+        for (count in 0..3) {
+            val aspects = GlobalCompositionAspects(GlobalCompositionAspects.defaultPresets().reversed().take(count), count)
+            val restored = repository.decodeBackup(repository.encodeForBackup(defaults.copy(globalCompositionAspects = aspects)))!!
+            assertEquals(aspects, restored.globalCompositionAspects)
+        }
+        val key = stringPreferencesKey("frame_global_aspects")
+        val empty = mutablePreferencesOf(key to """{"presetCount":0,"selectedIndex":3}""")
+        assertEquals(GlobalCompositionAspects(emptyList()), repository.decodeBackup(empty)!!.globalCompositionAspects)
+    }
+
+    @Test fun legacyAndMalformedGlobalAspectsUseSafeDefaults() {
+        val defaults = SettingsCatalog.initialState().values
+        val repository = SettingsPreferencesRepository(ApplicationProvider.getApplicationContext<Context>(), defaults)
+        val key = stringPreferencesKey("frame_global_aspects")
+        val old = mutablePreferencesOf(stringPreferencesKey("photo_aspect_id") to "3:2")
+        assertEquals(defaults.globalCompositionAspects, repository.decodeBackup(old)!!.globalCompositionAspects)
+        val malformed = mutablePreferencesOf(key to """{"selectedIndex":99,"slot1":{"choice":"custom","width":0,"height":3},"slot2":{"choice":"5:4","width":4,"height":3}}""")
+        val restored = repository.decodeBackup(malformed)!!.globalCompositionAspects
+        assertEquals(0, restored.selectedIndex)
+        assertEquals(defaults.globalCompositionAspects.presets[0], restored.presets[0])
+        assertEquals(CompositionAspectChoice.FiveFour, restored.presets[1].choice)
+        assertEquals(defaults.globalCompositionAspects.presets[2], restored.presets[2])
+    }
+
     @Test fun globalAppearanceRoundTripsThroughBackup() {
         val defaults = SettingsCatalog.initialState().values
         val repository = SettingsPreferencesRepository(ApplicationProvider.getApplicationContext<Context>(), defaults)

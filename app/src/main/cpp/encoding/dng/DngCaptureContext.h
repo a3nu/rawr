@@ -69,5 +69,8 @@ struct DngCaptureContext {
     DngCompression compression = DngCompression::LosslessJpeg;
     // Shutter-time non-destructive composition; 100 = native.
     int32_t compositionFactor100 = 100;
+    // Frozen photo aspect in sensor orientation; 0:0 = full frame.
+    std::uint32_t aspectNum = 0;
+    std::uint32_t aspectDen = 0;
 };
 }  // namespace rawrcam::encoding::dng

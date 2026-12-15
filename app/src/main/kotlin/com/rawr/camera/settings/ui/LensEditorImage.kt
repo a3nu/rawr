@@ -1,5 +1,6 @@
 package com.rawr.camera.settings.ui
 
+import com.rawr.camera.i18n.tr
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.clickable
@@ -178,7 +179,7 @@ internal fun LevelsRows(levels: LensLevels, camera: ProbedCamera?, tagPrefix: St
                     },
                     modifier = Modifier.padding(horizontal = 8.dp)
                 ) {
-                    Text("Use camera values (black ${cameraLevels.blackRggb.joinToString("/") { formatLevel(it) }}, white ${formatLevel(cameraLevels.white)})")
+                    Text(tr("Use camera values (black ${cameraLevels.blackRggb.joinToString("/") { formatLevel(it) }}, white ${formatLevel(cameraLevels.white)})"))
                 }
             }
         }
@@ -305,14 +306,15 @@ internal fun SensorLayoutGroup(
             DropdownChoiceRow(
                 title = "Photo output",
                 selected = layout.photoOutput,
-                values = PHOTO_OUTPUTS,
+                values = PHOTO_OUTPUTS.filter { it != "half" || layout.photoBlock == 1 },
                 label = { photoOutputLabel(it, layout.photoBlock) },
                 supportingText = "Bin or resample turns each photo frame into a smaller Bayer frame before it is stored " +
                     "and merged (a 200 MP frame becomes 50 MP, or " +
                     (if (layout.photoBlock == 4) "25 MP" else "22 MP") +
                     "): much faster merges, smaller files, JPEG available. " +
                     (if (layout.photoBlock == 4) "4×4 frames are summed in 2×2 blocks."
-                    else "Bayer frames are binned with grid-free, anti-aliased weights that keep colour detail; no sharpening."),
+                    else "Bayer frames are binned with grid-free, anti-aliased weights that keep colour detail; no sharpening. " +
+                        "Half resamples the full Bayer frame to half its pixels (50 MP to 25 MP)."),
                 testTag = lensEditorTag("photo_output"),
                 onSelect = { onChange(layout.copy(photoOutput = it, photoPhaseFit = layout.photoPhaseFit && it != "full")) }
             )
@@ -335,8 +337,8 @@ internal fun SensorLayoutGroup(
                 values = PHOTO_REMOSAIC_QUALITIES,
                 label = ::remosaicQualityLabel,
                 supportingText = "Single photos and merged frames. Detail fits a colour line per pixel: the fewest " +
-                    "fringes on thin lines and edges. Detail+ also keeps each pixel's own sample where the colour is " +
-                    "smooth: less colour noise and no false colour on thin lines, slightly slower (quad 2×2 only).",
+                    "fringes on thin lines and edges. Detail+ rebuilds red and blue from Detail's green where the colour " +
+                    "is smooth: less colour noise and no false colour on thin lines, slightly slower (quad 2×2 only).",
                 testTag = lensEditorTag("photo_remosaic"),
                 onSelect = { onChange(layout.copy(photoRemosaic = it)) }
             )
@@ -360,6 +362,7 @@ internal fun SensorLayoutGroup(
 internal fun photoOutputLabel(output: String, photoBlock: Int): String = when (output) {
     "reduced" -> "Bin 2× (¼ of the pixels)"
     "reduced25" -> if (photoBlock == 4) "Resample (⅛ of the pixels)" else "Bin 3× (⅑ of the pixels)"
+    "half" -> "Half (25 MP)"
     else -> "Full"
 }
 

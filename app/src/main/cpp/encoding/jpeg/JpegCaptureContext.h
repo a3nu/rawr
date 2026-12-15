@@ -42,8 +42,11 @@ struct JpegCaptureContext {
     std::optional<rawrcam::metadata::CaptureLevel> level;
     std::optional<std::array<uint8_t, 4>> sourceExifVersion;
     int quality = 98;
-    // Frozen at shutter; only the encoder consumes this composition intent.
+    // Frozen at shutter. Aspect is in sensor orientation; 0:0 = native.
+    // Composition factor 100 = native field of view (within the selected aspect).
     int32_t compositionFactor100 = 100;
+    std::uint32_t aspectNum = 0;
+    std::uint32_t aspectDen = 0;
     ChromaSubsampling subsampling = ChromaSubsampling::Yuv420;
     rawrcam::color::UltraHdrParams ultraHdr;
     std::string rendererDisplayName;
@@ -54,6 +57,8 @@ struct JpegCaptureContext {
     std::uint16_t exifOrientation = 1;
     std::int64_t exposureTimeNs = 0;
     std::int32_t sensitivity = 0;
+    // Flash: EXIF Flash (0x9209): 1 fired, 0 not; unset when the camera didn't report it.
+    std::optional<std::uint16_t> exifFlash;
     std::optional<float> aperture;
     std::optional<float> focalLengthMm;
     std::optional<std::array<std::uint32_t, 2>> digitalZoomRatio;

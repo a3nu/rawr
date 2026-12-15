@@ -1,5 +1,6 @@
 #pragma once
-#include "encoding/CompositionFactor.h"
+#include "encoding/FramingGeometry.h"
+#include "encoding/jpeg/JpegAspectCrop.h"
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -10,12 +11,17 @@ struct CompositionJpegRect {
 };
 
 inline CompositionJpegRect compositionJpegRect(uint32_t width, uint32_t height, int factor100) noexcept {
-    if (!width || !height || !isCompositionFactor(factor100)) return {0, 0, width, height};
-    const auto extent = [factor100](uint32_t n) {
-        return std::max(1u, uint32_t((uint64_t(n) * 100u + factor100 / 2u) / factor100));
-    };
-    const uint32_t w = extent(width), h = extent(height);
-    return {(width - w) / 2, (height - h) / 2, w, h};
+    const auto c = compositionPixelRect(width, height, factor100);
+    return {c.left, c.top, c.width, c.height};
+}
+
+// Resolve aspect first, then composition inside that rectangle. Return the
+// combined window in original source coordinates; never allocate pixel copies.
+inline CompositionJpegRect framingJpegRect(uint32_t width, uint32_t height,
+                                            uint32_t aspectNum, uint32_t aspectDen,
+                                            int factor100) noexcept {
+    const auto c = framingPixelRect(width, height, aspectNum, aspectDen, factor100);
+    return {c.left, c.top, c.width, c.height};
 }
 
 // Match the actual rounded base rectangle, not independently rounded zooms.

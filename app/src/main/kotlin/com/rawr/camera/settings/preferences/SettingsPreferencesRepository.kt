@@ -2,8 +2,12 @@ package com.rawr.camera.settings.preferences
 
 import com.rawr.camera.settings.model.COMPOSITION_FACTOR_RANGE
 import com.rawr.camera.settings.model.CompositionAppearance
+import com.rawr.camera.settings.model.CompositionAspect
+import com.rawr.camera.settings.model.CompositionAspectChoice
+import com.rawr.camera.settings.model.GlobalCompositionAspects
 import com.rawr.camera.settings.model.CompositionPreset
 import com.rawr.camera.settings.model.AgxCatalog
+import com.rawr.camera.settings.model.FlashMode
 import com.rawr.camera.settings.model.AgxParameter
 import com.rawr.camera.settings.model.AgxPreset
 import com.rawr.camera.settings.model.AgxValues
@@ -483,6 +487,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
             peakingSensitivityId = p[Keys.peakingSensitivityId] ?: d.peakingSensitivityId,
             imageTone = legacyTone,
             selfTimer = enumOrDefault(p[Keys.selfTimer], d.selfTimer),
+            flashMode = enumOrDefault(p[Keys.flashMode], d.flashMode).let { if (it == FlashMode.Torch) FlashMode.Off else it },
             locationTagging = p[Keys.locationTagging] ?: d.locationTagging,
             oisEnabledPreference = p[Keys.ois] ?: d.oisEnabledPreference,
             antiFlicker = enumOrDefault(p[Keys.antiFlicker], d.antiFlicker),
@@ -511,6 +516,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
             saveBaseDng = p[Keys.saveBaseDng] ?: true,
             gridMode = enumOrDefault(p[Keys.gridMode], d.gridMode),
             compositionGridInside = p[Keys.compositionGridInside] ?: d.compositionGridInside,
+            globalCompositionAspects = decodeGlobalCompositionAspects(p[Keys.globalCompositionAspects], d.globalCompositionAspects),
             rememberCompositionSelections = p[Keys.rememberCompositionSelections] ?: false,
             lastCompositionSelections = if (p[Keys.rememberCompositionSelections] == true)
                 decodeCompositionSelections(p[Keys.lastCompositionSelections]) else emptyMap(),
@@ -568,6 +574,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
             videoColorRenderProfile = enumOrDefault(p[Keys.videoColorRenderProfile], d.videoColorRenderProfile),
             videoUserLutProfileId = p[Keys.videoUserLutProfileId]?.takeIf { it.isNotEmpty() },
             videoLogEnabled = p[Keys.videoLogEnabled] ?: false,
+            photoAspectId = p[Keys.photoAspectId] ?: d.photoAspectId,
             videoLogProfile = enumOrDefault(p[Keys.videoLogProfile], VideoLogProfile.LogC3),
             selectedUserLutProfileId = p[Keys.selectedUserLutProfileId],
             userLutProfiles = LutProfileCodec.decode(p[Keys.userLutProfiles]),
@@ -592,6 +599,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
             multiframeRextureDetailRestore = p[Keys.multiframeRextureDetailRestore] ?: d.multiframeRextureDetailRestore,
             multiframeRextureGrain = enumOrDefault(p[Keys.multiframeRextureGrain], d.multiframeRextureGrain),
             multiframeRextureLongFrame = p[Keys.multiframeRextureLongFrame] ?: d.multiframeRextureLongFrame,
+            multiframeQuadMerge = p[Keys.multiframeQuadMerge] ?: d.multiframeQuadMerge,
             multiframeTuning =
                 MultiframeTuning(
                     mergeAlgorithm = enumOrDefault(p[Keys.multiframeMergeAlgorithm], d.multiframeTuning.mergeAlgorithm),
@@ -654,7 +662,8 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
                 audioSource = p[Keys.videoAudioSource]?.let(VideoAudioSource::of) ?: d.videoEncoder.audioSource,
                 audioRoute = p[Keys.videoAudioRoute]?.let(VideoAudioRoute::of) ?: d.videoEncoder.audioRoute,
                 audioGainDb = p[Keys.videoAudioGainDb] ?: d.videoEncoder.audioGainDb,
-                audioLowCutHz = p[Keys.videoAudioLowCutHz] ?: d.videoEncoder.audioLowCutHz
+                audioLowCutHz = p[Keys.videoAudioLowCutHz] ?: d.videoEncoder.audioLowCutHz,
+                aspect = p[Keys.videoAspect]?.let(com.rawr.camera.video.VideoAspect::fromId) ?: d.videoEncoder.aspect
             ).sanitized(),
             photoLensShadingEnabled = p[Keys.photoLensShading] ?: p[Keys.lensShadingCorrection] ?: d.photoLensShadingEnabled,
             videoLensShadingEnabled = p[Keys.videoLensShading] ?: d.videoLensShadingEnabled,
@@ -708,6 +717,8 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         p[Keys.jpegQuality] = v.imageTone.jpegQuality
         p[Keys.jpegChromaSubsamplingId] = v.imageTone.jpegChromaSubsamplingId
         p[Keys.selfTimer] = v.selfTimer.name
+        // Torch keeps the LED lit, so it is never saved: the next launch starts with the flash off.
+        p[Keys.flashMode] = (if (v.flashMode == FlashMode.Torch) FlashMode.Off else v.flashMode).name
         p[Keys.locationTagging] = v.locationTagging
         p[Keys.ois] = v.oisEnabledPreference
         p[Keys.antiFlicker] = v.antiFlicker.name
@@ -732,6 +743,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         p[Keys.saveBaseDng] = v.saveBaseDng
         p[Keys.gridMode] = v.gridMode.name
         p[Keys.compositionGridInside] = v.compositionGridInside
+        p[Keys.globalCompositionAspects] = encodeGlobalCompositionAspects(v.globalCompositionAspects)
         p[Keys.rememberCompositionSelections] = v.rememberCompositionSelections
         if (v.rememberCompositionSelections && v.lastCompositionSelections.isNotEmpty()) {
             p[Keys.lastCompositionSelections] = JSONObject().apply {
@@ -755,6 +767,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         p[Keys.videoColorRenderProfile] = v.videoColorRenderProfile.name
         p[Keys.videoUserLutProfileId] = v.videoUserLutProfileId.orEmpty()
         p[Keys.videoLogEnabled] = v.videoLogEnabled
+        p[Keys.photoAspectId] = v.photoAspectId
         p[Keys.videoLogProfile] = v.videoLogProfile.name
         p[Keys.colorRenderProfile] = v.colorRenderProfile.name
         p[Keys.rec709ToneRenderExposure] = v.rec709Tone.renderExposure
@@ -836,6 +849,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         p[Keys.multiframeRextureDetailRestore] = v.multiframeRextureDetailRestore
         p[Keys.multiframeRextureGrain] = v.multiframeRextureGrain.name
         p[Keys.multiframeRextureLongFrame] = v.multiframeRextureLongFrame
+        p[Keys.multiframeQuadMerge] = v.multiframeQuadMerge
         // Noise-profile selection was removed (always burst-fitted).
         p.remove(Keys.multiframeNoiseProfile)
         p.remove(Keys.camera2NoiseModelEnabled)
@@ -899,6 +913,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         p[Keys.videoAudioRoute] = encoder.audioRoute.wireValue
         p[Keys.videoAudioGainDb] = encoder.audioGainDb
         p[Keys.videoAudioLowCutHz] = encoder.audioLowCutHz
+        p[Keys.videoAspect] = encoder.aspect.id
         p[Keys.photoLensShading] = v.photoLensShadingEnabled
         p[Keys.videoLensShading] = v.videoLensShadingEnabled
         p[Keys.distortionCorrection] = v.distortionCorrectionEnabled
@@ -940,6 +955,38 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
 
     private inline fun <reified T : Enum<T>> enumOrDefault(raw: String?, default: T): T =
         raw?.let { value -> enumValues<T>().firstOrNull { it.name == value } } ?: default
+
+    private fun decodeGlobalCompositionAspects(raw: String?, defaults: GlobalCompositionAspects): GlobalCompositionAspects {
+        val fallback = defaults.sanitized()
+        val obj = raw?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return fallback
+        fun decodeSlot(index: Int): CompositionAspect? {
+            val slot = obj.optJSONObject("slot${index + 1}") ?: return null
+            val choice = CompositionAspectChoice.fromId(slot.opt("choice") as? String)
+            val aspect = CompositionAspect(choice, slot.opt("width") as? Int ?: 0, slot.opt("height") as? Int ?: 0)
+            return aspect.takeIf { it.isValid && !it.isNative }
+        }
+        val selected = obj.opt("selectedIndex") as? Int ?: fallback.selectedIndex
+        val count = obj.opt("presetCount") as? Int
+        if (count != null && count in 0..GlobalCompositionAspects.MAX_PRESETS) {
+            // Preserve index positions until sanitization, so malformed slots cannot shift selection silently.
+            return GlobalCompositionAspects(List(count) { decodeSlot(it) ?: CompositionAspect() }, selected).sanitized()
+        }
+        // Old backups had exactly three slots with no count. Preserve their existing fallback behaviour.
+        return GlobalCompositionAspects(fallback.presets.mapIndexed { index, default -> decodeSlot(index) ?: default },
+            selected).sanitized()
+    }
+
+    private fun encodeGlobalCompositionAspects(value: GlobalCompositionAspects): String {
+        val clean = value.sanitized()
+        return JSONObject().apply {
+            put("presetCount", clean.presets.size)
+            put("selectedIndex", clean.selectedIndex)
+            clean.presets.forEachIndexed { index, aspect ->
+                put("slot${index + 1}", JSONObject().put("choice", aspect.choice.id)
+                    .put("width", aspect.customWidth).put("height", aspect.customHeight))
+            }
+        }.toString()
+    }
 
     private fun decodeCompositionSelections(raw: String?): Map<String, CompositionPreset> {
         val selections = raw?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return emptyMap()
@@ -1034,6 +1081,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         val jpegQuality = floatPreferencesKey("jpeg_quality")
         val jpegChromaSubsamplingId = stringPreferencesKey("jpeg_chroma_subsampling_id")
         val selfTimer = stringPreferencesKey("self_timer")
+        val flashMode = stringPreferencesKey("flash_mode")
         val locationTagging = booleanPreferencesKey("location_tagging")
         val ois = booleanPreferencesKey("ois_enabled")
         val antiFlicker = stringPreferencesKey("anti_flicker")
@@ -1057,6 +1105,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         val saveBaseDng = booleanPreferencesKey("capture_save_base_dng")
         val gridMode = stringPreferencesKey("capture_grid_mode")
         val compositionGridInside = booleanPreferencesKey("composition_grid_inside")
+        val globalCompositionAspects = stringPreferencesKey("frame_global_aspects")
         val rememberCompositionSelections = booleanPreferencesKey("remember_composition_selections")
         val lastCompositionSelections = stringPreferencesKey("last_composition_selections")
         val compositionStyle = stringPreferencesKey("composition_frameline_style")
@@ -1105,6 +1154,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         val videoColorRenderProfile = stringPreferencesKey("video_color_render_profile")
         val videoUserLutProfileId = stringPreferencesKey("video_user_lut_profile_id")
         val videoLogEnabled = booleanPreferencesKey("video_log_enabled")
+        val photoAspectId = stringPreferencesKey("photo_aspect_id")
         val videoLogProfile = stringPreferencesKey("video_log_profile")
         val colorRenderProfile = stringPreferencesKey("color_render_profile")
         val selectedUserLutProfileId = stringPreferencesKey("selected_user_lut_profile_id")
@@ -1141,6 +1191,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         val multiframeRextureDetailRestore = booleanPreferencesKey("multiframe_rexture_detail_restore")
         val multiframeRextureGrain = stringPreferencesKey("multiframe_rexture_grain")
         val multiframeRextureLongFrame = booleanPreferencesKey("multiframe_rexture_long_frame")
+        val multiframeQuadMerge = booleanPreferencesKey("multiframe_quad_merge")
         val camera2NoiseModelEnabled = booleanPreferencesKey("camera2_noise_model_enabled")
         val multiframeNoiseProfile = stringPreferencesKey("multiframe_noise_profile")
         val multiframeMergeAlgorithm = stringPreferencesKey("multiframe_merge_algorithm")
@@ -1205,6 +1256,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         val videoAudioRoute = intPreferencesKey("video_audio_route")
         val videoAudioGainDb = intPreferencesKey("video_audio_gain_db")
         val videoAudioLowCutHz = intPreferencesKey("video_audio_low_cut_hz")
+        val videoAspect = stringPreferencesKey("video_aspect")
         val photoLensShading = booleanPreferencesKey("photo_lens_shading")
         val videoLensShading = booleanPreferencesKey("video_lens_shading")
         val distortionCorrection = booleanPreferencesKey("distortion_correction")

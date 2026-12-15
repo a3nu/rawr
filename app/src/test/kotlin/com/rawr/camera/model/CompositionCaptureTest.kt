@@ -15,6 +15,18 @@ class CompositionCaptureTest {
     private val config = CompositionCrop(enabled = true, presets = listOf(
         CompositionPreset(117, "28"), CompositionPreset(146, "35"), CompositionPreset(175, "42")))
 
+    @Test fun globalAspectCycleDoesNotChangeLensOrCompositionSelection() {
+        val cropped = initial.cycleComposition(initial.selectedLensId, config)
+        var state = cropped
+        for (index in listOf(1, 2, 3, 0)) {
+            state = CaptureReducer.reduce(state, com.rawr.camera.architecture.CycleCompositionAspect)
+            assertEquals(index, state.globalCompositionAspects.selectedIndex)
+            assertEquals(cropped, state.copy(globalCompositionAspects = cropped.globalCompositionAspects))
+        }
+        val video = state.copy(captureMode = CaptureMode.Video)
+        assertEquals(video, CaptureReducer.reduce(video, com.rawr.camera.architecture.CycleCompositionAspect))
+    }
+
     @Test fun cyclesInConfiguredOrderWithoutChangingLensOrOtherState() {
         var state = initial
         for (preset in config.presets) {
@@ -44,6 +56,50 @@ class CompositionCaptureTest {
         val anotherLens = state.copy(selectedLensId = "other")
         assertNull(anotherLens.compositionPreset("other", config))
         assertEquals(config.presets.first(), anotherLens.copy(selectedLensId = lens).compositionPreset(lens, config))
+    }
+
+    @Test fun aspectOnlyWorksWithoutLensPresetsAndRespectsOutputGates() {
+        val state = initial.copy(globalCompositionAspects = initial.globalCompositionAspects.copy(selectedIndex = 3))
+        val lens = state.selectedLensId
+        val framing = state.compositionFraming(lens, null)
+        assertEquals(100, framing.factor100)
+        assertEquals(16, framing.aspect.num)
+        assertEquals(9, framing.aspect.den)
+        val cropped = state.cycleComposition(lens, config).compositionFraming(lens, config)
+        assertEquals(config.presets.first().factor100, cropped.factor100)
+        assertEquals(framing.aspect, cropped.aspect)
+        val jpeg = state.copy(dngEnabled = false, jpegEnabled = true,
+            capabilities = state.capabilities.copy(dngOnly = false), jpegCompositionCrop = false)
+        assertEquals(false, jpeg.compositionFraming(lens, config).isActive)
+        assertEquals(false, state.copy(captureMode = CaptureMode.Video).compositionFraming(lens, config).isActive)
+    }
+
+    @Test fun aspectBoundsAndFocalCropUseTheSameSensorRectangle() {
+        val wide = com.rawr.camera.settings.model.CompositionAspect(com.rawr.camera.settings.model.CompositionAspectChoice.SixteenNine)
+        val full = compositionBounds(300f, 400f, 4000, 3000, 1.0)
+        val aspect = compositionBounds(300f, 400f, 4000, 3000,
+            com.rawr.camera.settings.model.CompositionFraming(100, wide))
+        assertEquals(225f, aspect.width, .001f)
+        assertEquals(400f, aspect.height, .001f)
+        val crop = compositionBounds(300f, 400f, 4000, 3000,
+            com.rawr.camera.settings.model.CompositionFraming(150, wide))
+        assertEquals(150f, crop.width, .001f)
+        assertEquals(400f / 1.5f, crop.height, .001f)
+        assertEquals(full.left + full.width / 2, crop.left + crop.width / 2, .001f)
+        assertEquals(full.top + full.height / 2, crop.top + crop.height / 2, .001f)
+        for (choice in com.rawr.camera.settings.model.CompositionAspectChoice.entries) {
+            val a = com.rawr.camera.settings.model.CompositionAspect(choice, 65, 24)
+            for (factor in listOf(100, 105, 143, 200)) {
+                val f = com.rawr.camera.settings.model.CompositionFraming(factor, a)
+                val bounds = compositionBounds(300f, 500f, 4000, 3000, f)
+                val image = compositionBounds(300f, 500f, 4000, 3000, 1.0)
+                val n = normalizedFramingRect(4000, 3000, a.num, a.den, factor)
+                assertEquals(n.top, ((bounds.left - image.left) / image.width).toDouble(), 1e-6)
+                assertEquals(n.left, ((bounds.top - image.top) / image.height).toDouble(), 1e-6)
+                assertEquals(n.bottom, ((bounds.right - image.left) / image.width).toDouble(), 1e-6)
+                assertEquals(n.right, ((bounds.bottom - image.top) / image.height).toDouble(), 1e-6)
+            }
+        }
     }
 
     @Test fun centeredBoundsUseTheImageNotTheLetterboxedSurface() {

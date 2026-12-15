@@ -276,6 +276,7 @@ std::optional<LensRoute> CameraDeviceSession::select(const LensRoute& requested,
     parsed->highFpsCropBottom = route.highFpsCropBottom;
     parsed->photoReduced = route.photoReduced;
     parsed->photoReduced25 = route.photoReduced25;
+    parsed->photoHalf = route.photoHalf;
     parsed->photoPhaseFit = route.photoPhaseFit;
     parsed->cfaLiveQuality = route.liveRemosaic;
     parsed->cfaPhotoQuality = route.photoRemosaic;
@@ -688,9 +689,15 @@ bool CameraDeviceSession::createSession(ANativeWindow* window, const std::option
         if (!physicalCameraId.empty()) return fail("capture_output", "reason=physical_camera_unsupported");
         // A separate photo session configures the photo stream at the shutter instead.
         if (!separatePhotoSession_) outputs.push_back({captureWindow_, std::string(), recipe.photoStreamUseCase});
+        stillHoldsViewfinderWb_ = false;
         if (selected) {
             stillKeys_ = selected->vendorKeys;
             stillKeysCameraId_ = selected->cameraId;
+            stillHoldsViewfinderWb_ =
+                selected->photoSensorLayoutBlock == 2u && (!selected->photoReduced || selected->photoHalf) &&
+                std::any_of(stillKeys_.begin(), stillKeys_.end(), [](const CameraKeySetting& k) {
+                    return k.enabled && k.scope == CameraKeySetting::Scope::Still;
+                });
         }
     }
 
@@ -1107,6 +1114,50 @@ bool CameraDeviceSession::captureFullSize(CameraRequestPipeline& pipeline, const
             region.count == 5 && region.data.i32) {
             if (request->setI32(ACAMERA_CONTROL_AF_REGIONS, 5, region.data.i32) != ACAMERA_OK)
                 return false;
+        }
+        // A white balance the viewfinder fixed (Manual WB) goes on the still too: the fresh template runs the
+        // camera's AWB, whatever the viewfinder used. Auto white balance leaves the template as it was.
+        RequestEntry awb{};
+        if (request_->get(ACAMERA_CONTROL_AWB_MODE, &awb) == ACAMERA_OK && awb.count == 1 && awb.data.u8 &&
+            awb.data.u8[0] == ACAMERA_CONTROL_AWB_MODE_OFF) {
+            RequestEntry color{}, gains{}, transform{};
+            const bool have = request_->get(ACAMERA_COLOR_CORRECTION_GAINS, &gains) == ACAMERA_OK &&
+                              gains.count == 4 && gains.data.f &&
+                              request_->get(ACAMERA_COLOR_CORRECTION_TRANSFORM, &transform) == ACAMERA_OK &&
+                              transform.count == 9 && transform.data.r;
+            bool copied = have;
+            if (have) {
+                const uint8_t colorMode =
+                    request_->get(ACAMERA_COLOR_CORRECTION_MODE, &color) == ACAMERA_OK && color.count == 1 &&
+                            color.data.u8
+                        ? color.data.u8[0]
+                        : uint8_t(ACAMERA_COLOR_CORRECTION_MODE_TRANSFORM_MATRIX);
+                copied = ok(request->setU8(ACAMERA_CONTROL_AWB_MODE, 1, awb.data.u8)) &&
+                         ok(request->setU8(ACAMERA_COLOR_CORRECTION_MODE, 1, &colorMode)) &&
+                         ok(request->setFloat(ACAMERA_COLOR_CORRECTION_GAINS, 4, gains.data.f)) &&
+                         ok(request->setRational(ACAMERA_COLOR_CORRECTION_TRANSFORM, 9, transform.data.r));
+            }
+            if (!keysLogged)
+                diag(std::string("CAMERA_STILL_WB_COPY ") + (copied ? "ok" : "failed") +
+                     (have ? " gains=" + std::to_string(gains.data.f[0]) + "," + std::to_string(gains.data.f[3])
+                           : std::string(" missing")));
+        } else if (stillHoldsViewfinderWb_ && control.hasLastHalAwbGains &&
+                   control.hasManualWhiteBalanceTransformSeed) {
+            // Auto WB on a quad still of its own sensor mode (stillHoldsViewfinderWb_): the viewfinder's AWB result.
+            const uint8_t off = ACAMERA_CONTROL_AWB_MODE_OFF;
+            const uint8_t colorMode = ACAMERA_COLOR_CORRECTION_MODE_TRANSFORM_MATRIX;
+            RequestRational transform[9];
+            for (size_t i = 0; i < 9; ++i) {
+                transform[i].numerator =
+                    static_cast<int32_t>(std::lround(control.manualWhiteBalanceTransformSeed[i] * 10000.0f));
+                transform[i].denominator = 10000;
+            }
+            const bool copied = ok(request->setU8(ACAMERA_CONTROL_AWB_MODE, 1, &off)) &&
+                                ok(request->setU8(ACAMERA_COLOR_CORRECTION_MODE, 1, &colorMode)) &&
+                                ok(request->setFloat(ACAMERA_COLOR_CORRECTION_GAINS, 4, control.lastHalAwbGains.data())) &&
+                                ok(request->setRational(ACAMERA_COLOR_CORRECTION_TRANSFORM, 9, transform));
+            diag(std::string("CAMERA_STILL_WB_HOLD ") + (copied ? "ok" : "failed") + " gains=" +
+                 std::to_string(control.lastHalAwbGains[0]) + "," + std::to_string(control.lastHalAwbGains[3]));
         }
         // Only the user's MF mode owns a lens-distance request. An AF result's
         // distance is telemetry, not a reason to switch to manual on shutter.

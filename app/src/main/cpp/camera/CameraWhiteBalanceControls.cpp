@@ -48,7 +48,22 @@ void observeWhiteBalanceResult(CameraControlState& state, const metadata::FrameM
     // TRANSFORM_MATRIX seed, and re-seeding from it would feed the
     // manual rendering back into the baseline and drift.
     const bool inManualWb = state.whiteBalanceMode == WhiteBalanceControlMode::ManualTempTint;
-    if (!inManualWb && frame.colorCorrectionTransform.valid) {
+    // Manual WB with no seed yet (a lens switch into a fresh session) runs the camera's AWB until
+    // there is one (CAMERA_WB_MANUAL_FALLBACK_TO_AUTO). Those frames are the camera's own (AWB on, awbMode != 0),
+    // not our echo, so they seed it too; without this the seed never came and Manual WB stayed on auto, and a Q
+    // lens's still took the camera's AWB of the quad frame (green, Tele 50>25 Q, Dec 12).
+    // Only once that AWB has settled (CONVERGED or LOCKED, or after about a second at 30 fps): a fresh session's
+    // first results carry its start transform, and a seed from them stays frozen (green viewfinder after
+    // a lens switch into a fresh session, Dec 12).
+    const bool halAwb = frame.awbMode != 0;
+    bool fallbackSettled = true;
+    if (inManualWb && halAwb && !state.hasManualWhiteBalanceTransformSeed) {
+        ++state.manualWbFallbackFrames;
+        constexpr int32_t kAwbConverged = 2, kAwbLocked = 3;  // ACAMERA_CONTROL_AWB_STATE_CONVERGED / _LOCKED
+        fallbackSettled = frame.awbState == kAwbConverged || frame.awbState == kAwbLocked ||
+                          state.manualWbFallbackFrames >= 30;
+    }
+    if ((!inManualWb || (halAwb && fallbackSettled)) && frame.colorCorrectionTransform.valid) {
         state.manualWhiteBalanceTransformSeed = frame.colorCorrectionTransform.rowMajor;
         state.hasManualWhiteBalanceTransformSeed = true;
     }
@@ -56,7 +71,7 @@ void observeWhiteBalanceResult(CameraControlState& state, const metadata::FrameM
     // copy per frame only; inversion runs once on manual entry, never
     // here. Skip while in manual so our own echoed gains don't overwrite
     // the auto seed. frame.awbMode==0 means AWB OFF (manual).
-    if (!inManualWb && frame.awbMode != 0) {
+    if (halAwb && fallbackSettled) {
         const auto& g = frame.colorCorrectionGainsRggb;
         if (g[0] > 0.0f && g[1] > 0.0f && g[2] > 0.0f && g[3] > 0.0f && std::isfinite(g[0]) &&
             std::isfinite(g[1]) && std::isfinite(g[2]) && std::isfinite(g[3])) {
@@ -100,6 +115,47 @@ bool requestWhiteBalanceMode(CameraControlState& state, WhiteBalanceControlMode 
         if (std::find(modes.begin(), modes.end(), static_cast<uint8_t>(mode)) == modes.end()) return false;
     }
     state.whiteBalanceMode = mode;
+    return true;
+}
+
+bool requestWhiteBalancePick(CameraControlState& state, float ratioR, float ratioB) {
+    if (!state.capabilities.manualGainsSupported) return false;
+    if (!(ratioR > 0.0f) || !(ratioB > 0.0f) || !std::isfinite(ratioR) || !std::isfinite(ratioB)) return false;
+    int32_t baseTemp = state.requestedWhiteBalanceTemperatureK;
+    int32_t baseTint = state.requestedWhiteBalanceTint;
+    if (state.whiteBalanceMode != WhiteBalanceControlMode::ManualTempTint) {
+        const auto estimate = captureEntry(state);
+        if (!estimate) return false;
+        baseTemp = estimate->temperatureK;
+        baseTint = estimate->tint;
+    }
+    // Keep some of the light's warmth: when the picked area is warm (the pick
+    // would cool the picture), correct only kWarmPickStrength of the way (50%), in
+    // log space, as stock cameras leave tungsten slightly warm. A fully
+    // neutral warm-lit scene looked too cold on one phone. A second pick moves
+    // closer to neutral. Cool or green/magenta-only corrections stay full.
+    constexpr float kWarmPickStrength = 0.5f;
+    ratioR = std::clamp(ratioR, 0.33f, 3.0f);
+    ratioB = std::clamp(ratioB, 0.33f, 3.0f);
+    if (ratioR < 1.0f && ratioB > 1.0f) {
+        ratioR = std::pow(ratioR, kWarmPickStrength);
+        ratioB = std::pow(ratioB, kWarmPickStrength);
+    }
+    // Manual renders entry x forward(new) / forward(entry): asking forward(new)
+    // = forward(current) x ratio moves the rendered gains by the ratio.
+    const auto fwd = whiteBalanceGainsForTempTint(baseTemp, baseTint);
+    float r = fwd[0] * ratioR;
+    float g = fwd[1];
+    float b = fwd[3] * ratioB;
+    const float lowest = std::min({r, g, b});
+    if (!(lowest > 0.0f)) return false;
+    r /= lowest;
+    g /= lowest;
+    b /= lowest;
+    const auto tt = whiteBalanceTempTintForGains(r, g, b);
+    state.requestedWhiteBalanceTemperatureK = tt[0];
+    state.requestedWhiteBalanceTint = tt[1];
+    state.whiteBalanceMode = WhiteBalanceControlMode::ManualTempTint;
     return true;
 }
 

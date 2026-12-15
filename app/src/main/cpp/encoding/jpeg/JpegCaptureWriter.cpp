@@ -230,7 +230,8 @@ bool JpegCaptureWriter::start(std::uint64_t requestId, const void* rgba8, std::s
     joinWorker();
     const auto* pixels = static_cast<const unsigned char*>(rgba8);
     try {
-        worker_ = std::thread([this, requestId, pixels, width, height, context = std::move(context)]() mutable {
+        worker_ = std::thread([this, requestId, pixels, width, height,
+                               context = std::move(context)]() mutable {
             // Background priority: file encoding must never preempt camera or
             // preview threads, especially on throttled silicon.
             ::setpriority(PRIO_PROCESS, 0, 10);
@@ -245,7 +246,15 @@ bool JpegCaptureWriter::start(std::uint64_t requestId, const void* rgba8, std::s
             tjhandle handle = tj3Init(TJINIT_COMPRESS);
             unsigned char* jpegBuf = nullptr;
             std::size_t jpegSize = 0;
-            const auto crop = compositionJpegRect(width, height, context.compositionFactor100);
+            const auto crop = framingJpegRect(width, height, context.aspectNum, context.aspectDen,
+                                               context.compositionFactor100);
+            if (crop.width != width || crop.height != height) {
+                __android_log_print(ANDROID_LOG_INFO, "RawrCamNative",
+                                    "JPEG_FRAMING_CROP requestId=%llu aspect=%u:%u factor=%d %ux%u -> %ux%u origin=%u,%u",
+                                    (unsigned long long)requestId, context.aspectNum, context.aspectDen,
+                                    context.compositionFactor100, width, height, crop.width, crop.height,
+                                    crop.left, crop.top);
+            }
             const auto* cropped = compositionPixels(pixels, width, crop);
             const int pitch = crop.width == width ? 0 : static_cast<int>(width * 4u);
             StripJpeg segmented;
@@ -409,7 +418,15 @@ bool JpegCaptureWriter::startUltraHdr(std::uint64_t requestId, const void* rgba8
             diagnostics::RuntimeTraceRecorder::instance().record(diagnostics::RuntimeTraceStage::JpegEncodeBegin, 0,
                                                                  requestId);
             const auto t0 = std::chrono::steady_clock::now();
-            const auto crop = compositionJpegRect(width, height, context.compositionFactor100);
+            const auto crop = framingJpegRect(width, height, context.aspectNum, context.aspectDen,
+                                               context.compositionFactor100);
+            if (crop.width != width || crop.height != height) {
+                __android_log_print(ANDROID_LOG_INFO, "RawrCamNative",
+                                    "JPEG_FRAMING_CROP requestId=%llu aspect=%u:%u factor=%d %ux%u -> %ux%u origin=%u,%u",
+                                    (unsigned long long)requestId, context.aspectNum, context.aspectDen,
+                                    context.compositionFactor100, width, height, crop.width, crop.height,
+                                    crop.left, crop.top);
+            }
             const auto* cropped = compositionPixels(pixels, width, crop);
             const int pitch = crop.width == width ? 0 : static_cast<int>(width * 4u);
             const auto mapCrop = compositionMapRect(crop, width, height, mapWidth, mapHeight);

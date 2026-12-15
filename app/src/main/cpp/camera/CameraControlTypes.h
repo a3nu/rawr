@@ -185,6 +185,15 @@ struct CameraControlCapabilities {
 struct CameraControlState {
     CameraControlCapabilities capabilities;
     ExposureControlMode exposureMode = ExposureControlMode::Auto;
+    // Flash: 0 off, 1 auto, 2 on (stills: the camera's AE runs its flash modes and meters with a
+    // pre-flash; M fires FLASH_MODE_SINGLE on the still), 3 torch (video).
+    uint8_t flashMode = 0;
+    // Torch brightness: the camera's highest level (0 = not adjustable).
+    int32_t flashTorchLevel = 0;
+    // True from the shutter press until the flash still is queued: keeps the tap's AE / AF regions in
+    // place so the pre-flash and the still meter the same area. Does not change the request's AE mode (the
+    // repeating request holds the flash AE mode for as long as Auto / On is set).
+    bool flashSequence = false;
     FocusControlMode focusMode = FocusControlMode::Continuous;
     bool tapAfActive = false;
     uint64_t focusRequestId = 0;
@@ -227,6 +236,9 @@ struct CameraControlState {
     // ratios on top (see manualWhiteBalanceEntryGains).
     std::array<float, 9> manualWhiteBalanceTransformSeed{1, 0, 0, 0, 1, 0, 0, 0, 1};
     bool hasManualWhiteBalanceTransformSeed = false;
+    // results seen while Manual WB falls back to the camera's AWB for want of a seed
+    // (observeWhiteBalanceResult seeds from them only once the AWB has settled).
+    uint32_t manualWbFallbackFrames = 0;
     // Manual-gains entry baseline for relative white-point shifts. Captured
     // once on AUTO/preset->MANUAL from the live HAL AWB gains (raw RGGB),
     // with manualWhiteBalanceEntryTempK/Tint holding the neutral temp/tint

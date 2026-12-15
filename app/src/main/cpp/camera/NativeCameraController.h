@@ -72,6 +72,11 @@ class NativeCameraController {
     bool captureLongExposure(uint64_t requestId, LongExposure* submitted, uint32_t count = 1);
     // A tagged same-ISO burst on the preview RAW stream, based on a frozen ZSL frame.
     bool captureRextureLongFrames(uint64_t requestId, const metadata::FrameMetadataSnapshot& base, uint32_t count);
+    // Flash: 0 off, 1 auto, 2 on, 3 torch; whether a still fires it; the flash still itself.
+    void setFlashMode(int mode);
+    bool flashStillArmed() const;
+    // count > 1: a burst of that many frames under one lit flash window (for the multiframe merge).
+    bool captureFlash(uint64_t requestId, uint32_t count = 1);
     // Capture-stream routes (LensRoute::photoStream): `count` full-size
     // stills at the viewfinder's exposure, tagged requestId.
     bool captureFullSize(uint64_t requestId, uint32_t count, bool retainFocus = false, bool moreExposures = false);
@@ -141,6 +146,8 @@ class NativeCameraController {
     // into range and enters manual-gains mode.
     bool setWhiteBalanceMode(WhiteBalanceControlMode mode, int64_t requestId);
     void setWhiteBalanceTempTint(int32_t temperatureK, int32_t tint, int32_t editedAxes, int64_t requestId);
+    // WB sampler: change the rendered gains by ratioR/ratioB (green fixed), in Manual.
+    bool pickWhiteBalance(float ratioR, float ratioB);
     // Locked entry preserves the displayed coordinates while capturing the
     // live HAL gains baseline. Uses absolute gains when no HAL seed exists.
     void setWhiteBalanceLocked(int32_t temperatureK, int32_t tint, int64_t requestId);

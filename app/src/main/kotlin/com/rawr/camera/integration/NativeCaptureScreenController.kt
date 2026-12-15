@@ -30,6 +30,8 @@ class NativeCaptureScreenController(
     /** A lens switch was accepted (persisted as the next launch's lens). */
     private val onLensSelected: (String) -> Unit = {},
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val onFramedCaptureQueued: (CaptureOutputFormat, Int, com.rawr.camera.settings.model.CompositionAspect) -> Unit =
+        { format, factor, _ -> onCaptureQueued(format, factor) },
     private val foregroundToken: () -> Any?
 ) : CaptureScreenController {
     private val mutableState =
@@ -48,9 +50,8 @@ class NativeCaptureScreenController(
     private val captureQueue = StillCaptureDispatchQueue(scope, { format ->
         // Admission runs synchronously before the queued capture worker.
         val current = state.value
-        val factor = current.compositionPreset(current.selectedLensId,
-            compositionConfig(current.selectedLensId))?.factor100 ?: 100
-        onCaptureQueued(format, factor)
+        val framing = current.compositionFraming(current.selectedLensId, compositionConfig(current.selectedLensId))
+        onFramedCaptureQueued(format, framing.factor100, framing.aspect)
     }, ::captureStill,
         onRejected = { format, error ->
             if (error != null) android.util.Log.e("RawrCamCapture", "Could not start photo processing", error)
@@ -102,7 +103,7 @@ class NativeCaptureScreenController(
     }
 
     override fun dispatch(action: CaptureAction) {
-        if (videoLocked() && (action is SetCaptureMode || action is ToggleVideoLog ||
+        if (videoLocked() && (action is SetCaptureMode || action is ToggleVideoLog || action is SetVideoAspect ||
                 action is CycleVideoResolution || action is CycleVideoFps)) return
         if ((action is ScrubTone || action is ScrubRenderExposure || action is SetAgxControl ||
                 action is SetRenderExposureTenths) &&
@@ -239,6 +240,14 @@ class NativeCaptureScreenController(
                 focusAt(action.point)
             }
 
+            is PickWhiteBalanceAt -> {
+                update { it.copy(whiteBalancePickArmed = false) }
+                if (state.value.capabilities.manualWhiteBalanceSupported) {
+                    val p = action.point.clamped(0f)
+                    coordinator.pickWhiteBalance(p.x, p.y)
+                }
+            }
+
             Refocus -> {
                 focusAt(state.value.focus.target)
             }
@@ -284,11 +293,11 @@ class NativeCaptureScreenController(
     }
 
     private fun PresentationCaptureAction.isDurableCapturePreference(): Boolean = when (this) {
-        CycleOutputFormat, ToggleWaveformMode -> true
-        is ToggleOverlayArmed, is ToggleFalseColor, is ToggleScope -> true
+        CycleOutputFormat, CycleCompositionAspect, is SetWaveformMode -> true
+        is ToggleOverlayArmed, is ToggleFalseColor, is ToggleScope, is SetFlashMode -> true
         ToggleFilmSim, ToggleMultiframe -> true
         is SetCaptureGrid -> true
-        is SetCaptureMode, CycleVideoResolution, CycleVideoFps, ToggleVideoLog -> true
+        is SetCaptureMode, CycleVideoResolution, CycleVideoFps, ToggleVideoLog, is SetVideoAspect, is SetPhotoAspect -> true
         CycleSelfTimer, is SetCaptureSelfTimer -> true
         else -> false
     }
@@ -361,7 +370,33 @@ class NativeCaptureScreenController(
         overlayTriggers.pulseRawHighlight()
     }
 
+    // A lens tapped while a photo's frames are still coming in ("Hold still": a full-size burst of the 50 MP lenses,
+    // HDR+ Bracketed's post-shutter frames) waits for them. Switching at once closed the camera under the burst: the
+    // photo was lost ("Full-resolution acquisition failed") and the hold never ended, so the shutter kept spinning.
+    // At most 5 s, so a hold that never ends cannot keep the lens.
+    @Volatile private var pendingLensId: String? = null
+    private var pendingLensJob: Job? = null
+
     private fun selectLens(lensId: String) {
+        if (state.value.bracketHoldActive) {
+            pendingLensId = lensId
+            if (pendingLensJob?.isActive != true) {
+                pendingLensJob = scope.launch {
+                    val deadline = android.os.SystemClock.uptimeMillis() + LENS_SWITCH_HOLD_WAIT_MS
+                    while (state.value.bracketHoldActive && android.os.SystemClock.uptimeMillis() < deadline) delay(50)
+                    pendingLensId?.let {
+                        pendingLensId = null
+                        selectLensNow(it)
+                    }
+                }
+            }
+            return
+        }
+        pendingLensId = null
+        selectLensNow(lensId)
+    }
+
+    private fun selectLensNow(lensId: String) {
         if (state.value.capabilities.lenses
                 .none { it.id == lensId }
         ) {
@@ -529,3 +564,6 @@ class NativeCaptureScreenController(
         scope.cancel()
     }
 }
+
+/** The longest a lens tap waits for a photo's frames to come in before the camera switches anyway. */
+private const val LENS_SWITCH_HOLD_WAIT_MS = 5_000L

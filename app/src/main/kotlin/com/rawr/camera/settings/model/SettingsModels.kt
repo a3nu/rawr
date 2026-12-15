@@ -41,6 +41,7 @@ enum class SettingsSection(val title: String) {
     ZeroCopy("Zero Copy"),
     Multiframe("Multiframe"),
     FilmSim("Film Simulation"),
+    Language("Language"),
     Debug("Debug"),
     About("About"),
 
@@ -609,6 +610,7 @@ data class SettingsValues(
     val peakingSensitivityId: String,
     val imageTone: ImageToneState,
     val selfTimer: SelfTimer = SelfTimer.Off,
+    val flashMode: FlashMode = FlashMode.Off,
     val locationTagging: Boolean = false,
     val oisEnabledPreference: Boolean = true,
     /** User lens configuration in capture-screen order; null = this device's built-in lenses. */
@@ -639,6 +641,7 @@ data class SettingsValues(
     val dngCompressionId: String = "dng.lossless",
     val gridMode: GridMode = GridMode.Thirds,
     val compositionGridInside: Boolean = false,
+    val globalCompositionAspects: GlobalCompositionAspects = GlobalCompositionAspects(),
     val compositionAppearance: CompositionAppearance = CompositionAppearance(),
     val rememberCompositionSelections: Boolean = false,
     val lastCompositionSelections: Map<String, CompositionPreset> = emptyMap(),
@@ -679,6 +682,8 @@ data class SettingsValues(
     val videoColorRenderProfile: ColorRenderProfile = ColorRenderProfile.RawrBase,
     val videoUserLutProfileId: String? = null,
     val videoLogEnabled: Boolean = false,
+    /** Photo aspect ratio id (PhotoAspect); crops the JPEG only. */
+    val photoAspectId: String = "native",
     val videoLogProfile: VideoLogProfile = VideoLogProfile.LogC3,
     val pipelineDiagnosticsEnabled: Boolean = false,
     val experimentalZeroCopyEnabled: Boolean = true,
@@ -701,6 +706,8 @@ data class SettingsValues(
     val multiframeRextureDetailRestore: Boolean = true,
     val multiframeRextureGrain: MultiframeRextureGrain = MultiframeRextureGrain.Full,
     val multiframeRextureLongFrame: Boolean = false,
+    // Rexture on a quad Photo CFA lens: merge the quad frames as they are instead of remosaicing each to Bayer first.
+    val multiframeQuadMerge: Boolean = false,
     val multiframeCpuAlign: MultiframeCpuAlign = MultiframeCpuAlign.Auto,
     val multiframeTuning: MultiframeTuning = MultiframeTuning(),
     val customGpuDriverEnabled: Boolean = false,

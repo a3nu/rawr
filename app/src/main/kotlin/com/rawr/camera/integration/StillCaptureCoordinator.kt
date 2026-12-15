@@ -9,6 +9,7 @@ import android.util.Log
 import com.rawr.camera.BuildConfig
 import androidx.core.content.ContextCompat
 import com.rawr.camera.model.CaptureOutputFormat
+import com.rawr.camera.settings.model.CompositionAspect
 import com.rawr.camera.settings.model.COMPOSITION_FACTOR_RANGE
 import com.rawr.camera.settings.model.MultiframeMergeAlgorithm
 import com.rawr.camera.settings.model.SettingsValues
@@ -76,7 +77,8 @@ class StillCaptureCoordinator(
                                     // Device posture at the press: a full-size burst can take seconds to
                                     // acquire, and the phone is often lowered or turned meanwhile.
                                     val deviceRotationDegrees: Int = 0,
-                                    val compositionFactor100: Int = 100)
+                                    val compositionFactor100: Int = 100,
+                                    val photoAspect: CompositionAspect = CompositionAspect())
     private val queuedInputs = java.util.concurrent.ConcurrentLinkedQueue<CaptureInput>()
     private val activeCaptures = java.util.concurrent.atomic.AtomicInteger(0)
     // Camera-session leases (native still leases), apart from process ownership (activeCaptures,
@@ -90,7 +92,8 @@ class StillCaptureCoordinator(
     // Called directly by the foreground shutter event, before dispatching provider
     // IO to the capture worker. Holds camera/process ownership across immediate Home.
     @Synchronized
-    fun enqueueCapture(format: CaptureOutputFormat, compositionFactor100: Int = 100) {
+    fun enqueueCapture(format: CaptureOutputFormat, compositionFactor100: Int = 100,
+                       photoAspect: CompositionAspect = CompositionAspect()) {
         check(!closing) { "Capture coordinator is closing" }
         val requestedAtNs = android.os.SystemClock.elapsedRealtimeNanos()
         if (BuildConfig.DEBUG) Log.i(TAG, "CAPTURE_PRESS token=$requestedAtNs monoMs=${System.nanoTime() / 1e6} format=$format")
@@ -102,7 +105,8 @@ class StillCaptureCoordinator(
             gps = if (snapshot.locationTagging) gpsSnapshot() else null, level = levelSnapshot(),
             requestedAtNs = requestedAtNs, deviceRotationDegrees = preview.captureDeviceRotationDegrees,
             compositionFactor100 = if ((format.dng || (format.jpeg && snapshot.jpegCompositionCrop)) &&
-                compositionFactor100 in COMPOSITION_FACTOR_RANGE) compositionFactor100 else 100))
+                compositionFactor100 in COMPOSITION_FACTOR_RANGE) compositionFactor100 else 100,
+            photoAspect = if (format.dng || (format.jpeg && snapshot.jpegCompositionCrop)) photoAspect.sanitized() else CompositionAspect()))
         activeCaptures.incrementAndGet()
         pressCameraLeases += 1
         preview.beginStillCapture()
@@ -184,9 +188,12 @@ class StillCaptureCoordinator(
         val multiframeFrames =
             if (current.experimentalMultiframeEnabled) {
                 val tuning = current.multiframeTuning
+                // With the flash on, native takes a burst of flash-lit frames instead of the ring's unlit ones
+                // (and returns 0 if that fails, which falls back to a single flash still below).
                 preview.prepareExperimentalMultiframe(
                     tuning.maxFrames,
-                    current.multiframeRextureLongFrame && tuning.mergeAlgorithm == MultiframeMergeAlgorithm.Rexture
+                    current.multiframeRextureLongFrame && tuning.mergeAlgorithm == MultiframeMergeAlgorithm.Rexture,
+                    current.multiframeQuadMerge && tuning.mergeAlgorithm == MultiframeMergeAlgorithm.Rexture
                 ).also { frames ->
                     check(frames >= 0) { "Full-resolution acquisition failed; no replacement capture was submitted" }
                 }.coerceAtMost(30)
@@ -301,6 +308,10 @@ class StillCaptureCoordinator(
                     level = input.level,
                     compositionFactor100 = input.compositionFactor100,
                     jpegCompositionFactor100 = if (input.settings.jpegCompositionCrop) input.compositionFactor100 else 100,
+                    aspectNum = input.photoAspect.num,
+                    aspectDen = input.photoAspect.den,
+                    jpegAspectNum = if (input.settings.jpegCompositionCrop) input.photoAspect.num else 0,
+                    jpegAspectDen = if (input.settings.jpegCompositionCrop) input.photoAspect.den else 0,
                     utcOffsetMinutes = offsetMinutes,
                     deviceMake = Build.MANUFACTURER,
                     deviceModel = DeviceNames.marketingModel(),
@@ -353,6 +364,10 @@ class StillCaptureCoordinator(
                     level = input.level,
                     compositionFactor100 = input.compositionFactor100,
                     jpegCompositionFactor100 = if (input.settings.jpegCompositionCrop) input.compositionFactor100 else 100,
+                    aspectNum = input.photoAspect.num,
+                    aspectDen = input.photoAspect.den,
+                    jpegAspectNum = if (input.settings.jpegCompositionCrop) input.photoAspect.num else 0,
+                    jpegAspectDen = if (input.settings.jpegCompositionCrop) input.photoAspect.den else 0,
                     utcOffsetMinutes = offsetMinutes,
                     deviceMake = Build.MANUFACTURER,
                     deviceModel = DeviceNames.marketingModel(),

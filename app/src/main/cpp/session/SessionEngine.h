@@ -31,6 +31,7 @@
 #include "diagnostics/probes/RawCpuCopyProbe.h"
 #include "diagnostics/probes/RawIntegrityProbe.h"
 #include "geometry/DisplayToSensorMapper.h"
+#include "imaging/FrameLimits.h"
 #include "imaging/FrameIngressQueue.h"
 #include "imaging/RawReaderUsageLadder.h"
 #include "monitoring/MonitoringCoordinator.h"
@@ -60,7 +61,9 @@ class SessionEngine {
     // Idle video-mode preview crop: recording output size (0 = full frame).
     // Shows exactly the record window in the viewfinder before recording
     // starts, so framing never jumps. No-op for Open Gate (already full).
-    void setVideoPreviewCropOut(uint32_t width, uint32_t height);
+    // Base record frame (1920x1080, 3840x2160, or 0x0 = Open Gate) and the
+    // aspect crop inside it (0:0 = none). 0x0 with no aspect clears the crop.
+    void setVideoPreviewCropOut(uint32_t width, uint32_t height, uint32_t aspectNum = 0, uint32_t aspectDen = 0);
     // Video mode above 30 fps: frame inside the high-fps sensor mode's image area (image.cropEdgesHighFps).
     void setVideoHighFps(bool high);
     // Keeps the recording processing for this size (0x0 = full RAW, Open
@@ -108,6 +111,9 @@ class SessionEngine {
         return swapchainRenderer_.livePresentation();
     }
     void setSpotAeDisplay(bool active, float x, float y);
+    // WB sampler: measure the viewfinder area around (x, y)
+    // in the next metered frames and set Manual WB that neutralises it.
+    void pickWhiteBalanceDisplay(float x, float y);
     void setColorMode(const std::string& mode);
     void setCpuRawCopyProbeFrames(uint32_t frames);
     uint64_t requestRawStillCapture(rawrcam::encoding::dng::DngCaptureContext dngContext,
@@ -121,7 +127,10 @@ class SessionEngine {
     void setPersistZslRingEnabled(bool enabled);
     void setExperimentalMultiframeEnabled(bool enabled);
     void setPersistentEngineEnabled(bool enabled);
-    uint32_t prepareExperimentalMultiframe(uint32_t maxFrames, bool rextureLongFrame);
+    // quadMerge: Rexture merges a quad Photo CFA lens's full-size burst as quad (prepareFullSizeBurst).
+    uint32_t prepareExperimentalMultiframe(uint32_t maxFrames, bool rextureLongFrame, bool quadMerge = false);
+    // 0 off, 1 auto, 2 on, 3 torch.
+    void setFlashMode(int mode);
     uint64_t startPreparedMultiframeCapture(rawrcam::encoding::dng::DngCaptureContext baseDng,
                                             rawrcam::encoding::dng::DngCaptureContext mergedDng,
                                             rawrcam::capture::JpegCaptureRequest mergedJpeg, bool dumpRzslRequested,
@@ -284,6 +293,14 @@ class SessionEngine {
     uint32_t videoCropOutHeight_ = 0;
     bool videoHighFps_ = false;  // mu_: video mode above 30 fps frames inside the high-fps sensor mode's image area
     rawrcam::video::VideoKeptArea videoKeptAreaLocked(const rawrcam::metadata::CameraContextMetadata& m) const;
+    // What Kotlin asked for (mu_); the effective crop above follows the active lens.
+    uint32_t videoCropBaseWidth_ = 0;
+    uint32_t videoCropBaseHeight_ = 0;
+    uint32_t videoAspectNum_ = 0;
+    uint32_t videoAspectDen_ = 0;
+    void applyVideoCropLocked();
+    // Base frame (0x0 = the image area) with the aspect crop applied.
+    void videoFrameLocked(uint32_t& width, uint32_t& height) const;
     rawrcam::diagnostics::PipelineDiagnostics pipelineDiagnostics_{
         [this](const std::string& line) { appendDiagnostic(line); }};
     capture::CaptureCoordinator capture_{
@@ -334,6 +351,8 @@ class SessionEngine {
         std::set<uint64_t> failures;
         std::map<uint64_t, metadata::FrameMetadataSnapshot> results;
         std::deque<imaging::RawFrameLease> frames;  // newest last, bounded by reader leases
+        // the leases the full-size reader lends (a lens profile's photo buffer count, else 6).
+        std::size_t readerImages = imaging::kRawReaderMaxImages;
         metadata::CameraContextMetadataPtr context;  // the session's context at full size
         std::set<uint64_t> requestIds;               // photos waiting for a full-size still
         std::set<uint64_t> claimedTimestamps;        // claimed binned copies awaiting their snapshot
@@ -352,11 +371,17 @@ class SessionEngine {
     void observeFullSizeBurstFrame(const metadata::FrameMetadataSnapshot& metadata,
                                    const color::FrameColorTransform& color);
     // Merged mode on a capture-stream lens: requests a burst of full-size
-    // stills, waits for them, uploads them and prepares the merge. Frames, or 0.
-    uint32_t prepareFullSizeBurst(uint32_t maxFrames);
+    // stills, waits for them, uploads them and prepares the merge. Frames, or 0. quadMerge (quad lens with the
+    // per-position correction): the frames are journaled as quad (gain field, disparity, hot pixels repaired) for
+    // Rexture's quad merge instead of remosaiced.
+    uint32_t prepareFullSizeBurst(uint32_t maxFrames, bool quadMerge = false);
     // Long shutter on a viewfinder-stream lens: a burst of post-shutter
     // frames at that shutter, adopted as the prepared merge (0: none).
     uint32_t prepareLongExposureBurst(uint32_t maxFrames, int64_t exposureTimeNs);
+    uint32_t prepareFlashBurst(uint32_t maxFrames);
+    uint32_t adoptCollectedBurst(const std::shared_ptr<rawrcam::capture::multiframe::BracketCollector>& collector,
+                                 std::chrono::steady_clock::time_point deadline, const char* label,
+                                 std::chrono::milliseconds idle = std::chrono::milliseconds(0));
     uint64_t nextFullSizeBurstTag_ = 1ull << 62;  // apart from photo request ids
     // A capture-stream lens: photos come only from its full-size stills, never a binned viewfinder frame.
     bool fullSizeStillsOnly();
@@ -379,6 +404,12 @@ class SessionEngine {
     // curve snapshots are protected separately from the session mutex.
     std::atomic<int> autoKeyMode_{0};
     mutable std::mutex autoKeyMutex_;
+    // WB sampler request: sensor-normalized centre, pending until a metered
+    // frame measures it (or it gives up). Guarded by wbPickMutex_.
+    mutable std::mutex wbPickMutex_;
+    bool wbPickPending_ = false;
+    float wbPickX_ = 0.5f, wbPickY_ = 0.5f;
+    int wbPickFramesLeft_ = 0;
     tonemap::AdaptiveToneParams autoKeyCurve_{};
     // Image > Shadow Lift: photo local tone mapping shadows EV (0 = adaptive curve).
     std::atomic<float> localToneShadowsEv_{0.0f};

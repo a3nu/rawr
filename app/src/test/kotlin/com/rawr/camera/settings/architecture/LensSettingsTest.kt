@@ -58,6 +58,34 @@ class LensSettingsTest {
         assertEquals(SettingsDestination.Section(SettingsSection.Capture), controller.state.value.presentation.destination)
     }
 
+    @Test fun removeAndMoveGlobalAspectPresets() {
+        val defaults = com.rawr.camera.settings.model.SettingsCatalog.initialState()
+        val aspects = defaults.values.globalCompositionAspects.copy(selectedIndex = 2)
+        val controller = PersistentSettingsController(initialState = defaults.copy(values =
+            defaults.values.copy(globalCompositionAspects = aspects, lensProfiles = list)))
+        controller.dispatch(MoveCompositionAspectPreset(1, 0))
+        assertEquals(aspects.movePreset(1, 0), controller.state.value.values.globalCompositionAspects)
+        controller.dispatch(RemoveCompositionAspectPreset(0))
+        assertEquals(aspects.movePreset(1, 0).withoutPreset(0), controller.state.value.values.globalCompositionAspects)
+        assertEquals(list, controller.state.value.values.lensProfiles)
+    }
+
+    @Test fun editingGlobalAspectPreservesCurrentSelectionAndLensProfiles() {
+        val defaults = com.rawr.camera.settings.model.SettingsCatalog.initialState()
+        val aspects = defaults.values.globalCompositionAspects.copy(selectedIndex = 2)
+        val controller = PersistentSettingsController(initialState = defaults.copy(values =
+            defaults.values.copy(globalCompositionAspects = aspects, lensProfiles = list)))
+        val xpan = com.rawr.camera.settings.model.CompositionAspect(
+            com.rawr.camera.settings.model.CompositionAspectChoice.XPan)
+        controller.dispatch(SetCompositionAspectPreset(1, xpan))
+        val edited = controller.state.value.values
+        assertEquals(aspects.withPreset(1, xpan), edited.globalCompositionAspects)
+        assertEquals(list, edited.lensProfiles)
+        controller.dispatch(SetCompositionAspectPreset(1, xpan.copy(
+            choice = com.rawr.camera.settings.model.CompositionAspectChoice.Custom, customWidth = 0)))
+        assertEquals(edited, controller.state.value.values)
+    }
+
     @Test
     fun compositionAppearanceIsGlobal() {
         val controller = PersistentSettingsController()

@@ -67,6 +67,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.rawr.camera.i18n.I18n.init(this)
         // Dev/test hooks: win over persisted settings via the startup override
         // (applied when the settings stream emits, so there is no race).
         captureViewModel.applyStartupVideoOverrides(
@@ -349,6 +350,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Opened as Android's camera (CameraIntentActivity): Photo, or Video for the video camera action.
+        CameraIntentRequest.take()?.let { captureViewModel.controller.dispatch(com.rawr.camera.architecture.SetCaptureMode(it)) }
         captureViewModel.foreground.resume(this)
         captureViewModel.setUiPresentationActive(true)
     }

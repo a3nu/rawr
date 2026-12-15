@@ -15,6 +15,7 @@ enum class CaptureElement(val id: String, val label: String, val photo: Boolean 
     Focus("focus", "Focus"),
     Multiframe("multiframe", "Multiframe", video = false),
     FilmSim("film_sim", "Film simulation", video = false),
+    CompositionAspect("composition_aspect", "Aspect ratio", video = false),
     VideoResolution("video_resolution", "Video resolution", photo = false),
     VideoFps("video_fps", "Frame rate", photo = false),
     AeMode("ae_mode", "Auto exposure"),
@@ -178,6 +179,10 @@ data class ControlArrangement(
     val glowStyle: GlowStyle = GlowStyle.Soft,
     val groupLenses: Boolean = true,
     val viewfinderControls: Boolean = false,
+    /** The compact look strip (look name and PARAMS) as the topmost row over the viewfinder. */
+    val lookStrip: Boolean = false,
+    /** The height in dp the user dragged the bottom drawer to; 0 keeps its default. */
+    val bottomDrawerHeight: Int = 0,
     val sliders: Boolean = true,
     val trayOrder: List<TrayRow> = TrayRow.Default,
     val controlsOnViewfinder: Boolean = false,
@@ -315,7 +320,7 @@ data class ControlArrangement(
     }
 
     fun encode(): String = JSONObject()
-        .put("version", 1)
+        .put("version", 2)
         .put("photo", encodeSlots(photo))
         .put("video", encodeSlots(video))
         .put("top", JSONArray(topDrawer.map { it.id }))
@@ -324,6 +329,8 @@ data class ControlArrangement(
         .put("glowStyle", glowStyle.id)
         .put("groupLenses", groupLenses)
         .put("viewfinderControls", viewfinderControls)
+        .put("lookStrip", lookStrip)
+        .put("bottomDrawerHeight", bottomDrawerHeight)
         .put("sliders", sliders)
         .put("trayOrder", JSONArray(trayOrder.map { it.id }))
         .put("controlsOnViewfinder", controlsOnViewfinder)
@@ -342,7 +349,7 @@ data class ControlArrangement(
             ControlSlot.ShutterLeftTop to CaptureElement.ExposureMode,
             ControlSlot.ShutterLeftBottom to CaptureElement.ViewfinderStrip,
             ControlSlot.ShutterRightTop to CaptureElement.Multiframe,
-            ControlSlot.ShutterRightBottom to CaptureElement.FilmSim
+            ControlSlot.ShutterRightBottom to CaptureElement.CompositionAspect
         )
         val DefaultVideo = mapOf(
             ControlSlot.CameraRowStart to CaptureElement.WhiteBalance,
@@ -361,7 +368,11 @@ data class ControlArrangement(
             if (json.isNullOrBlank()) return Default
             return runCatching {
                 val root = JSONObject(json)
-                val photo = decodeSlots(root.optJSONObject("photo"), CaptureMode.Photo)
+                val savedPhoto = decodeSlots(root.optJSONObject("photo"), CaptureMode.Photo)
+                // Upgrade only the original default slot map. A customised layout stays as the user set it.
+                val legacyDefault = DefaultPhoto + (ControlSlot.ShutterRightBottom to CaptureElement.FilmSim)
+                val photo = if (root.optInt("version", 1) < 2 && savedPhoto == legacyDefault)
+                    DefaultPhoto else savedPhoto
                 val video = decodeSlots(root.optJSONObject("video"), CaptureMode.Video)
                 val top = decodePages(root.optJSONArray("top")) ?: DefaultTopDrawer
                 val bottom = (decodePages(root.optJSONArray("bottom")) ?: DefaultBottomDrawer).filterNot { it in top }
@@ -379,6 +390,8 @@ data class ControlArrangement(
                     glowStyle = GlowStyle.fromId(root.optString("glowStyle")) ?: GlowStyle.Soft,
                     groupLenses = root.optBoolean("groupLenses", true),
                     viewfinderControls = root.optBoolean("viewfinderControls", false),
+                    lookStrip = root.optBoolean("lookStrip", false),
+                    bottomDrawerHeight = root.optInt("bottomDrawerHeight", 0).coerceIn(0, 900),
                     sliders = root.optBoolean("sliders", true),
                     trayOrder = decodeTrayOrder(root.optJSONArray("trayOrder"))
                         // Earlier saves: the controls row sat above the lenses, or below them.

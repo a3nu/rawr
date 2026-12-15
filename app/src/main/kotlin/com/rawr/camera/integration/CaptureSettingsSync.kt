@@ -192,13 +192,26 @@ internal class CaptureSettingsSync(
      * Open Gate and Photo show the full frame (clear). Output sizes are
      * sensor-landscape, matching the recorder's frame sizes.
      */
+    /**
+     * What the camera's flash runs: in photo the saved flash mode, in video the torch (0 off, 1 auto, 2 on, 3 torch).
+     * Sent again on a lens or mode change; a lens without a flash ignores it.
+     */
+    fun updateFlash(state: com.rawr.camera.model.CaptureUiState) {
+        val applied = if (state.captureMode == CaptureMode.Video) (if (state.videoTorch) 3 else 0) else state.flashMode.ordinal
+        previewCoordinator.setFlashMode(applied)
+    }
+
     fun updatePreviewCrop(mode: CaptureMode, resolution: VideoResolutionMode) {
-        when {
-            mode != CaptureMode.Video -> previewCoordinator.clearVideoPreviewCrop()
-            resolution == VideoResolutionMode.HD1080 -> previewCoordinator.setVideoPreviewCropOut(1920, 1080)
-            resolution == VideoResolutionMode.UHD4K -> previewCoordinator.setVideoPreviewCropOut(3840, 2160)
-            else -> previewCoordinator.clearVideoPreviewCrop()
+        // The recorder's frame (VideoCropRequest); native resolves Open Gate and applies the
+        // aspect with the same rule, for the viewfinder and the prewarm.
+        val state = controller.state.value
+        // Photo framing is frozen at admission; only video requests a preview crop.
+        val request = when {
+            mode != CaptureMode.Video -> null
+            else -> com.rawr.camera.video.videoCropRequest(resolution, state.videoAspect)
         }
+        if (request == null) previewCoordinator.clearVideoPreviewCrop()
+        else previewCoordinator.setVideoPreviewCropOut(request.width, request.height, request.num, request.den)
         prewarmVideo(mode, resolution)
     }
 

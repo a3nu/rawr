@@ -35,8 +35,9 @@ void requestVideoPrewarm(EngineHandle h, uint32_t width, uint32_t height, uint32
 void releaseVideoProcessing(EngineHandle h) noexcept {
     if (h) engine(h)->releaseVideoProcessing();
 }
-void setVideoPreviewCropOut(EngineHandle h, uint32_t width, uint32_t height) noexcept {
-    if (h) engine(h)->setVideoPreviewCropOut(width, height);
+void setVideoPreviewCropOut(EngineHandle h, uint32_t width, uint32_t height, uint32_t aspectNum,
+                            uint32_t aspectDen) noexcept {
+    if (h) engine(h)->setVideoPreviewCropOut(width, height, aspectNum, aspectDen);
 }
 std::string videoStats(EngineHandle h) { return h ? engine(h)->videoStats() : std::string("{}"); }
 void setVideoImageSettings(EngineHandle h, const rawrcam::video::VideoProcessingConfig& config) noexcept {
@@ -95,15 +96,22 @@ void setPersistentDiagnosticsEnabled(EngineHandle h, bool v) noexcept {
 void setPersistZslRingEnabled(EngineHandle h, bool v) noexcept {
     if (h) engine(h)->setPersistZslRingEnabled(v);
 }
-uint32_t prepareExperimentalMultiframe(EngineHandle h, uint32_t maxFrames, bool rextureLongFrame) noexcept {
+uint32_t prepareExperimentalMultiframe(EngineHandle h, uint32_t maxFrames, bool rextureLongFrame, bool quadMerge) noexcept {
     if (!h) return 0u;
     try {
-        return engine(h)->prepareExperimentalMultiframe(maxFrames, rextureLongFrame);
+        return engine(h)->prepareExperimentalMultiframe(maxFrames, rextureLongFrame, quadMerge);
     } catch (const std::exception& e) {
         LOGE("MULTIFRAME_PREPARATION_FAILED error=%s", e.what());
         return UINT32_MAX;
     } catch (...) {
         return UINT32_MAX;  // jint -1: failed acquisition, not an unavailable ZSL ring
+    }
+}
+void setFlashMode(EngineHandle h, int mode) noexcept {
+    if (!h) return;
+    try {
+        engine(h)->setFlashMode(mode);
+    } catch (...) {
     }
 }
 uint64_t startPreparedMultiframeCapture(EngineHandle h, rawrcam::encoding::dng::DngCaptureContext baseDng,
@@ -279,6 +287,9 @@ void setExposureCompensationSteps(EngineHandle h, int32_t v) noexcept {
 }
 void setSpotAeTarget(EngineHandle h, bool active, float x, float y) noexcept {
     if (h) engine(h)->setSpotAeDisplay(active, x, y);
+}
+void pickWhiteBalance(EngineHandle h, float x, float y) noexcept {
+    if (h) engine(h)->pickWhiteBalanceDisplay(x, y);
 }
 void setFocusMode(EngineHandle h, int v, float x, float y, uint64_t requestId) noexcept {
     if (h) engine(h)->setFocusMode(v, x, y, requestId);

@@ -32,6 +32,8 @@ object CaptureTestTags {
     const val TOPBAR_VIDEO_FPS = "capture_topbar_video_fps"
     const val MODE_SELECTOR = "capture_mode_selector"
     const val TOPBAR_SELF_TIMER = "capture_topbar_self_timer"
+    const val TOPBAR_FLASH = "capture_topbar_flash"
+    const val TOPBAR_ASPECT = "capture_topbar_aspect"
     const val SELF_TIMER_COUNTDOWN = "capture_self_timer_countdown"
     const val BRACKET_HOLD_NOTICE = "bracket_hold_notice"
     const val LENS_UNAVAILABLE_NOTICE = "capture_lens_unavailable_notice"
@@ -48,6 +50,8 @@ object CaptureTestTags {
     const val FACE_BOXES = "capture_face_boxes"
     const val SPOT_AE_TARGET = "capture_spot_ae_target"
     const val WB_PANEL = "capture_wb_panel"
+    const val ASPECT_PANEL = "capture_aspect_panel"
+    const val WB_PICK_HINT = "capture_wb_pick_hint"
     const val MONITOR_PANEL = "capture_monitor_panel"
     const val EXPOSURE_MONITOR = "capture_exposure_monitor"
     const val LENS_RAIL = "capture_lens_rail"
@@ -60,7 +64,9 @@ object CaptureTestTags {
     const val BOTTOM_DRAWER_OPEN = "capture_bottom_drawer_open"
     const val TOP_DRAWER = "capture_top_drawer"
     const val BOTTOM_DRAWER = "capture_bottom_drawer"
+    const val BOTTOM_DRAWER_HANDLE = "capture_bottom_drawer_handle"
     const val LOOK_DRAWER = "capture_look_drawer"
+    const val LOOK_STRIP = "capture_look_strip"
     /** Every placeable element, wherever it sits. */
     fun element(element: CaptureElement): String = "capture_element_${element.id}"
     /** A row of the tray: drag it up or down while customizing. */

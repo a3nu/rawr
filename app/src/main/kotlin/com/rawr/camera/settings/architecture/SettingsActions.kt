@@ -65,6 +65,10 @@ data class SetControlSurfaceStyle(val style: ControlSurfaceStyle) : SettingsAppl
 data class SetGridMode(val value: GridMode) : SettingsApplicationAction
 data class SetCompositionGridInside(val enabled: Boolean) : SettingsApplicationAction
 data class SetCompositionAppearance(val value: CompositionAppearance) : SettingsApplicationAction
+/** Edit or append an ordered global photo aspect preset. */
+data class SetCompositionAspectPreset(val index: Int, val aspect: CompositionAspect) : SettingsApplicationAction
+data class RemoveCompositionAspectPreset(val index: Int) : SettingsApplicationAction
+data class MoveCompositionAspectPreset(val from: Int, val to: Int) : SettingsApplicationAction
 data class SetRememberCompositionSelections(val enabled: Boolean) : SettingsApplicationAction
 
 data class SetViewfinderDivisor(val divisor: Int) : SettingsApplicationAction
@@ -321,6 +325,7 @@ data class SetMultiframeRextureNativeRgb(val enabled: Boolean) : SettingsApplica
 data class SetMultiframeRextureDetailRestore(val enabled: Boolean) : SettingsApplicationAction
 data class SetMultiframeRextureGrain(val value: MultiframeRextureGrain) : SettingsApplicationAction
 data class SetMultiframeRextureLongFrame(val enabled: Boolean) : SettingsApplicationAction
+data class SetMultiframeQuadMerge(val enabled: Boolean) : SettingsApplicationAction
 data class SetMultiframeCpuAlign(val value: MultiframeCpuAlign) : SettingsApplicationAction
 
 data class SetMultiframeNumericValue(val parameter: MultiframeNumericParameter, val value: Float) :

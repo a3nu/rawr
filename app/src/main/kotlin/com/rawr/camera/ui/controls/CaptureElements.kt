@@ -1,5 +1,6 @@
 package com.rawr.camera.ui.controls
 
+import com.rawr.camera.i18n.tr
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,6 +30,7 @@ import com.rawr.camera.architecture.CaptureDispatch
 import com.rawr.camera.architecture.CaptureQuickEvent
 import com.rawr.camera.architecture.CloseFocusSelector
 import com.rawr.camera.architecture.CloseTopBarPanels
+import com.rawr.camera.architecture.CycleCompositionAspect
 import com.rawr.camera.architecture.CycleVideoFps
 import com.rawr.camera.architecture.CycleVideoResolution
 import com.rawr.camera.architecture.SetCaptureGrid
@@ -231,6 +233,19 @@ internal fun ElementButton(element: CaptureElement, context: ElementContext, mod
         }
         CaptureElement.Multiframe -> MultiframeToggle(state, dispatch, context.onOpenMultiframeSettings, modifier)
         CaptureElement.FilmSim -> FilmSimToggle(state, dispatch, context.onOpenFilmSimSettings, modifier)
+        CaptureElement.CompositionAspect -> {
+            val aspect = state.globalCompositionAspects.active
+            val label = aspect.captureLabel(state.compositionPreviewWidth, state.compositionPreviewHeight)
+            CaptureButton(
+                tag = tag,
+                description = "Aspect ratio: $label. Tap to cycle.",
+                modifier = modifier,
+                onClick = { dispatch(CycleCompositionAspect) }
+            ) {
+                CaptureText(label, LabelColor, state.orientation, size = if (label.length > 7) 9 else 12,
+                    overPreview = context.overPreview, glow = if (!aspect.isNative) CaptureColors.Accent else null)
+            }
+        }
         CaptureElement.VideoResolution -> {
             val resolution = state.videoResolution.label
             CaptureButton(
@@ -494,7 +509,7 @@ private fun DcpElement(context: ElementContext, modifier: Modifier) {
                 DropdownMenuItem(
                     text = {
                         Text(
-                            name,
+                            tr(name),
                             color = if (file == dcp?.selectedFile) CaptureColors.Accent else LabelColor,
                             style = CaptureLabelStyle.copy(fontSize = 13.sp)
                         )

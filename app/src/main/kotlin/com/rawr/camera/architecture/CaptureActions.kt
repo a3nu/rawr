@@ -21,17 +21,32 @@ data class RestoreCapturePreferences(
         com.rawr.camera.video.VideoResolutionMode.HD1080,
     val videoFps: Int = 30,
     val videoLogEnabled: Boolean = false,
+    val videoAspect: com.rawr.camera.video.VideoAspect = com.rawr.camera.video.VideoAspect.Native,
+    val photoAspect: com.rawr.camera.model.PhotoAspect = com.rawr.camera.model.PhotoAspect.Native,
     val selfTimer: com.rawr.camera.settings.model.SelfTimer =
-        com.rawr.camera.settings.model.SelfTimer.Off
+        com.rawr.camera.settings.model.SelfTimer.Off,
+    val flashMode: com.rawr.camera.settings.model.FlashMode = com.rawr.camera.settings.model.FlashMode.Off,
+    val globalCompositionAspects: com.rawr.camera.settings.model.GlobalCompositionAspects =
+        com.rawr.camera.settings.model.GlobalCompositionAspects()
 ) : PresentationCaptureAction
 
 data class SetOrientation(val value: Orientation) : PresentationCaptureAction
+
+data class SetFlashMode(val mode: com.rawr.camera.settings.model.FlashMode) : PresentationCaptureAction
+
+data class SetVideoTorch(val on: Boolean) : PresentationCaptureAction
 
 data object CycleOutputFormat : PresentationCaptureAction
 
 data object ToggleMonitorPanel : PresentationCaptureAction
 
 data object ToggleWhiteBalancePanel : PresentationCaptureAction
+
+data object ToggleAspectPanel : PresentationCaptureAction
+
+
+/** Arms (or disarms) the WB sampler and closes the WB panel so the viewfinder takes the tap. */
+data object ToggleWhiteBalancePick : PresentationCaptureAction
 
 data object CloseTopBarPanels : PresentationCaptureAction
 
@@ -57,6 +72,13 @@ data object CycleVideoResolution : PresentationCaptureAction
 data object CycleVideoFps : PresentationCaptureAction
 
 data object ToggleVideoLog : PresentationCaptureAction
+
+data class SetVideoAspect(val value: com.rawr.camera.video.VideoAspect) : PresentationCaptureAction
+
+data class SetPhotoAspect(val value: com.rawr.camera.model.PhotoAspect) : PresentationCaptureAction
+
+/** Cycle the global photo framing shape without changing the focal-length preset. */
+data object CycleCompositionAspect : PresentationCaptureAction
 
 /** Cycles the self-timer Off → 3s → 5s → 10s → Off; cancels any active countdown. */
 data object CycleSelfTimer : PresentationCaptureAction
@@ -85,7 +107,7 @@ data class ToggleScope(val scope: ScopeType) : PresentationCaptureAction
 
 data class ToggleScopeExpanded(val scope: ScopeType) : PresentationCaptureAction
 
-data object ToggleWaveformMode : PresentationCaptureAction
+data class SetWaveformMode(val mode: WaveformMode) : PresentationCaptureAction
 
 data object OpenFocusSelector : PresentationCaptureAction
 
@@ -157,6 +179,9 @@ data class ApplyCameraCapabilities(val capabilities: CameraCapabilities) : Appli
 
 data class FocusAt(val point: NormalizedPoint) : ApplicationCaptureAction
 
+/** WB sampler: neutralise the area around this viewfinder point and switch to Manual WB. */
+data class PickWhiteBalanceAt(val point: NormalizedPoint) : ApplicationCaptureAction
+
 data object Refocus : ApplicationCaptureAction
 
 /** Back to full auto: hides the tap-AF box and resumes continuous AF. */
@@ -173,3 +198,4 @@ data object FinishSpotAeMove : ApplicationCaptureAction
 data object CancelSpotAe : ApplicationCaptureAction
 
 data object TriggerCapture : ApplicationCaptureAction
+

@@ -101,6 +101,8 @@ SessionEngine::SessionEngine(std::string filesDir) : filesDir_(std::move(filesDi
         lastCameraContext_ = std::make_shared<const rawrcam::metadata::CameraContextMetadata>(metadata);
         // Recordings frame inside the image area: padded raw edges stay out.
         videoSession_.setKeptArea(videoKeptAreaLocked(metadata));
+        // An Open Gate aspect crop follows the new lens's image area.
+        if (configured && videoCropBaseWidth_ == 0 && videoAspectNum_ != 0) applyVideoCropLocked();
         profileReaderUsage_ = metadata.rawReaderUsage;
         profileMaxImages_ = metadata.rawBufferCount;
         profileReaderProbe_ = metadata.rawBufferTestFirst;
@@ -169,9 +171,12 @@ SessionEngine::SessionEngine(std::string filesDir) : filesDir_(std::move(filesDi
                 capture_.single().configureRawSnapshot(g.rawBufferWidth, g.rawBufferHeight, generation);
                 // Reduced output is decided here, once: the merge service is sized for the geometry
                 // below. A lens the reducer cannot take (levels, size, device limits) keeps full size.
-                if (capture::reducedRawRequested(*context)) {
+                // a quad "half" lens reduces its remosaiced (Bayer) frames; checked as the Bayer frame.
+                const bool quadHalf = capture::quadHalfRequested(*context);
+                const auto reducedAs = quadHalf ? capture::quadHalfBayerContext(*context) : context;
+                if (capture::reducedRawRequested(*reducedAs)) {
                     std::string reason;
-                    if (const char* r = capture::reducedRawUnsupportedReason(*context, g.rawBufferWidth, g.rawBufferHeight))
+                    if (const char* r = capture::reducedRawUnsupportedReason(*reducedAs, g.rawBufferWidth, g.rawBufferHeight))
                         reason = r;
                     else
                         reason = capture::ReducedRaw::deviceUnsupportedReason(vulkanContext_, g.rawBufferWidth,
@@ -180,8 +185,9 @@ SessionEngine::SessionEngine(std::string filesDir) : filesDir_(std::move(filesDi
                         appendDiagnostic("REDUCED_RAW_FALLBACK full_size reason=" + reason);
                         context->photoReduced = false;
                         context->photoReduced25 = false;
+                        context->photoHalf = false;
                         context->photoPhaseFit = false;
-                    } else if (context->photoPhaseFit && context->baselineWhiteLevel > 0.0f &&
+                    } else if (!quadHalf && context->photoPhaseFit && context->baselineWhiteLevel > 0.0f &&
                                !capture::reducedRawFitFits(context->baselineWhiteLevel)) {
                         appendDiagnostic("REDUCED_RAW_FIT_OFF reason=white_level");
                         context->photoPhaseFit = false;
@@ -189,6 +195,9 @@ SessionEngine::SessionEngine(std::string filesDir) : filesDir_(std::move(filesDi
                 }
                 const auto merged = capture::reducedRawRequested(*context)
                                         ? capture::reducedRawSize(*context, g.rawBufferWidth, g.rawBufferHeight)
+                                        : capture::quadHalfRequested(*context)
+                                        ? capture::reducedRawSize(*capture::quadHalfBayerContext(*context), g.rawBufferWidth,
+                                                                  g.rawBufferHeight)
                                         : capture::ReducedRawSize{g.rawBufferWidth, g.rawBufferHeight};
                 capture_.multiframe().configureFullSize(merged.width, merged.height, context->rawPreviewCfa);
                 appendDiagnostic("FULL_SIZE_STILL_CONFIG raw=" + std::to_string(g.rawBufferWidth) + "x" +
@@ -196,6 +205,7 @@ SessionEngine::SessionEngine(std::string filesDir) : filesDir_(std::move(filesDi
                                  std::to_string(height));
                 std::lock_guard<std::mutex> stillLock(fullSize_.mutex);
                 fullSize_.generation = generation;
+                fullSize_.readerImages = count ? count : imaging::kRawReaderMaxImages;
                 fullSize_.failed = false;
                 fullSize_.failures.clear();
                 fullSize_.context = std::move(context);
@@ -320,8 +330,34 @@ bool SessionEngine::setVideoSurface(JNIEnv* env, jobject surfaceObj, uint32_t wi
     }
 }
 
-void SessionEngine::setVideoPreviewCropOut(uint32_t width, uint32_t height) {
+void SessionEngine::setVideoPreviewCropOut(uint32_t width, uint32_t height, uint32_t aspectNum, uint32_t aspectDen) {
     std::lock_guard<std::mutex> lock(mu_);
+    videoCropBaseWidth_ = width;
+    videoCropBaseHeight_ = height;
+    videoAspectNum_ = aspectNum;
+    videoAspectDen_ = aspectDen;
+    applyVideoCropLocked();
+}
+
+void SessionEngine::videoFrameLocked(uint32_t& width, uint32_t& height) const {
+    if (width == 0 || height == 0) {
+        // Open Gate: the image area, padded raw edges left out (as VideoSession resolves it).
+        const uint32_t rawW = realtime_.rawWidth(), rawH = realtime_.rawHeight();
+        const auto kept = lastCameraContext_ ? videoKeptAreaLocked(*lastCameraContext_) : rawrcam::video::VideoKeptArea{};
+        width = (kept.valid() ? kept.width : rawW) & ~1u;
+        height = (kept.valid() ? kept.height : rawH) & ~1u;
+    }
+    rawrcam::video::videoAspectFit(width, height, videoAspectNum_, videoAspectDen_);
+}
+
+void SessionEngine::applyVideoCropLocked() {
+    uint32_t width = videoCropBaseWidth_, height = videoCropBaseHeight_;
+    const bool aspect = videoAspectNum_ != 0 && videoAspectDen_ != 0;
+    if ((width != 0 && height != 0) || aspect) {
+        videoFrameLocked(width, height);
+    } else {
+        width = height = 0;
+    }
     videoCropOutWidth_ = width;
     videoCropOutHeight_ = height;
     realtime_.coordinator().setVideoPreviewCropOut(width, height);
@@ -526,6 +562,18 @@ void SessionEngine::shutdown() {
 }
 
 void SessionEngine::requestVideoPrewarm(uint32_t width, uint32_t height, uint32_t bitDepth) {
+    {
+        // The recording will use the aspect-cropped frame: prewarm exactly that.
+        std::lock_guard<std::mutex> lock(mu_);
+        // Kotlin sends the base size; the crop request (set just before) knows the turned aspect,
+        // which VideoSession applies when the prewarm runs (after any lens change).
+        const bool aspect = videoAspectNum_ != 0 && videoAspectDen_ != 0;
+        videoSession_.setAspect(aspect ? videoAspectNum_ : 0u, aspect ? videoAspectDen_ : 0u);
+        if (aspect) {
+            width = videoCropBaseWidth_;
+            height = videoCropBaseHeight_;
+        }
+    }
     videoSession_.requestVideoPrewarm(width, height, bitDepth);
 }
 void SessionEngine::releaseVideoProcessing() { videoSession_.releaseVideoProcessing(); }
@@ -553,8 +601,9 @@ void SessionEngine::onFullSizeFrame(imaging::AcquiredRawFrame frame) {
         std::lock_guard<std::mutex> lock(fullSize_.mutex);
         if (frame.generation != fullSize_.generation || fullSize_.failed) return;
         fullSize_.frames.push_back(std::move(lease));
-        // The reader holds few images: never keep more than it can lend.
-        while (fullSize_.frames.size() > imaging::kRawReaderMaxImages) fullSize_.frames.pop_front();
+        // The reader holds few images: never keep more than it can lend. as many as this reader
+        // lends - with a lens's 8 photo buffers a 6 cap dropped frames the burst waited on, and it hung (Dec 12).
+        while (fullSize_.frames.size() > fullSize_.readerImages) fullSize_.frames.pop_front();
     }
     fullSize_.arrived.notify_all();
 }
@@ -657,7 +706,7 @@ void SessionEngine::observeFullSizeBurstFrame(const rawrcam::metadata::FrameMeta
     }
     fullSize_.arrived.notify_all();
 }
-uint32_t SessionEngine::prepareFullSizeBurst(uint32_t maxFrames) {
+uint32_t SessionEngine::prepareFullSizeBurst(uint32_t maxFrames, bool quadMerge) {
     auto* controller = cameraControls_.controller();
     if (!controller) return 0u;
     uint32_t count = std::clamp<uint32_t>(maxFrames, 2u, capture::kMaxBurstFrames);
@@ -690,9 +739,41 @@ uint32_t SessionEngine::prepareFullSizeBurst(uint32_t maxFrames) {
     const uint32_t width = context->geometry.rawBufferWidth, height = context->geometry.rawBufferHeight;
     const size_t bytes = size_t(width) * height * sizeof(uint16_t);
     diagnostics::CaptureStageTimer allocationTiming("fullres_allocate", tag);
-    const bool reduced = capture::reducedRawRequested(*context);
-    const auto output = reduced ? capture::reducedRawSize(*context, width, height) : capture::ReducedRawSize{width, height};
+    // a quad "half" lens (1x 50>25 Q) remosaics each frame as the 50MP Q lenses do, then reduces the
+    // Bayer result: it runs the reduced path below, with the remosaic before the reducer and no GPU-direct or upload.
+    const bool quadHalf = capture::quadHalfRequested(*context);
+    const rawrcam::metadata::CameraContextMetadataPtr reducedContext =
+        quadHalf ? rawrcam::metadata::CameraContextMetadataPtr(capture::quadHalfBayerContext(*context)) : context;
+    const bool reduced = capture::reducedRawRequested(*reducedContext);
+    const auto output = reduced ? capture::reducedRawSize(*reducedContext, width, height) : capture::ReducedRawSize{width, height};
     const uint32_t outputWidth = output.width, outputHeight = output.height;
+    // Quad merge: the frames stay quad (gain field, disparity where the lens has it, hot pixels;
+    // capture::quadOutBlockCfaBuffer) for Rexture's quad mode. Only a full-resolution quad lens; anything else
+    // remosaics as before.
+    const bool quadOut = quadMerge && !reduced && !quadHalf && context->cfaBlock == 2u && width % 4u == 0 &&
+                         height % 4u == 0;
+
+    // The merge reads the quad samples themselves: without the per-position gain field the blocks' gain differences
+    // would print as a grid, and the hot pixel tests take their noise model from its fit. So quad merge applies the
+    // gain field whatever the lens's "Correct per-position response". The disparity correction still follows the
+    // lens's own setting (quadDisparity): it is for one lens per 2x2 block, and elsewhere it flattens the blocks along
+    // edges into stair steps the merge keeps. Only this burst's processing sees the forced setting: the frames keep the
+    // lens's own context (reducedContext, taken above). A separate pointer: `context` itself is the session identity
+    // the frame loop compares against.
+    const bool quadDisparity = capture::quadDisparityFor(*context);
+    if (quadMerge)
+        appendDiagnostic("QUAD_MERGE tag=" + std::to_string(tag) + " on=" + (quadOut ? "1" : "0") +
+                         " cfaBlock=" + std::to_string(context->cfaBlock) + " phaseFit=" +
+                         (context->photoPhaseFit ? "1" : "0") + " disparity=" + (quadDisparity ? "1" : "0") +
+                         " reduced=" + (reduced ? "1" : "0") + " half=" + (quadHalf ? "1" : "0"));
+    rawrcam::metadata::CameraContextMetadataPtr quadContext = context;
+    if (quadOut && !context->photoPhaseFit) {
+        auto corrected = std::make_shared<rawrcam::metadata::CameraContextMetadata>(*context);
+        corrected->photoPhaseFit = true;
+        quadContext = std::move(corrected);
+    }
+    // Per kept frame: the relaxed hot pixel test's pixels (steady defects are those listed in enough frames).
+    std::vector<std::vector<uint32_t>> quadCandidates;
     auto journal = std::make_shared<capture::persistence::AcquiredRawJournal>(
         filesDir_, size_t(outputWidth) * outputHeight * sizeof(uint16_t), count);
     // Camera frames the GPU reads in place (zero copy) stay leased until their slot is collected. Declared
@@ -707,13 +788,13 @@ uint32_t SessionEngine::prepareFullSizeBurst(uint32_t maxFrames) {
             }
         if (released) captureFrameIngress_.resumeAfterRelease(context->cameraContextGeneration);
     }};
-    const bool gpuDirect = reduced && stillGpuDirectEnabled();
+    const bool gpuDirect = reduced && !quadHalf && stillGpuDirectEnabled();
     // The capture reader's usage (GPU_DATA_BUFFER unless the profile names another) decides whether the AImage plane
     // queries can lock; the buffers' own usage bits (0x20103) claim CPU read even when the reader has none.
     const bool captureReaderCpuReadable =
         context->photoBufferUsage && (*context->photoBufferUsage & AHARDWAREBUFFER_USAGE_CPU_READ_MASK) != 0;
     std::unique_ptr<capture::ReducedRaw> reducer;
-    if (reduced) reducer = std::make_unique<capture::ReducedRaw>(vulkanContext_, *context, width, height);
+    if (reduced) reducer = std::make_unique<capture::ReducedRaw>(vulkanContext_, *reducedContext, width, height);
     std::vector<uint8_t> reducedPixels;
     size_t reducedSubmitted = 0, reducedCollected = 0;
     const auto collectReduced = [&] {
@@ -759,7 +840,7 @@ uint32_t SessionEngine::prepareFullSizeBurst(uint32_t maxFrames) {
     }};
     bool zeroCopy = fullResZeroCopyEnabled();  // off for the rest of the burst after a refusal
     // Debug check of one zero-copy frame against the copy path, compared once the burst is in.
-    const bool verifyPending = zeroCopy && fullResZeroCopyVerify();
+    const bool verifyPending = zeroCopy && fullResZeroCopyVerify() && !quadOut;
     struct ZeroCopyVerify {
         uint32_t frame = 0;
         bool copied = false;
@@ -986,8 +1067,10 @@ uint32_t SessionEngine::prepareFullSizeBurst(uint32_t maxFrames) {
         // into the buffer the journal writes from: no CPU copy in or out, and the camera buffer goes back as soon as
         // the GPU is done. The first frame takes the copy below (it fits the gain field and creates the GPU
         // remosaic); a refusal falls back to the copy for this and every later frame of the burst.
-        if (zeroCopy && overlapWrites && !reducer && gpuRemosaic && context->cfaBlock > 1u &&
-            (gainField.has_value() || !(context->photoPhaseFit && context->cfaBlock == 2u)) && lease.fence() < 0 &&
+        // a quad "half" lens (50>25 Q) takes this path too, its remosaiced frame then going to the
+        // Bayer reducer below instead of the journal: no CPU copy of the camera frame, no upload for the remosaic.
+        if (zeroCopy && (quadHalf || (overlapWrites && !reducer)) && gpuRemosaic && context->cfaBlock > 1u &&
+            (gainField.has_value() || !(quadContext->photoPhaseFit && context->cfaBlock == 2u)) && lease.fence() < 0 &&
             imaging::rawPixelFormatOf(lease.image()) == imaging::RawPixelFormat::Raw16 &&
             capture::BlockRemosaicGpu::supports(context->cfaBlock, capture::photoRemosaicQuality(*context))) {
             const auto sampled = imaging::sampleFullSizeBinnedCorner(
@@ -1015,16 +1098,23 @@ uint32_t SessionEngine::prepareFullSizeBurst(uint32_t maxFrames) {
                 std::vector<uint8_t>().swap(packedBuffers[writeSeq & 1u]);
                 zeroCopyBegin = std::chrono::steady_clock::now();
                 const auto quality = capture::photoRemosaicQuality(*context);
-                const bool disparity = capture::quadDisparityFor(*context);
+                const bool disparity = quadDisparity;
                 const auto& black = frames.back().metadata.blackLevelPhysicalRggb;
+                std::vector<uint32_t> candidates;
+                capture::BlockRemosaicGpu::QuadOut quadOutRun;
+                quadOutRun.candidates = &candidates;
                 try {
                     gpuRemosaic->runImported(lease.ahb(), sampled->rowStrideBytes, writeSeq & 1u, context->cfaBlock,
                                              context->rawPreviewCfa, quality,
                                              0.25f * (black[0] + black[1] + black[2] + black[3]),
                                              gainField ? &*gainField : nullptr, disparity,
-                                             capture::photoThinStage(*context));
+                                             capture::photoThinStage(*context), quadOut ? &quadOutRun : nullptr);
                 } catch (const std::exception& e) {
                     error = e.what();
+                }
+                if (error.empty() && quadOut) {
+                    quadCandidates.resize(frames.size());
+                    quadCandidates.back() = std::move(candidates);
                 }
                 if (error.empty()) {
                     costs[index].remosaic = msSince(zeroCopyBegin);
@@ -1044,6 +1134,32 @@ uint32_t SessionEngine::prepareFullSizeBurst(uint32_t maxFrames) {
                     }
                     lease = imaging::RawFrameLease(imaging::AcquiredRawFrame{});
                     captureFrameIngress_.resumeAfterRelease(context->cameraContextGeneration);
+                    if (quadHalf && reducer) {
+                        // The Bayer frame into the reducer's upload buffer (its largest code for the range check).
+                        const auto slot = static_cast<uint32_t>(reducedSubmitted % 2);
+                        const auto* src = reinterpret_cast<const uint16_t*>(gpuRemosaic->result(writeSeq & 1u));
+                        uint16_t* dst = reducer->uploadBuffer(slot);
+                        uint16_t maximum = 0;
+                        for (size_t i = 0; i < bytes / 2; ++i) {
+                            dst[i] = src[i];
+                            maximum = std::max(maximum, src[i]);
+                        }
+                        frames.back().metadata.cameraContext = reducedContext;
+                        try {
+                            reducer->submitUploaded(slot, frames.back().metadata, maximum);
+                        } catch (const std::exception& e) {
+                            appendDiagnostic("REDUCED_RAW_FRAME_DROPPED tag=" + std::to_string(tag) +
+                                             " frame=" + std::to_string(index + 1) + " error=" + e.what());
+                            frames.pop_back();
+                            journal->dropExpected();
+                            ++binnedCorners;
+                            continue;
+                        }
+                        ++reducedSubmitted;
+                        capture::applyReducedRawMetadata(frames.back().metadata);
+                        if (reducedSubmitted - reducedCollected == 2) collectReduced();
+                        continue;
+                    }
                     journalFrame(gpuRemosaic->result(writeSeq & 1u));
                     continue;
                 }
@@ -1057,7 +1173,7 @@ uint32_t SessionEngine::prepareFullSizeBurst(uint32_t maxFrames) {
         // and no second pass over it. RAW10 codes never exceed 1023; a RAW16 frame's largest code is taken while
         // its rows are copied.
         uint16_t* upload = nullptr;
-        if (reducer && imaging::rawPixelFormatOf(lease.image()).has_value())
+        if (reducer && !quadHalf && imaging::rawPixelFormatOf(lease.image()).has_value())
             upload = reducer->uploadBuffer(reducedSubmitted % 2);
         auto costBegin = std::chrono::steady_clock::now();
         if (overlapWrites) waitWrite(writeSeq & 1u);
@@ -1103,6 +1219,24 @@ uint32_t SessionEngine::prepareFullSizeBurst(uint32_t maxFrames) {
             continue;
         }
         checkTiming.finish();
+        if (reducer && quadHalf) {
+            // The 50MP Q remosaic (Ed's Detail+, his per-position correction fitted on the first frame), then the
+            // frame goes to the Bayer reducer as a Bayer frame.
+            diagnostics::CaptureStageTimer remosaicTiming("fullres_remosaic", tag, index + 1);
+            const auto remosaicBegin = std::chrono::steady_clock::now();
+            if (!gpuRemosaicTried) {
+                gpuRemosaicTried = true;
+                try {
+                    gpuRemosaic = std::make_unique<capture::BlockRemosaicGpu>(vulkanContext_, width, height);
+                } catch (const std::exception& e) {
+                    appendDiagnostic("FULLRES_REMOSAIC_GPU_UNAVAILABLE tag=" + std::to_string(tag) + " error=" + e.what());
+                }
+            }
+            capture::remosaicBlockCfaBuffer(packed, width, height, *context, frames.back().metadata.blackLevelPhysicalRggb,
+                                            gpuRemosaic.get(), frames.back().metadata.effectiveWhiteLevel, &gainField);
+            costs[index].remosaic = msSince(remosaicBegin);
+            frames.back().metadata.cameraContext = reducedContext;
+        }
         if (reducer) {
             diagnostics::CaptureStageTimer reduceTiming("fullres_reduce_gpu_submit", tag, index + 1);
             try {
@@ -1139,19 +1273,62 @@ uint32_t SessionEngine::prepareFullSizeBurst(uint32_t maxFrames) {
                     appendDiagnostic("FULLRES_REMOSAIC_GPU_UNAVAILABLE tag=" + std::to_string(tag) + " error=" + e.what());
                 }
             }
-            [[maybe_unused]] const bool onGpu = capture::remosaicBlockCfaBuffer(packed, width, height, *context,
-                                                               frames.back().metadata.blackLevelPhysicalRggb,
-                                                               gpuRemosaic.get(),
-                                                               frames.back().metadata.effectiveWhiteLevel, &gainField);
+            bool onGpu = false;
+            if (quadOut) {
+                std::vector<uint32_t> candidates;
+                onGpu = capture::quadOutBlockCfaBuffer(packed, width, height, *quadContext,
+                                                       frames.back().metadata.blackLevelPhysicalRggb, gpuRemosaic.get(),
+                                                       frames.back().metadata.effectiveWhiteLevel, &gainField,
+                                                       &candidates, quadDisparity);
+                quadCandidates.resize(frames.size());
+                quadCandidates.back() = std::move(candidates);
+            } else {
+                onGpu = capture::remosaicBlockCfaBuffer(packed, width, height, *context,
+                                                        frames.back().metadata.blackLevelPhysicalRggb, gpuRemosaic.get(),
+                                                        frames.back().metadata.effectiveWhiteLevel, &gainField);
+            }
             CAPTURE_DEBUG_LOG("FULLRES_REMOSAIC tag=%llu frame=%u block=%u quality=%s gpu=%d",
                               static_cast<unsigned long long>(tag), index + 1, context->cfaBlock,
-                              capture::photoRemosaicName(*context), onGpu ? 1 : 0);
+                              quadOut ? "quad-out" : capture::photoRemosaicName(*context), onGpu ? 1 : 0);
+            (void)onGpu;
             costs[index].remosaic = msSince(remosaicBegin);
         }
         journalFrame(packed.data());
     }
     waitWrite(0);
     waitWrite(1);
+    // Quad merge: the steady (weak, always-on) hot pixels are those the relaxed test listed in enough frames; they are
+    // repaired in every journaled frame, a block at a time in the file (no frame comes back into memory).
+    if (quadOut && !frames.empty()) {
+        const auto steadyBegin = std::chrono::steady_clock::now();
+        quadCandidates.resize(frames.size());
+        const auto minFrames = std::max<uint32_t>(3u, (static_cast<uint32_t>(frames.size()) + 3u) / 4u);
+        const auto steady = imaging::steadyQuadDefects(quadCandidates, minFrames);
+        size_t listed = 0, blocks = 0;
+        for (const auto& c : quadCandidates) listed += c.size();
+        try {
+            const uint32_t appended = journal->appended();
+            for (uint32_t k = 0; k < appended && !steady.empty(); ++k)
+                blocks += imaging::repairQuadPixelsBlockwise(
+                    width, steady, [&](uint32_t x0, uint32_t y0, uint16_t* codes, bool write) {
+                        for (uint32_t row = 0; row < 2u; ++row) {
+                            const uint64_t offset = (uint64_t(y0 + row) * width + x0) * sizeof(uint16_t);
+                            if (write)
+                                journal->writeAt(k, offset, codes + 2u * row, 2u * sizeof(uint16_t));
+                            else
+                                journal->readAt(k, offset, codes + 2u * row, 2u * sizeof(uint16_t));
+                        }
+                    });
+        } catch (const std::exception& e) {
+            // The frames are still the per-frame repaired quad samples: merge them without the steady repair.
+            appendDiagnostic("QUAD_MERGE_STEADY_FAILED tag=" + std::to_string(tag) + " error=" + e.what());
+        }
+        char line[200];
+        std::snprintf(line, sizeof line, "QUAD_MERGE_STEADY tag=%llu frames=%zu minFrames=%u listed=%zu steady=%zu blocks=%zu ms=%.1f",
+                      static_cast<unsigned long long>(tag), frames.size(), minFrames, listed, steady.size(), blocks,
+                      std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - steadyBegin).count());
+        appendDiagnostic(line);
+    }
     {
         std::string line = "FULL_SIZE_BURST_COSTS tag=" + std::to_string(tag) + " frames(jwait/copy/remosaic/score/append)=";
         for (size_t i = 0; i < costs.size() && i < frames.size() + binnedCorners; ++i) {
@@ -1247,6 +1424,7 @@ uint32_t SessionEngine::prepareFullSizeBurst(uint32_t maxFrames) {
         pending->colors.push_back(f.color);
     }
     pending->acquiredJournal = std::move(journal);
+    pending->quadMerge = quadOut;
     // The sharpest frame just after the press is the base (FrozenBurst::pressWindowBase): the first frames are the
     // closest to the moment, but the press can shake them.
     std::vector<float> scores;

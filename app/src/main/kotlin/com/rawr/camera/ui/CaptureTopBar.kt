@@ -1,14 +1,21 @@
 package com.rawr.camera.ui
 
+import com.rawr.camera.i18n.tr
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import com.rawr.camera.ui.icons.Icons
+import com.rawr.camera.ui.icons.outlined.AspectRatio
+import com.rawr.camera.ui.icons.outlined.FlashOn
 import com.rawr.camera.ui.icons.outlined.Settings
 import com.rawr.camera.ui.icons.outlined.Timer
 import com.rawr.camera.ui.icons.outlined.TimerOff
 import com.rawr.camera.ui.icons.outlined.Visibility
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -26,6 +33,8 @@ import com.rawr.camera.architecture.CancelSelfTimer
 import com.rawr.camera.architecture.CaptureDispatch
 import com.rawr.camera.architecture.CycleOutputFormat
 import com.rawr.camera.architecture.CycleSelfTimer
+import com.rawr.camera.architecture.SetFlashMode
+import com.rawr.camera.architecture.SetVideoTorch
 import com.rawr.camera.model.CaptureMode
 import com.rawr.camera.model.CaptureUiState
 import com.rawr.camera.settings.model.SelfTimer
@@ -37,6 +46,7 @@ internal fun CaptureTopBar(
     onOpenSettings: () -> Unit,
     videoLocked: Boolean = false,
     onOpenMonitoring: () -> Unit,
+    onOpenAspect: () -> Unit,
     controlsEnabled: Boolean = true
 ) {
     val haptics = LocalCaptureHaptics.current
@@ -61,7 +71,7 @@ internal fun CaptureTopBar(
                         },
                     contentPadding = PaddingValues(0.dp)
                 ) {
-                    Text("LOG", fontFamily = font, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                    Text(tr("LOG"), fontFamily = font, fontSize = 12.sp, fontWeight = FontWeight.Bold,
                         color = if (state.videoLogEnabled) CaptureColors.Accent else CaptureColors.Muted,
                         modifier = Modifier.uprightInLandscape(state.orientation))
                 }
@@ -85,11 +95,11 @@ internal fun CaptureTopBar(
                     contentPadding = PaddingValues(0.dp)
                 ) {
                     Text(
-                        when (format) {
+                        tr(when (format) {
                             com.rawr.camera.model.CaptureOutputFormat.Dng -> "DNG"
                             com.rawr.camera.model.CaptureOutputFormat.DngAndJpeg -> "DNG +\nJPEG"
                             com.rawr.camera.model.CaptureOutputFormat.Jpeg -> "JPEG"
-                        },
+                        }),
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                         lineHeight = 13.sp,
                         color = CaptureColors.Accent,
@@ -103,6 +113,10 @@ internal fun CaptureTopBar(
         }
         TopBarSlot {
             SelfTimerTopBarChoice(state, dispatch, enabled = controlsEnabled, font = font)
+        }
+        TopBarSlot { FlashTopBarButton(state, dispatch, controlsEnabled, font) }
+        if (state.captureMode == CaptureMode.Video) {
+            TopBarSlot { AspectTopBarButton(state, onOpenAspect, controlsEnabled && !videoLocked, font) }
         }
         TopBarSlot {
             IconToggleButton(
@@ -193,8 +207,106 @@ private fun SelfTimerTopBarChoice(
                 modifier = Modifier.size(22.dp).uprightInLandscape(state.orientation)
             )
             Text(
-                label,
+                tr(label),
                 color = if (armed) CaptureColors.Accent else CaptureColors.Muted,
+                fontFamily = font,
+                fontSize = 9.sp,
+                lineHeight = 10.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                modifier = Modifier.uprightInLandscape(state.orientation)
+            )
+        }
+    }
+}
+
+/**
+ * Flash for stills or the video torch. A tap in Photo cycles Off, On, Auto; a long press lights the torch or puts it
+ * out. Video has only the torch, so a tap or a long press switches it.
+ */
+@Composable
+private fun FlashTopBarButton(
+    state: CaptureUiState,
+    dispatch: CaptureDispatch,
+    enabled: Boolean,
+    font: androidx.compose.ui.text.font.FontFamily?
+) {
+    val haptics = LocalCaptureHaptics.current
+    val video = state.captureMode == CaptureMode.Video
+    val label = if (video) (if (state.videoTorch) "TORCH" else "OFF") else state.flashMode.label.uppercase()
+    val lit = if (video) state.videoTorch else state.flashMode != com.rawr.camera.settings.model.FlashMode.Off
+    val toggleTorch = {
+        if (video) dispatch(SetVideoTorch(!state.videoTorch))
+        else dispatch(SetFlashMode(state.flashMode.longPressed()))
+    }
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        modifier = Modifier.size(48.dp).testTag(CaptureTestTags.TOPBAR_FLASH)
+            .semantics {
+                contentDescription = if (video) "Torch $label. Tap to switch." else "Flash $label. Tap to change. Hold for the torch."
+            }
+            .captureCombinedClickable(
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                enabled = enabled,
+                role = Role.Button,
+                onLongClickLabel = "Torch",
+                onLongClick = { haptics.longPress(); toggleTorch() },
+                onClick = {
+                    haptics.selection()
+                    if (video) toggleTorch() else dispatch(SetFlashMode(state.flashMode.tapped()))
+                }
+            )
+    ) {
+        Icon(
+            Icons.Outlined.FlashOn,
+            contentDescription = null,
+            tint = if (lit) CaptureColors.Accent else CaptureColors.Muted,
+            modifier = Modifier.size(22.dp).uprightInLandscape(state.orientation)
+        )
+        Text(
+            tr(label),
+            color = if (lit) CaptureColors.Accent else CaptureColors.Muted,
+            fontFamily = font,
+            fontSize = 9.sp,
+            lineHeight = 10.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            modifier = Modifier.uprightInLandscape(state.orientation)
+        )
+    }
+}
+
+/** Video aspect ratio; opens the recorder aspect palette. */
+@Composable
+private fun AspectTopBarButton(
+    state: CaptureUiState,
+    onOpen: () -> Unit,
+    enabled: Boolean,
+    font: androidx.compose.ui.text.font.FontFamily?
+) {
+    val haptics = LocalCaptureHaptics.current
+    val label = state.videoAspect.shortLabel
+    val cropped = state.videoAspect != com.rawr.camera.video.VideoAspect.Native
+    TextButton(
+        onClick = { haptics.selection(); onOpen() },
+        enabled = enabled,
+        modifier = Modifier.size(48.dp).testTag(CaptureTestTags.TOPBAR_ASPECT)
+            .semantics {
+                contentDescription = "Video aspect ratio $label. Tap to choose."
+            },
+        contentPadding = PaddingValues(0.dp)
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(
+                Icons.Outlined.AspectRatio,
+                contentDescription = null,
+                tint = if (cropped) CaptureColors.Accent else CaptureColors.Muted,
+                modifier = Modifier.size(22.dp).uprightInLandscape(state.orientation)
+            )
+            Text(
+                tr(label.uppercase()),
+                color = if (cropped) CaptureColors.Accent else CaptureColors.Muted,
                 fontFamily = font,
                 fontSize = 9.sp,
                 lineHeight = 10.sp,

@@ -4,6 +4,7 @@
 #include <tonemap/TonemapMath.h>
 
 #include <algorithm>
+#include <atomic>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -226,9 +227,11 @@ extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreview
     rawrcam::session::releaseVideoProcessing(handle(h));
 }
 extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setVideoPreviewCrop(
-    JNIEnv*, jobject, jlong h, jint width, jint height) {
+    JNIEnv*, jobject, jlong h, jint width, jint height, jint aspectNum, jint aspectDen) {
     rawrcam::session::setVideoPreviewCropOut(handle(h), static_cast<uint32_t>(std::max(width, 0)),
-                                             static_cast<uint32_t>(std::max(height, 0)));
+                                             static_cast<uint32_t>(std::max(height, 0)),
+                                             static_cast<uint32_t>(std::max(aspectNum, 0)),
+                                             static_cast<uint32_t>(std::max(aspectDen, 0)));
 }
 extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_videoStats(JNIEnv* env,
                                                                                                      jobject, jlong h) {
@@ -421,9 +424,14 @@ Java_com_rawr_camera_integration_NativePreviewEngine_setPersistZslRingEnabled(JN
     rawrcam::session::setPersistZslRingEnabled(handle(h), v == JNI_TRUE);
 }
 extern "C" JNIEXPORT jint JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_prepareExperimentalMultiframe(
-    JNIEnv*, jobject, jlong h, jint maxFrames, jboolean rextureLongFrame) {
+    JNIEnv*, jobject, jlong h, jint maxFrames, jboolean rextureLongFrame, jboolean quadMerge) {
     return static_cast<jint>(rawrcam::session::prepareExperimentalMultiframe(
-        handle(h), static_cast<uint32_t>(std::clamp(maxFrames, 2, 30)), rextureLongFrame == JNI_TRUE));
+        handle(h), static_cast<uint32_t>(std::clamp(maxFrames, 2, 30)), rextureLongFrame == JNI_TRUE,
+        quadMerge == JNI_TRUE));
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_rawr_camera_integration_NativePreviewEngine_setFlashMode(JNIEnv*, jobject, jlong h, jint mode) {
+    rawrcam::session::setFlashMode(handle(h), mode);
 }
 extern "C" JNIEXPORT void JNICALL
 Java_com_rawr_camera_integration_NativePreviewEngine_cancelPreparedMultiframeCapture(JNIEnv*, jobject, jlong h) {
@@ -521,7 +529,8 @@ extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreview
             state.placements[i].width = finiteUnit(rv[i * 5 + 2]);
             state.placements[i].height = finiteUnit(rv[i * 5 + 3]);
             state.placements[i].cornerRadius = std::clamp(finiteUnit(rv[i * 5 + 4]), 0.0f, 0.5f);
-            state.placements[i].variant = static_cast<uint32_t>(std::clamp(static_cast<int>(mv[i]), 0, 1));
+            // 0 luma, 1 RGB, 2 parade
+            state.placements[i].variant = static_cast<uint32_t>(std::clamp(static_cast<int>(mv[i]), 0, 2));
             state.placements[i].presentationQuarterTurns =
                 static_cast<uint32_t>(((static_cast<int>(qv[i]) % 4) + 4) % 4);
         }
@@ -746,7 +755,8 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_rawr_camera_integration_NativePrevie
     jfloat defringeStrength, jfloat defringeEdgeThreshold, jfloat defringeLumaFloor, jintArray denoiseModes,
     jfloatArray denoiseStrengths, jstring captureRecipe, jfloatArray captureTone, jfloatArray captureFilmValues,
     jintArray captureFilmEnums, jboolean captureFilmEnabled, jboolean ultraHdrEnabled, jint ultraHdrGainmapQuality,
-    jint dngCompression, jobject gps, jfloatArray level, jint compositionFactor100, jint jpegCompositionFactor100) {
+    jint dngCompression, jobject gps, jfloatArray level, jint compositionFactor100, jint jpegCompositionFactor100,
+    jint aspectNum, jint aspectDen, jint jpegAspectNum, jint jpegAspectDen) {
     const std::string deviceMake = jString(env, make);
     const std::string deviceModel = jString(env, model);
     const DenoiseIntent denoise = parseDenoiseSpec(env, denoiseModes, denoiseStrengths);
@@ -759,6 +769,10 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_rawr_camera_integration_NativePrevie
     dng.gps = captureGps(env, gps);
     dng.level = captureLevel(env, level);
     dng.compositionFactor100 = rawrcam::encoding::compositionFactorOrNative(compositionFactor100);
+    const bool validAspect = aspectNum > 0 && aspectDen > 0 && aspectNum <= 10000 && aspectDen <= 10000 &&
+        aspectNum <= 10 * aspectDen && aspectDen <= 10 * aspectNum;
+    dng.aspectNum = validAspect ? static_cast<uint32_t>(aspectNum) : 0u;
+    dng.aspectDen = validAspect ? static_cast<uint32_t>(aspectDen) : 0u;
     dng.appLensShadingCorrection = lensShadingCorrectionEnabled == JNI_TRUE;
     dng.appDistortionCorrection = distortionCorrectionEnabled == JNI_TRUE;
     freezeCaptureIntent(env, dng, captureTone, captureFilmValues, captureFilmEnums, captureFilmEnabled == JNI_TRUE);
@@ -775,6 +789,10 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_rawr_camera_integration_NativePrevie
     jpeg.output.gps = dng.gps;
     jpeg.output.level = dng.level;
     jpeg.output.compositionFactor100 = rawrcam::encoding::compositionFactorOrNative(jpegCompositionFactor100);
+    const bool validJpegAspect = jpegAspectNum > 0 && jpegAspectDen > 0 && jpegAspectNum <= 10000 && jpegAspectDen <= 10000 &&
+        jpegAspectNum <= 10 * jpegAspectDen && jpegAspectDen <= 10 * jpegAspectNum;
+    jpeg.output.aspectNum = validJpegAspect ? static_cast<uint32_t>(jpegAspectNum) : 0u;
+    jpeg.output.aspectDen = validJpegAspect ? static_cast<uint32_t>(jpegAspectDen) : 0u;
     return static_cast<jlong>(rawrcam::session::requestRawStillCapture(handle(h), std::move(dng), std::move(jpeg)));
 }
 extern "C" JNIEXPORT jlong JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_startPreparedMultiframeCapture(
@@ -788,7 +806,8 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_rawr_camera_integration_NativePrevie
     jfloat defringeStrength, jfloat defringeEdgeThreshold, jfloat defringeLumaFloor, jintArray denoiseModes,
     jfloatArray denoiseStrengths, jstring captureRecipe, jfloatArray captureTone, jfloatArray captureFilmValues,
     jintArray captureFilmEnums, jboolean captureFilmEnabled, jboolean ultraHdrEnabled, jint ultraHdrGainmapQuality,
-    jint dngCompression, jobject gps, jfloatArray level, jlong pressedAtNs, jint compositionFactor100, jint jpegCompositionFactor100) {
+    jint dngCompression, jobject gps, jfloatArray level, jlong pressedAtNs, jint compositionFactor100, jint jpegCompositionFactor100,
+    jint aspectNum, jint aspectDen, jint jpegAspectNum, jint jpegAspectDen) {
     const std::string deviceMake = jString(env, make);
     const std::string deviceModel = jString(env, model);
     const DenoiseIntent denoise = parseDenoiseSpec(env, denoiseModes, denoiseStrengths);
@@ -802,6 +821,10 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_rawr_camera_integration_NativePrevie
     base.gps = captureGps(env, gps);
     base.level = captureLevel(env, level);
     base.compositionFactor100 = rawrcam::encoding::compositionFactorOrNative(compositionFactor100);
+    const bool validAspect = aspectNum > 0 && aspectDen > 0 && aspectNum <= 10000 && aspectDen <= 10000 &&
+        aspectNum <= 10 * aspectDen && aspectDen <= 10 * aspectNum;
+    base.aspectNum = validAspect ? static_cast<uint32_t>(aspectNum) : 0u;
+    base.aspectDen = validAspect ? static_cast<uint32_t>(aspectDen) : 0u;
     base.appLensShadingCorrection = lensShadingCorrectionEnabled == JNI_TRUE;
     base.appDistortionCorrection = distortionCorrectionEnabled == JNI_TRUE;
     freezeCaptureIntent(env, base, captureTone, captureFilmValues, captureFilmEnums, captureFilmEnabled == JNI_TRUE);
@@ -823,6 +846,10 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_rawr_camera_integration_NativePrevie
     jpeg.output.gps = base.gps;
     jpeg.output.level = base.level;
     jpeg.output.compositionFactor100 = rawrcam::encoding::compositionFactorOrNative(jpegCompositionFactor100);
+    const bool validJpegAspect = jpegAspectNum > 0 && jpegAspectDen > 0 && jpegAspectNum <= 10000 && jpegAspectDen <= 10000 &&
+        jpegAspectNum <= 10 * jpegAspectDen && jpegAspectDen <= 10 * jpegAspectNum;
+    jpeg.output.aspectNum = validJpegAspect ? static_cast<uint32_t>(jpegAspectNum) : 0u;
+    jpeg.output.aspectDen = validJpegAspect ? static_cast<uint32_t>(jpegAspectDen) : 0u;
     jpeg.output.pressedAtBoottimeNs = static_cast<int64_t>(pressedAtNs);
     auto baseMode = rawrcam::capture::multiframe::MultiframeBaseFrameMode::Sharpest;
     if (baseFrameMode == 0) baseMode = rawrcam::capture::multiframe::MultiframeBaseFrameMode::Middle;
@@ -917,6 +944,10 @@ extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreview
 extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setWhiteBalanceLocked(
     JNIEnv*, jobject, jlong h, jint temperatureK, jint tint, jlong requestId) {
     rawrcam::session::setWhiteBalanceLocked(handle(h), temperatureK, tint, requestId);
+}
+extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_pickWhiteBalance(
+    JNIEnv*, jobject, jlong h, jfloat x, jfloat y) {
+    rawrcam::session::pickWhiteBalance(handle(h), static_cast<float>(x), static_cast<float>(y));
 }
 extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setSpotAeTarget(
     JNIEnv*, jobject, jlong h, jboolean active, jfloat x, jfloat y) {

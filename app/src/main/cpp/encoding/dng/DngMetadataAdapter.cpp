@@ -468,7 +468,11 @@ std::optional<TinyDngWriteParams> makeTinyDngWriteParams(const rawrcam::imaging:
         p.xmpPacket = rawrcam::metadata::levelXmpPacket(*captureContext.level);
     }
 
-    if (const auto bounds = compositionCropBounds(captureContext.compositionFactor100)) {
+    // Work in the available RAW's DefaultCropSize, not preview dimensions or
+    // the entire padded sensor. Do not change the RAW payload or technical crop.
+    if (const auto bounds = compositionCropBounds(
+            gm->activeRight - gm->activeLeft, gm->activeBottom - gm->activeTop,
+            captureContext.aspectNum, captureContext.aspectDen, captureContext.compositionFactor100)) {
         raw.has_default_user_crop = 1;
         std::copy(bounds->begin(), bounds->end(), raw.default_user_crop);
         p.xmpPacket = compositionCropXmp(*bounds, std::move(p.xmpPacket));

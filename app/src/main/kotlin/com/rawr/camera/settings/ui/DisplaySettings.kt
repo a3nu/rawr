@@ -1,6 +1,18 @@
 package com.rawr.camera.settings.ui
 
+import com.rawr.camera.i18n.tr
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
@@ -54,6 +66,7 @@ internal fun DisplayControlsSettings(state: SettingsUiState, dispatch: SettingsD
                 }
             )
         }
+        GlobalAspectPresetGroup(state.values.globalCompositionAspects, dispatch)
         SettingsGroup(title = "Composition crop", description = "Frameline appearance is shared across all lenses.") {
             SettingsSwitchRow(
                 title = "Remember crop presets on relaunch",
@@ -82,6 +95,82 @@ internal fun DisplayControlsSettings(state: SettingsUiState, dispatch: SettingsD
                 testTag = SettingsTestTags.row("DisplayControls", "composition_dimming")) {
                 dispatch.invoke(SetCompositionAppearance(appearance.copy(dimPercent = it)))
             }
+        }
+    }
+}
+
+@Composable
+private fun GlobalAspectPresetGroup(value: GlobalCompositionAspects, dispatch: SettingsDispatch) {
+    val aspects = value.sanitized()
+    val presets = aspects.presets
+    var editing by remember { mutableStateOf<Int?>(null) }
+    SettingsGroup(title = "Aspect ratio", description = "Cycle through Native and up to three photo presets.") {
+        SettingsRow("Native", "Full sensor (fixed)")
+        presets.forEachIndexed { index, aspect ->
+            SettingDivider()
+            SettingsRow("Preset ${index + 1}", aspect.label,
+                testTag = SettingsTestTags.row("DisplayControls", "aspect_preset_${index + 1}"),
+                onClick = { editing = index })
+        }
+        SettingDivider()
+        SettingsRow("Add aspect ratio preset", "${presets.size}/${GlobalCompositionAspects.MAX_PRESETS}",
+            enabled = presets.size < GlobalCompositionAspects.MAX_PRESETS,
+            testTag = SettingsTestTags.row("DisplayControls", "aspect_add"), onClick = { editing = -1 })
+    }
+    editing?.let { index ->
+        val existing = presets.getOrNull(index)
+        val adding = index == -1
+        if ((!adding && existing != null) || (adding && presets.size < GlobalCompositionAspects.MAX_PRESETS)) {
+            val initial = existing ?: GlobalCompositionAspects.defaultPresets().firstOrNull { candidate ->
+                presets.none { it.choice == candidate.choice }
+            } ?: CompositionAspect(CompositionAspectChoice.ThreeTwo)
+            var draft by remember(index, existing) { mutableStateOf(initial) }
+            var width by remember(index, existing) { mutableStateOf(initial.customWidth.takeIf { it > 0 }?.toString() ?: "4") }
+            var height by remember(index, existing) { mutableStateOf(initial.customHeight.takeIf { it > 0 }?.toString() ?: "3") }
+            val next = if (draft.choice == CompositionAspectChoice.Custom)
+                draft.copy(customWidth = width.toIntOrNull() ?: 0, customHeight = height.toIntOrNull() ?: 0) else draft
+            val tag = SettingsTestTags.row("DisplayControls", "aspect_editor")
+            AlertDialog(
+                onDismissRequest = { editing = null },
+                title = { Text(tr(if (adding) "Add aspect ratio" else "Edit aspect ratio")) },
+                text = {
+                    Column {
+                        DropdownChoiceRow("Aspect ratio", draft.choice,
+                            CompositionAspectChoice.entries.filter { it != CompositionAspectChoice.Native },
+                            { it.label }, testTag = "${tag}_choice") { choice -> draft = draft.copy(choice = choice) }
+                        if (draft.choice == CompositionAspectChoice.Custom) {
+                            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                OutlinedTextField(width, { width = it }, modifier = Modifier.weight(1f).testTag("${tag}_width"),
+                                    label = { Text(tr("Width (W)")) }, singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    isError = (width.toIntOrNull() ?: 0) !in 1..10000)
+                                Text(":")
+                                OutlinedTextField(height, { height = it }, modifier = Modifier.weight(1f).testTag("${tag}_height"),
+                                    label = { Text(tr("Height (H)")) }, singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    isError = (height.toIntOrNull() ?: 0) !in 1..10000)
+                            }
+                            if (!next.isValid) Text(tr("Use whole numbers 1–10000, within 1:10–10:1."),
+                                color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (!adding) {
+                            TextButton(onClick = { dispatch.invoke(MoveCompositionAspectPreset(index, index - 1)); editing = null },
+                                enabled = index > 0, modifier = Modifier.testTag("${tag}_move_up")) { Text(tr("Move earlier")) }
+                            TextButton(onClick = { dispatch.invoke(MoveCompositionAspectPreset(index, index + 1)); editing = null },
+                                enabled = index < presets.lastIndex, modifier = Modifier.testTag("${tag}_move_down")) { Text(tr("Move later")) }
+                            TextButton(onClick = { dispatch.invoke(RemoveCompositionAspectPreset(index)); editing = null },
+                                modifier = Modifier.testTag("${tag}_remove")) { Text(tr("Remove preset")) }
+                        }
+                    }
+                },
+                confirmButton = { TextButton(enabled = next.isValid && !next.isNative,
+                    modifier = Modifier.testTag("${tag}_save"), onClick = {
+                        dispatch.invoke(SetCompositionAspectPreset(if (adding) presets.size else index, next))
+                        editing = null
+                    }) { Text(tr("Save")) } },
+                dismissButton = { TextButton(onClick = { editing = null }) { Text(tr("Cancel")) } }
+            )
         }
     }
 }
@@ -143,7 +232,7 @@ private fun GridModeSettingsRow(selected: GridMode, onSelect: (GridMode) -> Unit
         DropdownMenu(expanded = expanded.value, onDismissRequest = { expanded.value = false }) {
             GridMode.entries.forEach { mode ->
                 DropdownMenuItem(
-                    text = { Text(labels.getValue(mode)) },
+                    text = { Text(tr(labels.getValue(mode))) },
                     onClick = {
                         onSelect(mode)
                         expanded.value = false
@@ -171,7 +260,7 @@ private fun ViewfinderResolutionRow(divisor: Int, onSelect: (Int) -> Unit) {
         DropdownMenu(expanded = expanded.value, onDismissRequest = { expanded.value = false }) {
             labels.forEach { (value, label) ->
                 DropdownMenuItem(
-                    text = { Text(label) },
+                    text = { Text(tr(label)) },
                     onClick = {
                         onSelect(value)
                         expanded.value = false

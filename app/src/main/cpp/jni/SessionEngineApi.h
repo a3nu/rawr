@@ -22,7 +22,8 @@ void destroyEngine(EngineHandle handle) noexcept;
 bool setSurface(EngineHandle handle, JNIEnv* env, jobject surface, int rotation) noexcept;
 bool setVideoSurface(EngineHandle handle, JNIEnv* env, jobject surface, uint32_t width, uint32_t height,
                      uint32_t bitDepth) noexcept;
-void setVideoPreviewCropOut(EngineHandle handle, uint32_t width, uint32_t height) noexcept;
+void setVideoPreviewCropOut(EngineHandle handle, uint32_t width, uint32_t height, uint32_t aspectNum = 0,
+                            uint32_t aspectDen = 0) noexcept;
 void requestVideoPrewarm(EngineHandle handle, uint32_t width, uint32_t height, uint32_t bitDepth) noexcept;
 void releaseVideoProcessing(EngineHandle handle) noexcept;
 std::string videoStats(EngineHandle handle);
@@ -43,7 +44,9 @@ void setPreferredColorMode(EngineHandle handle, const std::string& mode) noexcep
 void setPipelineDiagnostic(EngineHandle handle, uint32_t mode) noexcept;
 void setPersistentDiagnosticsEnabled(EngineHandle handle, bool enabled) noexcept;
 void setPersistZslRingEnabled(EngineHandle handle, bool enabled) noexcept;
-uint32_t prepareExperimentalMultiframe(EngineHandle handle, uint32_t maxFrames, bool rextureLongFrame) noexcept;
+uint32_t prepareExperimentalMultiframe(EngineHandle handle, uint32_t maxFrames, bool rextureLongFrame,
+                                       bool quadMerge = false) noexcept;
+void setFlashMode(EngineHandle handle, int mode) noexcept;
 uint64_t startPreparedMultiframeCapture(EngineHandle handle, rawrcam::encoding::dng::DngCaptureContext baseDng,
                                         rawrcam::encoding::dng::DngCaptureContext mergedDng,
                                         rawrcam::capture::JpegCaptureRequest mergedJpeg, bool dumpRzslRequested,
@@ -97,6 +100,7 @@ void setManualExposureTimeNs(EngineHandle handle, int64_t value) noexcept;
 void setManualSensitivity(EngineHandle handle, int32_t value) noexcept;
 void setExposureCompensationSteps(EngineHandle handle, int32_t value) noexcept;
 void setSpotAeTarget(EngineHandle handle, bool active, float x, float y) noexcept;
+void pickWhiteBalance(EngineHandle handle, float x, float y) noexcept;
 void setFocusMode(EngineHandle handle, int mode, float x, float y, uint64_t requestId) noexcept;
 void focusAt(EngineHandle handle, float x, float y, uint64_t requestId) noexcept;
 void clearTapAf(EngineHandle handle, uint64_t requestId) noexcept;

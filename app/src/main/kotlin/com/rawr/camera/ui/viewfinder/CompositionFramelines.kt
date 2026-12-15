@@ -15,7 +15,7 @@ import androidx.compose.ui.unit.dp
 import com.rawr.camera.model.CaptureUiState
 import com.rawr.camera.model.compositionBounds
 import com.rawr.camera.settings.model.CompositionAppearance
-import com.rawr.camera.settings.model.CompositionPreset
+import com.rawr.camera.settings.model.CompositionFraming
 import com.rawr.camera.settings.model.FramelineColour
 import com.rawr.camera.settings.model.FramelineStyle
 import com.rawr.camera.settings.model.FramelineThickness
@@ -24,13 +24,13 @@ import com.rawr.camera.ui.CaptureTestTags
 /** Draw-only overlay: AF/AE and the preview surface remain exactly as upstream. */
 @Composable
 internal fun CompositionFramelines(
-    state: CaptureUiState, config: CompositionAppearance, preset: CompositionPreset, modifier: Modifier
+    state: CaptureUiState, config: CompositionAppearance, framing: CompositionFraming, modifier: Modifier
 ) {
     Canvas(modifier.testTag(CaptureTestTags.COMPOSITION_FRAMELINES)) {
         val rawWidth = state.compositionPreviewWidth
         val rawHeight = state.compositionPreviewHeight
         val full = compositionBounds(size.width, size.height, rawWidth, rawHeight, 1.0)
-        val crop = compositionBounds(size.width, size.height, rawWidth, rawHeight, preset.factor)
+        val crop = compositionBounds(size.width, size.height, rawWidth, rawHeight, framing)
         val dim = Color.Black.copy(alpha = config.dimPercent / 100f)
         // Four disjoint rectangles, so corners do not get dimmed twice.
         if (config.dimPercent > 0) {

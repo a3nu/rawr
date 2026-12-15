@@ -1,5 +1,6 @@
 package com.rawr.camera.settings.ui
 
+import com.rawr.camera.i18n.tr
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.layout.*
@@ -10,6 +11,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -85,7 +87,7 @@ fun SettingsScreen(
         contentWindowInsets = if (embedded) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets,
         topBar = {
             TopAppBar(
-                title = { Text(destinationTitle(state.presentation.destination)) },
+                title = { Text(tr(destinationTitle(state.presentation.destination))) },
                 windowInsets = if (embedded) WindowInsets(0) else TopAppBarDefaults.windowInsets,
                 navigationIcon = {
                     IconButton(
@@ -114,17 +116,21 @@ fun SettingsScreen(
         // Each destination keeps its own scroll offset (in-memory accessory
         // state), so Back returns to the previous scroll position.
         val scrollMemory = androidx.compose.runtime.remember { SettingsScrollMemory() }
+        // Settings search: the query survives opening a result; the highlight marks its row.
+        val highlight = androidx.compose.runtime.remember { SettingsHighlight() }
+        var searchQuery by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf("") }
         Box(
             Modifier.fillMaxSize().padding(padding).testTag(settingsDestinationKey(state.presentation.destination)),
             contentAlignment = Alignment.TopCenter
         ) {
             CompositionLocalProvider(
                 LocalSettingsScrollSession provides
-                    SettingsScrollSession(settingsDestinationKey(state.presentation.destination), scrollMemory)
+                    SettingsScrollSession(settingsDestinationKey(state.presentation.destination), scrollMemory),
+                LocalSettingsHighlight provides highlight
             ) {
             when (val destination = state.presentation.destination) {
                 SettingsDestination.Home -> {
-                    SettingsHome(dispatch)
+                    SettingsHome(dispatch, searchQuery) { searchQuery = it }
                 }
 
                 is SettingsDestination.Section -> {
@@ -184,7 +190,7 @@ private fun destinationTitle(destination: SettingsDestination): String = when (d
 }
 
 @Composable
-private fun SettingsHome(dispatch: SettingsDispatch) {
+private fun SettingsHome(dispatch: SettingsDispatch, searchQuery: String, onSearchQueryChange: (String) -> Unit) {
     val entries =
         listOf(
             SettingsHomeEntry(SettingsSection.Image, Icons.Rounded.Tune),
@@ -195,20 +201,34 @@ private fun SettingsHome(dispatch: SettingsDispatch) {
             SettingsHomeEntry(SettingsSection.VideoEncoder, Icons.Rounded.Videocam),
             SettingsHomeEntry(SettingsSection.Storage, Icons.Rounded.Folder),
             SettingsHomeEntry(SettingsSection.Experimental, Icons.Rounded.Science),
+            SettingsHomeEntry(SettingsSection.Language, Icons.Rounded.Language),
             SettingsHomeEntry(SettingsSection.Debug, Icons.Rounded.BugReport),
             SettingsHomeEntry(SettingsSection.About, Icons.Rounded.Info)
         )
-    SettingsPageContainer(testTag = SettingsTestTags.SCREEN_HOME) {
-        SettingsGroup {
-            entries.forEachIndexed { index, entry ->
-                SettingsRow(
-                    title = entry.section.title,
-                    leadingIcon = entry.icon,
-                    testTag = SettingsTestTags.homeEntry(entry.section.name),
-                    onClick = { dispatch.invoke(OpenSection(entry.section)) }
-                )
-                if (index != entries.lastIndex) SettingDivider()
+    // The search field sits at the bottom, above the keyboard, where the thumb is; the results grow upward from it.
+    Column(Modifier.fillMaxSize().imePadding()) {
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+            if (searchQuery.isNotBlank()) {
+                SettingsSearchResults(searchQuery, dispatch)
+            } else {
+                SettingsPageContainer(testTag = SettingsTestTags.SCREEN_HOME) {
+                    SettingsGroup {
+                        entries.forEachIndexed { index, entry ->
+                            SettingsRow(
+                                title = entry.section.title,
+                                leadingIcon = entry.icon,
+                                testTag = SettingsTestTags.homeEntry(entry.section.name),
+                                onClick = { dispatch.invoke(OpenSection(entry.section)) }
+                            )
+                            if (index != entries.lastIndex) SettingDivider()
+                        }
+                    }
+                }
             }
+        }
+        Box(Modifier.fillMaxWidth().widthIn(max = SettingsContentWidth).align(Alignment.CenterHorizontally)
+            .padding(horizontal = 16.dp, vertical = 8.dp)) {
+            SettingsSearchField(searchQuery, onSearchQueryChange)
         }
     }
 }
@@ -219,10 +239,10 @@ private data class SettingsHomeEntry(val section: SettingsSection, val icon: Ima
 private fun ResetConfirmation(target: ResetTarget, dispatch: SettingsDispatch) {
     AlertDialog(
         onDismissRequest = { dispatch.invoke(DismissReset) },
-        title = { Text(resetTitle(target)) },
-        text = { Text("Reset to defaults?") },
-        confirmButton = { TextButton(onClick = { dispatch.invoke(ConfirmReset(target)) }) { Text("Reset") } },
-        dismissButton = { TextButton(onClick = { dispatch.invoke(DismissReset) }) { Text("Cancel") } }
+        title = { Text(tr(resetTitle(target))) },
+        text = { Text(tr("Reset to defaults?")) },
+        confirmButton = { TextButton(onClick = { dispatch.invoke(ConfirmReset(target)) }) { Text(tr("Reset")) } },
+        dismissButton = { TextButton(onClick = { dispatch.invoke(DismissReset) }) { Text(tr("Cancel")) } }
     )
 }
 

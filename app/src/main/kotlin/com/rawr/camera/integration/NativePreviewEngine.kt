@@ -31,7 +31,7 @@ class NativePreviewEngine {
 
     external fun setSurface(handle: Long, surface: Surface?, displayRotationDegrees: Int): Boolean
     external fun setVideoSurface(handle: Long, surface: Surface?, width: Int, height: Int, bitDepth: Int): Boolean
-    external fun setVideoPreviewCrop(handle: Long, width: Int, height: Int)
+    external fun setVideoPreviewCrop(handle: Long, width: Int, height: Int, aspectNum: Int, aspectDen: Int)
     external fun prewarmVideo(handle: Long, width: Int, height: Int, bitDepth: Int)
     external fun releaseVideoProcessing(handle: Long)
     external fun videoStats(handle: Long): String
@@ -133,7 +133,10 @@ class NativePreviewEngine {
 
 
 
-    external fun prepareExperimentalMultiframe(handle: Long, maxFrames: Int, rextureLongFrame: Boolean): Int
+    external fun prepareExperimentalMultiframe(handle: Long, maxFrames: Int, rextureLongFrame: Boolean, quadMerge: Boolean): Int
+
+    /** Flash: 0 off, 1 auto, 2 on, 3 torch. */
+    external fun setFlashMode(handle: Long, mode: Int)
 
     external fun startPreparedMultiframeCapture(
         handle: Long,
@@ -190,7 +193,11 @@ class NativePreviewEngine {
         // Shutter press, SystemClock.elapsedRealtimeNanos (CLOCK_BOOTTIME); 0 = unknown.
         pressedAtNs: Long = 0L,
         compositionFactor100: Int = 100,
-        jpegCompositionFactor100: Int = 100
+        jpegCompositionFactor100: Int = 100,
+        aspectNum: Int = 0,
+        aspectDen: Int = 0,
+        jpegAspectNum: Int = 0,
+        jpegAspectDen: Int = 0
     ): Long
 
     external fun cancelPreparedMultiframeCapture(handle: Long)
@@ -257,7 +264,11 @@ class NativePreviewEngine {
         // {pitch, roll} degrees, NaN roll = absent; null = no reading. See CaptureLevel.toNative.
         level: FloatArray? = null,
         compositionFactor100: Int = 100,
-        jpegCompositionFactor100: Int = 100
+        jpegCompositionFactor100: Int = 100,
+        aspectNum: Int = 0,
+        aspectDen: Int = 0,
+        jpegAspectNum: Int = 0,
+        jpegAspectDen: Int = 0
     ): Long
 
     external fun pollDngWriteCompletion(handle: Long): String
@@ -298,6 +309,7 @@ class NativePreviewEngine {
     external fun setWhiteBalanceMode(handle: Long, mode: Int, requestId: Long)
 
     external fun setWhiteBalanceTempTint(handle: Long, temperatureK: Int, tint: Int, editedAxes: Int, requestId: Long)
+    external fun pickWhiteBalance(handle: Long, x: Float, y: Float)
 
     external fun setWhiteBalanceLocked(handle: Long, temperatureK: Int, tint: Int, requestId: Long)
 

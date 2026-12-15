@@ -1,5 +1,6 @@
 package com.rawr.camera.ui.viewfinder
 
+import com.rawr.camera.i18n.tr
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -99,7 +100,7 @@ private const val LEVEL_CLEARANCE_DP = 60f
 @Composable
 internal fun GridOverlay(
     mode: GridMode, modifier: Modifier, clearCenter: Boolean = false,
-    composition: com.rawr.camera.settings.model.CompositionPreset? = null,
+    composition: com.rawr.camera.settings.model.CompositionFraming? = null,
     rawWidth: Int = 0, rawHeight: Int = 0
 ) {
     if (mode == GridMode.Off) return
@@ -116,7 +117,7 @@ internal fun GridOverlay(
         val cx = size.width / 2f
         val cy = size.height / 2f
         val bounds = composition?.let {
-            com.rawr.camera.model.compositionBounds(size.width, size.height, rawWidth, rawHeight, it.factor)
+            com.rawr.camera.model.compositionBounds(size.width, size.height, rawWidth, rawHeight, it)
         } ?: com.rawr.camera.model.CompositionBounds(0f, 0f, size.width, size.height)
 
         // A vertical/horizontal line, broken around the centre when the level meter needs it.
@@ -244,7 +245,7 @@ internal fun SelfTimerCountdownOverlay(
         contentAlignment = Alignment.Center
     ) {
         Text(
-            "$seconds",
+            tr("$seconds"),
             color = Color.White,
             fontFamily = CaptureMono,
             fontWeight = FontWeight.Bold,
@@ -259,8 +260,7 @@ internal fun SelfTimerCountdownOverlay(
 /** Shown while the lens's camera never produced a frame and recovery gave up. */
 @Composable
 internal fun LensUnavailableNotice(orientation: Orientation, modifier: Modifier = Modifier) {
-    Text(
-        "This lens didn't start. Its camera settings may not work on this phone. Switch lens to try again.",
+    Text(tr("This lens didn't start. Its camera settings may not work on this phone. Switch lens to try again."),
         color = Color.White,
         fontSize = 13.sp,
         textAlign = TextAlign.Center,
@@ -278,7 +278,7 @@ internal fun LensUnavailableNotice(orientation: Orientation, modifier: Modifier 
 @Composable
 internal fun ProfileErrorNotice(error: String, orientation: Orientation, modifier: Modifier = Modifier) {
     Text(
-        "Lens settings not applied: $error",
+        tr("Lens settings not applied: $error"),
         color = Color.White,
         fontSize = 13.sp,
         textAlign = TextAlign.Center,
@@ -340,8 +340,12 @@ internal fun CaptureStatusNotice(
         // A timed hold (a long exposure or stacked burst) counts down; a short
         // wait (a full-size still waiting for the sensor switch) holds still.
         longExposure.active -> {
-            val remainingMs = longExposure.remainingMs(now) ?: 0L
-            if ((longExposure.activeNs >= 1_000_000_000L || longExposure.totalMs >= 1_000L) && remainingMs > 0L)
+            // Never a clock older than the press: the first frame after it could show a stale 6 s or 16 s.
+            val remainingMs = longExposure.remainingMs(maxOf(now, android.os.SystemClock.uptimeMillis())) ?: 0L
+            // A burst of short frames holds still without seconds: its total is only known frame by frame, so the
+            // countdown jumped (3.1 s, 0.7, 1.1, 0.1, 0.6).
+            if ((longExposure.activeNs >= 1_000_000_000L ||
+                    (longExposure.totalMs >= 1_000L && longExposure.activeNs >= 100_000_000L)) && remainingMs > 0L)
                 "%.1f s".format(remainingMs / 1000.0)
             else "Hold still"
         }
@@ -361,7 +365,7 @@ internal fun CaptureStatusNotice(
     if (text != null) shown = text
     AnimatedVisibility(visible = text != null, enter = fadeIn(tween(80)), exit = fadeOut(tween(250)), modifier = modifier) {
         Text(
-            shown,
+            tr(shown),
             color = Color.White,
             fontSize = 14.sp,
             textAlign = TextAlign.Center,

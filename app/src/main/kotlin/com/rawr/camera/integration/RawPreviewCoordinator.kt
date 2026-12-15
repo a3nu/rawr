@@ -41,10 +41,11 @@ class RawPreviewCoordinator(application: Application) : AutoCloseable {
      * size, 0 clears). Fire-and-forget like the other setters; the frame
      * submit path and focus/face mapping pick it up for subsequent frames.
      */
-    fun setVideoPreviewCropOut(width: Int, height: Int) =
-        postNative { native.setVideoPreviewCrop(nativeHandle, width, height) }
+    /** [width]x[height] 0x0 with an aspect = Open Gate (the image area) cropped to that aspect. */
+    fun setVideoPreviewCropOut(width: Int, height: Int, aspectNum: Int = 0, aspectDen: Int = 0) =
+        postNative { native.setVideoPreviewCrop(nativeHandle, width, height, aspectNum, aspectDen) }
 
-    fun clearVideoPreviewCrop() = postNative { native.setVideoPreviewCrop(nativeHandle, 0, 0) }
+    fun clearVideoPreviewCrop() = postNative { native.setVideoPreviewCrop(nativeHandle, 0, 0, 0, 0) }
 
     /**
      * Keeps the recording pipeline for this size (0x0 = Open Gate) built so
@@ -255,8 +256,8 @@ class RawPreviewCoordinator(application: Application) : AutoCloseable {
 
 
     /** Frames frozen; more than maxFrames when native folded the long frames into the burst. */
-    fun prepareExperimentalMultiframe(maxFrames: Int, rextureLongFrame: Boolean): Int =
-        native.prepareExperimentalMultiframe(nativeHandle, maxFrames.coerceIn(2, 30), rextureLongFrame)
+    fun prepareExperimentalMultiframe(maxFrames: Int, rextureLongFrame: Boolean, quadMerge: Boolean): Int =
+        native.prepareExperimentalMultiframe(nativeHandle, maxFrames.coerceIn(2, 30), rextureLongFrame, quadMerge)
 
     fun cancelPreparedMultiframeCapture() = native.cancelPreparedMultiframeCapture(nativeHandle)
 
@@ -502,7 +503,11 @@ class RawPreviewCoordinator(application: Application) : AutoCloseable {
         gps: CaptureGps? = null,
         level: CaptureLevel? = null,
         compositionFactor100: Int = 100,
-        jpegCompositionFactor100: Int = 100
+        jpegCompositionFactor100: Int = 100,
+        aspectNum: Int = 0,
+        aspectDen: Int = 0,
+        jpegAspectNum: Int = 0,
+        jpegAspectDen: Int = 0
     ): Long {
         val subsampling = subsamplingCode(jpegChromaSubsamplingId)
         val demosaic = demosaicCode(demosaicAlgorithm)
@@ -539,7 +544,7 @@ class RawPreviewCoordinator(application: Application) : AutoCloseable {
             denoiseStrengths,
             captureRecipe, captureTone, captureFilmValues, captureFilmEnums, captureFilmEnabled,
             ultraHdrEnabled, ultraHdrGainmapQuality.coerceIn(1, 100),
-            dngCompressionCode(dngCompressionId), gps, level?.toNative(), compositionFactor100, jpegCompositionFactor100
+            dngCompressionCode(dngCompressionId), gps, level?.toNative(), compositionFactor100, jpegCompositionFactor100, aspectNum, aspectDen, jpegAspectNum, jpegAspectDen
         )
     }
 
@@ -596,7 +601,11 @@ class RawPreviewCoordinator(application: Application) : AutoCloseable {
         level: CaptureLevel? = null,
         pressedAtNs: Long = 0L,
         compositionFactor100: Int = 100,
-        jpegCompositionFactor100: Int = 100
+        jpegCompositionFactor100: Int = 100,
+        aspectNum: Int = 0,
+        aspectDen: Int = 0,
+        jpegAspectNum: Int = 0,
+        jpegAspectDen: Int = 0
     ): Long {
         val subsampling = subsamplingCode(jpegChromaSubsamplingId)
         val demosaic = demosaicCode(demosaicAlgorithm)
@@ -642,7 +651,7 @@ class RawPreviewCoordinator(application: Application) : AutoCloseable {
             denoiseStrengths,
             captureRecipe, captureTone, captureFilmValues, captureFilmEnums, captureFilmEnabled,
             ultraHdrEnabled, ultraHdrGainmapQuality.coerceIn(1, 100),
-            dngCompressionCode(dngCompressionId), gps, level?.toNative(), pressedAtNs, compositionFactor100, jpegCompositionFactor100
+            dngCompressionCode(dngCompressionId), gps, level?.toNative(), pressedAtNs, compositionFactor100, jpegCompositionFactor100, aspectNum, aspectDen, jpegAspectNum, jpegAspectDen
         )
     }
 
@@ -674,6 +683,10 @@ class RawPreviewCoordinator(application: Application) : AutoCloseable {
 
     fun setExposureMode(mode: Int) = postNative { native.setExposureMode(nativeHandle, mode) }
 
+    /** Flash: 0 off, 1 auto, 2 on, 3 torch. */
+    fun setFlashMode(mode: Int) = postNative { native.setFlashMode(nativeHandle, mode) }
+
+
     fun setManualExposureTimeNs(exposureTimeNs: Long) =
         postNative { native.setManualExposureTimeNs(nativeHandle, exposureTimeNs) }
     fun setShutterAngleDegrees(degrees: Double) =
@@ -700,6 +713,9 @@ class RawPreviewCoordinator(application: Application) : AutoCloseable {
         postNative { native.setFocusMode(nativeHandle, mode, x, y, requestId) }
 
     fun focusAt(x: Float, y: Float, requestId: Long) = postNative { native.focusAt(nativeHandle, x, y, requestId) }
+
+    /** WB sampler at a viewfinder point (display-normalized); native measures it and sets Manual WB. */
+    fun pickWhiteBalance(x: Float, y: Float) = postNative { native.pickWhiteBalance(nativeHandle, x, y) }
 
     /** Back to full auto: drops the tap-AF region/trigger so continuous AF resumes. */
     fun clearFocus(requestId: Long) = postNative { native.clearTapAf(nativeHandle, requestId) }

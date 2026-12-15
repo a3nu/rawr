@@ -1,5 +1,5 @@
 #pragma once
-#include "encoding/CompositionFactor.h"
+#include "encoding/FramingGeometry.h"
 #include <array>
 #include <iomanip>
 #include <locale>
@@ -12,6 +12,20 @@ inline std::optional<std::array<double, 4>> compositionCropBounds(int factor100)
     if (!isCompositionFactor(factor100)) return std::nullopt;
     const double margin = double(factor100 - 100) / (2.0 * factor100);
     return std::array<double, 4>{margin, margin, 1.0 - margin, 1.0 - margin};
+}
+
+// Bounds relative to DefaultCropSize, in stored RAW orientation. Both DNG
+// DefaultUserCrop and the existing Camera Raw XMP crop use top,left,bottom,right.
+// Keep the original factor-only path unchanged for older/native captures.
+inline std::optional<std::array<double, 4>> compositionCropBounds(
+        uint32_t width, uint32_t height, uint32_t num, uint32_t den, int factor100) {
+    if (!width || !height) return std::nullopt;
+    const bool validAspect = num > 0 && den > 0 && num <= 10000 && den <= 10000 &&
+        num <= 10u * den && den <= 10u * num;
+    if (!validAspect || uint64_t(width) * den == uint64_t(height) * num)
+        return compositionCropBounds(factor100);
+    const auto r = normalizedFramingRect(width, height, num, den, factor100);
+    return std::array<double, 4>{r.top, r.left, r.bottom, r.right};
 }
 
 // The writer's existing XMP consists of camera attitude, if measured. Add crop

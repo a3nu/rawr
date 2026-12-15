@@ -23,11 +23,19 @@ object CaptureReducer {
                 videoResolution = action.videoResolution,
                 videoFps = action.videoFps.coerceVideoFps(),
                 videoLogEnabled = action.videoLogEnabled,
+                videoAspect = action.videoAspect,
+                photoAspect = action.photoAspect,
+                globalCompositionAspects = action.globalCompositionAspects.sanitized(),
                 selfTimer = action.selfTimer,
+                flashMode = action.flashMode,
                 // A restored preference never resumes a mid-flight countdown.
                 selfTimerRemainingMs = null
             )
         }
+
+        is SetFlashMode -> state.copy(flashMode = action.mode)
+
+        is SetVideoTorch -> state.copy(videoTorch = action.on)
 
         is SetOrientation -> {
             state.copy(orientation = action.value)
@@ -45,6 +53,7 @@ object CaptureReducer {
             state.copy(
                 monitorPanelOpen = !state.monitorPanelOpen,
                 whiteBalancePanelOpen = false,
+                aspectPanelOpen = false,
                 focus = state.focus.copy(selectorOpen = false)
             )
         }
@@ -53,12 +62,31 @@ object CaptureReducer {
             state.copy(
                 whiteBalancePanelOpen = !state.whiteBalancePanelOpen,
                 monitorPanelOpen = false,
+                aspectPanelOpen = false,
+                focus = state.focus.copy(selectorOpen = false)
+            )
+        }
+
+        ToggleAspectPanel -> {
+            if (state.captureMode != CaptureMode.Video) state else state.copy(
+                aspectPanelOpen = !state.aspectPanelOpen,
+                monitorPanelOpen = false,
+                whiteBalancePanelOpen = false,
+                focus = state.focus.copy(selectorOpen = false)
+            )
+        }
+
+        ToggleWhiteBalancePick -> {
+            state.copy(
+                whiteBalancePickArmed = !state.whiteBalancePickArmed,
+                whiteBalancePanelOpen = false,
+                monitorPanelOpen = false,
                 focus = state.focus.copy(selectorOpen = false)
             )
         }
 
         CloseTopBarPanels -> {
-            state.copy(monitorPanelOpen = false, whiteBalancePanelOpen = false)
+            state.copy(monitorPanelOpen = false, whiteBalancePanelOpen = false, aspectPanelOpen = false)
         }
 
         is SetControlSurfaceStyle -> {
@@ -71,6 +99,7 @@ object CaptureReducer {
             } else {
                 state.copy(
                     captureMode = action.mode,
+                    aspectPanelOpen = false,
                     selfTimerRemainingMs = null,
                     selfTimerRunId = state.selfTimerRunId + 1L
                 )
@@ -86,6 +115,10 @@ object CaptureReducer {
             state.copy(videoResolution = state.videoResolution.next())
         }
 
+        CycleCompositionAspect -> if (state.captureMode == CaptureMode.Photo)
+            state.copy(globalCompositionAspects = state.globalCompositionAspects.cycle()) else state
+        is SetPhotoAspect -> state.copy(photoAspect = action.value)
+        is SetVideoAspect -> if (state.captureMode == CaptureMode.Video) state.copy(videoAspect = action.value) else state
         ToggleVideoLog -> if (state.captureMode == CaptureMode.Video) state.copy(videoLogEnabled = !state.videoLogEnabled) else state
 
         CycleVideoFps -> {
@@ -170,18 +203,7 @@ object CaptureReducer {
             state.toggleScope(action.scope)
         }
 
-        ToggleWaveformMode -> {
-            state.copy(
-                waveformMode =
-                    if (state.waveformMode ==
-                        WaveformMode.Luma
-                    ) {
-                        WaveformMode.RgbOverlay
-                    } else {
-                        WaveformMode.Luma
-                    }
-            )
-        }
+        is SetWaveformMode -> state.copy(waveformMode = action.mode)
 
         is ToggleScopeExpanded -> {
             if (action.scope in state.activeScopes) {
@@ -195,7 +217,8 @@ object CaptureReducer {
             state.copy(
                 focus = state.focus.copy(selectorOpen = true),
                 monitorPanelOpen = false,
-                whiteBalancePanelOpen = false
+                whiteBalancePanelOpen = false,
+                aspectPanelOpen = false
             )
         }
 

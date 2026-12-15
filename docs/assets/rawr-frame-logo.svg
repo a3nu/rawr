@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="18 18 72 72" role="img" aria-label="RAWR Frame">
+  <rect x="18" y="18" width="72" height="72" rx="16" fill="#05494D"/>
+  <path d="M33,45 L33,33 L45,33 M63,33 L75,33 L75,45 M75,63 L75,75 L63,75 M45,75 L33,75 L33,63" fill="none" stroke="#FFF7E8" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M43,49 L43,43 L49,43 M59,43 L65,43 L65,49 M65,59 L65,65 L59,65 M49,65 L43,65 L43,59" fill="none" stroke="#FFB000" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M54,52.2 A1.8,1.8 0,1 1,54,55.8 A1.8,1.8 0,1 1,54,52.2 Z" fill="#FFF7E8"/>
+</svg>

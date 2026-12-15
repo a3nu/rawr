@@ -25,7 +25,8 @@ enum class OverlayMode { Peaking, RawHighlights, TonemapShadows, FalseColor }
 
 enum class ScopeType { Waveform, Vectorscope }
 
-enum class WaveformMode { Luma, RgbOverlay }
+// RgbParade: (R, G and B side by side)
+enum class WaveformMode { Luma, RgbOverlay, RgbParade }
 
 enum class TargetStatus { Hidden, Settling, Settled, Failed }
 
@@ -142,6 +143,10 @@ data class CaptureUiState(
     /** Recording frame rate; only 24 and 30 are supported by the native recorder. */
     val videoFps: Int = 30,
     val videoLogEnabled: Boolean = false,
+    /** Cinema/panoramic crop of the recording, kept horizontal in the world. */
+    val videoAspect: com.rawr.camera.video.VideoAspect = com.rawr.camera.video.VideoAspect.Native,
+    /** Photo aspect ratio; crops the JPEG, never the DNG. */
+    val photoAspect: PhotoAspect = PhotoAspect.Native,
     val jpegEnabled: Boolean = true,
     val dngEnabled: Boolean = true,
     val jpegCompositionCrop: Boolean = true,
@@ -175,6 +180,11 @@ data class CaptureUiState(
     val autoWhiteBalanceTemperatureK: Int? = null,
     val autoWhiteBalanceTint: Int? = null,
     val whiteBalancePanelOpen: Boolean = false,
+    /** The aspect ratio palette (video or photo, by capture mode). */
+    val aspectPanelOpen: Boolean = false,
+    /** The flash palette (photo: Off / Auto / On / Torch; video: the torch). */
+    /** WB sampler armed: the next viewfinder tap neutralises that area (Manual WB). */
+    val whiteBalancePickArmed: Boolean = false,
     /** Auto overlays armed by the user; each renders only while its interaction trigger fires. */
     val armedOverlays: Set<OverlayMode> = emptySet(),
     /** Manual exclusive FalseColor, independent of the auto trigger gates. */
@@ -196,6 +206,10 @@ data class CaptureUiState(
     /** Self-timer delay; Off means immediate shutter. Persisted via settings. */
     val selfTimer: com.rawr.camera.settings.model.SelfTimer =
         com.rawr.camera.settings.model.SelfTimer.Off,
+    /** Flash for stills; persisted via settings. */
+    val flashMode: com.rawr.camera.settings.model.FlashMode = com.rawr.camera.settings.model.FlashMode.Off,
+    /** Torch while in video mode; off at each launch. */
+    val videoTorch: Boolean = false,
     /** Remaining countdown in ms while a self-timer run is active; null when idle. */
     val selfTimerRemainingMs: Long? = null,
     /** Monotonic run id; ticks from a stale run are ignored. */
@@ -223,7 +237,9 @@ data class CaptureUiState(
     val compositionSelections: Map<String, com.rawr.camera.settings.model.CompositionPreset> = emptyMap(),
     /** Native kept-area dimensions, not the Compose surface size. */
     val compositionPreviewWidth: Int = 0,
-    val compositionPreviewHeight: Int = 0
+    val compositionPreviewHeight: Int = 0,
+    val globalCompositionAspects: com.rawr.camera.settings.model.GlobalCompositionAspects =
+        com.rawr.camera.settings.model.GlobalCompositionAspects()
 ) {
     /** From the shutter press until the post-shutter frames are in: the user should hold still. */
     val bracketHoldActive: Boolean

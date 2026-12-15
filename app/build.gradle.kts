@@ -28,12 +28,387 @@ val filmAssets = tasks.register<FilmAssetsTask>("generateFilmAssets") {
     sourceFile.set(rootProject.layout.projectDirectory.file("native/spektrafilm/assets/SpektraHanatos2025Spectra.f32"))
     outputDirectory.set(layout.buildDirectory.dir("generated/filmAssets"))
 }
+// The settings search index is generated from the settings sources at build time, so options added to a
+// settings page are searchable with no change elsewhere. It reads every row title literal a settings page shows
+// (title = "...", label = "...", or the first argument of the row composables), follows the calls from each page
+// composable (SettingsSections.kt) and the page links (OpenSection / HubRow / home entries) to build the path.
+abstract class SettingsSearchIndexTask : DefaultTask() {
+    @get:InputDirectory abstract val sourceDirectory: DirectoryProperty
+    @get:OutputDirectory abstract val outputDirectory: DirectoryProperty
+
+    private class Fn(val name: String, val body: String)
+
+    @TaskAction fun generate() {
+        val files = sourceDirectory.get().asFile.walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()
+        val functions = HashMap<String, MutableList<Fn>>()
+        var sectionsSource = ""
+        var modelsSource = ""
+        for (file in files) {
+            val text = stripComments(file.readText())
+            if (file.name == "SettingsSections.kt") sectionsSource = text
+            if (file.name == "SettingsModels.kt") modelsSource = text
+            for (fn in parseFunctions(text)) functions.getOrPut(fn.name) { mutableListOf() }.add(fn)
+        }
+        val sectionTitles = LinkedHashMap<String, String>()
+        Regex("""enum class SettingsSection\(val title: String\)\s*\{([^}]*)\}""").find(modelsSource)?.let { m ->
+            Regex("""(\w+)\("([^"]*)"\)""").findAll(m.groupValues[1]).forEach { sectionTitles[it.groupValues[1]] = it.groupValues[2] }
+        }
+        check(sectionTitles.isNotEmpty()) { "SettingsSection enum not found" }
+        // Page composable of each section: the first call in its `SettingsSection.X -> { ... }` branch.
+        val pageOf = LinkedHashMap<String, String>()
+        Regex("""SettingsSection\.(\w+)\s*->\s*\{\s*(\w+)\(""").findAll(sectionsSource).forEach {
+            pageOf[it.groupValues[1]] = it.groupValues[2]
+        }
+        check(pageOf.isNotEmpty()) { "SettingsSectionContent branches not found" }
+
+        val callRegex = Regex("""\b([A-Za-z_]\w*)\s*(?:<[^<>()]*>)?\s*\(""")
+        fun closure(root: String): List<Fn> {
+            val seen = HashSet<String>()
+            val out = ArrayList<Fn>()
+            val queue = ArrayDeque(listOf(root))
+            while (queue.isNotEmpty()) {
+                val name = queue.removeFirst()
+                if (!seen.add(name)) continue
+                val defs = functions[name] ?: continue
+                for (fn in defs) {
+                    out.add(fn)
+                    callRegex.findAll(fn.body).forEach { call ->
+                        val callee = call.groupValues[1]
+                        // Another page's composable is that page's options, not this one's.
+                        if (callee != name && callee in functions && callee !in pageOf.values) queue.add(callee)
+                    }
+                }
+            }
+            return out
+        }
+
+        val linkRegex = Regex("""SettingsSection\.(\w+)""")
+        val homeRegex = Regex("""SettingsHomeEntry\(\s*SettingsSection\.(\w+)""")
+        val titleRegexes = listOf(
+            Regex("""\b(?:title|label)\s*=\s*"((?:[^"\\$]|\\[^$])*)""""),
+            Regex("""\b(?:[A-Z]\w*Row|SettingsGroup)\(\s*"((?:[^"\\$]|\\[^$])*)"""")
+        )
+
+        // Page paths, breadth first from the home page.
+        val homeBody = functions["SettingsHome"]?.joinToString("\n") { it.body } ?: error("SettingsHome not found")
+        val path = LinkedHashMap<String, List<String>>()
+        val queue = ArrayDeque<String>()
+        homeRegex.findAll(homeBody).forEach { val s = it.groupValues[1]; if (s !in path) { path[s] = listOf(s); queue.add(s) } }
+        val pageFunctions = HashMap<String, List<Fn>>()
+        while (queue.isNotEmpty()) {
+            val section = queue.removeFirst()
+            val page = pageOf[section] ?: continue
+            val fns = closure(page)
+            pageFunctions[section] = fns
+            for (fn in fns) linkRegex.findAll(fn.body).forEach {
+                val target = it.groupValues[1]
+                if (target in sectionTitles && target in pageOf && target !in path) {
+                    path[target] = path.getValue(section) + target
+                    queue.add(target)
+                }
+            }
+        }
+
+        // A row named like a page (a hub's link, a page's own group) is found as that page.
+        val pageTitles = path.keys.map { sectionTitles.getValue(it).lowercase() }.toSet()
+        val rows = LinkedHashSet<List<String>>()
+        for ((section, sections) in path) {
+            val where = sections.joinToString(" › ") { sectionTitles.getValue(it) }
+            rows.add(listOf(sectionTitles.getValue(section), section, sections.dropLast(1).joinToString(" › ") { sectionTitles.getValue(it) }))
+            for (fn in pageFunctions[section].orEmpty()) for (regex in titleRegexes) regex.findAll(fn.body).forEach {
+                val title = it.groupValues[1].trim()
+                // Skips code identifiers (camelCase) and one-letter labels.
+                val identifier = Regex("[a-z]+[A-Z]\\w*").matches(title)
+                if (title.length >= 2 && title.any { c -> c.isLetter() } && !identifier && title.lowercase() !in pageTitles) {
+                    rows.add(listOf(title, section, where))
+                }
+            }
+        }
+
+        val out = StringBuilder()
+        out.append("package com.rawr.camera.settings.ui;\n\n")
+        out.append("// Generated by the generateSettingsSearchIndex task from the settings sources. Do not edit.\n")
+        out.append("final class SettingsSearchIndexData {\n    private SettingsSearchIndexData() {}\n\n")
+        out.append("    /** Rows of {title, SettingsSection name, page path}. */\n")
+        out.append("    static final String[][] ENTRIES = {\n")
+        for (row in rows) out.append("        {").append(row.joinToString(", ") { javaString(it) }).append("},\n")
+        out.append("    };\n}\n")
+        val target = outputDirectory.file("com/rawr/camera/settings/ui/SettingsSearchIndexData.java").get().asFile
+        target.parentFile.mkdirs()
+        target.writeText(out.toString())
+    }
+
+    private fun javaString(value: String): String {
+        val sb = StringBuilder("\"")
+        var i = 0
+        while (i < value.length) {
+            val c = value[i]
+            if (c == '\\' && i + 1 < value.length) {
+                // Kotlin escapes \" \\ \n \t \uXXXX are valid Java; \' too.
+                sb.append(c).append(value[i + 1]); i += 2; continue
+            }
+            if (c.code < 0x20 || c.code > 0x7e) sb.append(String.format("\\u%04x", c.code)) else sb.append(c)
+            i++
+        }
+        return sb.append('"').toString()
+    }
+
+    private fun stripComments(text: String): String {
+        val sb = StringBuilder(text.length)
+        var i = 0
+        var inString = false
+        while (i < text.length) {
+            val c = text[i]
+            if (inString) {
+                sb.append(c)
+                if (c == '\\' && i + 1 < text.length) { sb.append(text[i + 1]); i += 2; continue }
+                if (c == '"') inString = false
+                i++
+                continue
+            }
+            if (c == '"') { inString = true; sb.append(c); i++; continue }
+            if (c == '/' && i + 1 < text.length && text[i + 1] == '/') {
+                while (i < text.length && text[i] != '\n') i++
+                continue
+            }
+            if (c == '/' && i + 1 < text.length && text[i + 1] == '*') {
+                val end = text.indexOf("*/", i + 2)
+                i = if (end < 0) text.length else end + 2
+                continue
+            }
+            sb.append(c)
+            i++
+        }
+        return sb.toString()
+    }
+
+    // Index just past the string starting at [start] (a '"'), skipping templates such as "${if (a) "x" else "y"}".
+    private fun skipString(text: String, start: Int): Int {
+        val raw = text.startsWith("\"\"\"", start)
+        var i = start + if (raw) 3 else 1
+        while (i < text.length) {
+            val c = text[i]
+            if (!raw && c == '\\') { i += 2; continue }
+            if (raw && text.startsWith("\"\"\"", i)) return i + 3
+            if (!raw && c == '"') return i + 1
+            if (c == '$' && i + 1 < text.length && text[i + 1] == '{') { i = skipBlock(text, i + 1); continue }
+            i++
+        }
+        return text.length
+    }
+
+    // Index just past the block whose opening bracket is at [open].
+    private fun skipBlock(text: String, open: Int): Int {
+        val opening = text[open]
+        val closing = if (opening == '{') '}' else ')'
+        var depth = 0
+        var i = open
+        while (i < text.length) {
+            val c = text[i]
+            when {
+                c == '"' -> { i = skipString(text, i); continue }
+                c == '\'' && i + 2 < text.length -> {
+                    // Char literal: '{', '"', '\n'.
+                    val end = text.indexOf('\'', i + if (text[i + 1] == '\\') 3 else 2)
+                    if (end in (i + 2)..(i + 8)) { i = end + 1; continue }
+                }
+                c == opening -> depth++
+                c == closing -> { depth--; if (depth == 0) return i + 1 }
+            }
+            i++
+        }
+        return text.length
+    }
+
+    private fun parseFunctions(text: String): List<Fn> {
+        val out = ArrayList<Fn>()
+        val header = Regex("""\bfun\s+(?:<[^>]*>\s*)?(?:[\w.]+\.)?(\w+)\s*\(""")
+        var from = 0
+        while (true) {
+            val m = header.find(text, from) ?: break
+            val paramsEnd = skipBlock(text, m.range.last)
+            var i = paramsEnd
+            // Skip a return type up to the body.
+            while (i < text.length && text[i] != '{' && text[i] != '=' && text[i] != '\n') i++
+            if (i < text.length && text[i] == '{') {
+                val end = skipBlock(text, i)
+                out.add(Fn(m.groupValues[1], text.substring(i, end)))
+                from = i + 1 // nested local functions are found too
+            } else {
+                from = paramsEnd
+            }
+        }
+        return out
+    }
+}
+val settingsSearchIndex = tasks.register<SettingsSearchIndexTask>("generateSettingsSearchIndex") {
+    sourceDirectory.set(layout.projectDirectory.dir("src/main/kotlin/com/rawr/camera/settings"))
+    outputDirectory.set(layout.buildDirectory.dir("generated/settingsSearch"))
+}
+// The UI language template (assets/i18n/template.json) is generated from the UI sources at build
+// time: every plain string literal that reads as UI text, with an empty value. An exported language file starts
+// from it, so texts added later show up for translators with no change here.
+abstract class I18nTemplateTask : DefaultTask() {
+    @get:InputFiles abstract val sourceDirectories: ConfigurableFileCollection
+    @get:OutputDirectory abstract val outputDirectory: DirectoryProperty
+
+    private class Lexer(val src: String) {
+        val out = ArrayList<String>()
+        private val n = src.length
+
+        /** Code from [start]; with [toBrace] stops after the `}` that closes a `${` template. */
+        fun code(start: Int, toBrace: Boolean): Int {
+            var i = start
+            var depth = 0
+            while (i < n) {
+                val c = src[i]
+                when {
+                    src.startsWith("//", i) -> i = src.indexOf('\n', i).let { if (it < 0) n else it }
+                    src.startsWith("/*", i) -> i = src.indexOf("*/", i + 2).let { if (it < 0) n else it + 2 }
+                    c == '\'' -> {
+                        var j = i + 1
+                        j += if (j < n && src[j] == '\\') 2 else 1
+                        while (j < n && src[j] != '\'') j++
+                        i = j + 1
+                    }
+                    src.startsWith("\"\"\"", i) -> i = chain(i + 3, raw = true)
+                    c == '"' -> i = chain(i + 1, raw = false)
+                    c == '{' -> { depth++; i++ }
+                    c == '}' -> {
+                        if (toBrace && depth == 0) return i + 1
+                        depth--
+                        i++
+                    }
+                    else -> i++
+                }
+            }
+            return i
+        }
+
+        /** A literal and its `+ "..."` continuations, joined into the one text the UI shows. */
+        private fun chain(start: Int, raw: Boolean): Int {
+            var (i, text) = string(start, raw)
+            while (true) {
+                var j = i
+                while (j < n && src[j].isWhitespace()) j++
+                if (j >= n || src[j] != '+') break
+                var k = j + 1
+                while (k < n && src[k].isWhitespace()) k++
+                if (!src.startsWith("\"", k) || src.startsWith("\"\"\"", k)) break
+                val (end, next) = string(k + 1, raw = false)
+                i = end
+                text = if (text == null || next == null) null else text + next
+            }
+            text?.let(out::add)
+            return i
+        }
+
+        /** Returns the end index and the text, or null for a string template. */
+        private fun string(start: Int, raw: Boolean): Pair<Int, String?> {
+            val text = StringBuilder()
+            var template = false
+            var i = start
+            while (i < n) {
+                val c = src[i]
+                if (raw && src.startsWith("\"\"\"", i)) {
+                    var j = i + 3
+                    while (j < n && src[j] == '"') j++
+                    text.append(src, i, j - 3)
+                    return j to text.toString().takeUnless { template }
+                }
+                if (!raw && c == '\\' && i + 1 < n) {
+                    val e = src[i + 1]
+                    if (e == 'u' && i + 5 < n) {
+                        text.append(src.substring(i + 2, i + 6).toInt(16).toChar())
+                        i += 6
+                    } else {
+                        text.append(when (e) { 'n' -> '\n'; 't' -> '\t'; else -> e })
+                        i += 2
+                    }
+                    continue
+                }
+                if (!raw && c == '"') return i + 1 to text.toString().takeUnless { template }
+                if (c == '$' && i + 1 < n && src[i + 1] == '{') {
+                    template = true
+                    i = code(i + 2, toBrace = true)
+                    continue
+                }
+                if (c == '$' && i + 1 < n && (src[i + 1].isLetter() || src[i + 1] == '_')) {
+                    template = true
+                    i++
+                    while (i < n && (src[i].isLetterOrDigit() || src[i] == '_')) i++
+                    continue
+                }
+                text.append(c)
+                i++
+            }
+            return i to null
+        }
+    }
+
+    private val identifier = Regex("[a-z0-9_.:/\\-]+")
+    private val word = Regex("[A-Za-z0-9_]+")
+    private val letters = Regex("[A-Za-z]{2}")
+    private val format = Regex("%[-0-9.]*[dfsx]")
+    private val skippedPrefixes = listOf("com.", "android.", "org.", "http", "image/", "application/", "/", "#",
+        "Rounded.", "Outlined.", "Filled.", "AutoMirrored.", "precision ", "uniform")
+
+    private fun isUiText(s: String): Boolean =
+        s.length >= 2 && letters.containsMatchIn(s) && !identifier.matches(s) &&
+            !(word.matches(s) && ('_' in s || (s[0].isLowerCase() && s.any { it.isUpperCase() }))) &&
+            skippedPrefixes.none { s.startsWith(it) } && !format.containsMatchIn(s) &&
+            !('\n' in s && ('{' in s || ';' in s))
+
+    private fun quote(s: String): String {
+        val b = StringBuilder("\"")
+        for (c in s) {
+            when {
+                c == '"' -> b.append("\\\"")
+                c == '\\' -> b.append("\\\\")
+                c == '\n' -> b.append("\\n")
+                c == '\t' -> b.append("\\t")
+                c < ' ' -> b.append(String.format("\\u%04x", c.code))
+                else -> b.append(c)
+            }
+        }
+        return b.append('"').toString()
+    }
+
+    @TaskAction fun generate() {
+        val keys = sortedSetOf<String>()
+        sourceDirectories.files.sortedBy { it.path }.forEach { dir ->
+            dir.walkTopDown().filter { it.isFile && it.extension == "kt" }.sortedBy { it.path }.forEach { file ->
+                val lexer = Lexer(file.readText())
+                lexer.code(0, toBrace = false)
+                lexer.out.filterTo(keys, ::isUiText)
+            }
+        }
+        val target = outputDirectory.file("i18n/template.json").get().asFile
+        target.parentFile.mkdirs()
+        target.writeText(
+            keys.joinToString(",\n", prefix = "{\n\"@note\": \"Generated from the UI sources. Do not edit.\",\n", postfix = "\n}\n") {
+                quote(it) + ": \"\""
+            }
+        )
+    }
+}
+val i18nTemplate = tasks.register<I18nTemplateTask>("generateI18nTemplate") {
+    sourceDirectories.from(
+        layout.projectDirectory.dir("src/main/kotlin/com/rawr/camera/settings"),
+        layout.projectDirectory.dir("src/main/kotlin/com/rawr/camera/ui"),
+        layout.projectDirectory.dir("src/main/kotlin/com/rawr/camera/model"),
+        layout.projectDirectory.dir("src/main/kotlin/com/rawr/camera/i18n")
+    )
+    outputDirectory.set(layout.buildDirectory.dir("generated/i18nTemplate"))
+}
 androidComponents {
     onVariants(selector().withBuildType("debug")) { variant ->
         variant.outputs.forEach { it.versionName.set(debugVersionName) }
     }
     onVariants { variant ->
         variant.sources.assets?.addGeneratedSourceDirectory(filmAssets, FilmAssetsTask::outputDirectory)
+        variant.sources.java?.addGeneratedSourceDirectory(settingsSearchIndex, SettingsSearchIndexTask::outputDirectory)
+        variant.sources.assets?.addGeneratedSourceDirectory(i18nTemplate, I18nTemplateTask::outputDirectory)
     }
 }
 
@@ -49,8 +424,8 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += "arm64-v8a" }
         targetSdk = 36
-        versionCode = 30
-        versionName = "0.2.1"
+        versionCode = 31
+        versionName = "0.3.0"
     }
 
     ndkVersion = "29.0.14206865"

@@ -65,7 +65,7 @@ class PersistentSettingsController(
             is RevertFilmPreset, is UpdateFilmPreset, is ImportFilmPreset -> reduceFilmSettings(state, action)
 
             is SetMultiframeChromaDenoise, is SetMultiframeRextureNativeRgb, is SetMultiframeRextureDetailRestore, is SetMultiframeRextureGrain,
-            is SetMultiframeRextureLongFrame, is SetMultiframeCpuAlign, is SetMultiframeBaseFrameMode, is SetMultiframeNumericValue,
+            is SetMultiframeRextureLongFrame, is SetMultiframeQuadMerge, is SetMultiframeCpuAlign, is SetMultiframeBaseFrameMode, is SetMultiframeNumericValue,
             is SetMultiframeMergeAlgorithm -> reduceMultiframeSettings(state, action)
 
             is SetPhotoDenoiseEnabled, is SetPhotoDenoiseStrength, is SetPhotoDenoiseDetail,
@@ -99,6 +99,13 @@ class PersistentSettingsController(
             is SetPersistZslRingEnabled, is SetPersistZslRingOnShutterEnabled -> reduceAppSettings(state, action)
 
             is SetChoice -> reduceChoiceSettings(state, action)
+
+            is SetCompositionAspectPreset -> state.withValues(state.values.copy(
+                globalCompositionAspects = state.values.globalCompositionAspects.withPreset(action.index, action.aspect)))
+            is RemoveCompositionAspectPreset -> state.withValues(state.values.copy(
+                globalCompositionAspects = state.values.globalCompositionAspects.withoutPreset(action.index)))
+            is MoveCompositionAspectPreset -> state.withValues(state.values.copy(
+                globalCompositionAspects = state.values.globalCompositionAspects.movePreset(action.from, action.to)))
 
             is SetSelfTimer, is SetLocationTagging, is SetOisPreference,
             is SetAntiFlicker, is SetExposureStep,

@@ -12,7 +12,7 @@ class ControlArrangementTest {
     @Test fun defaultsKeepTodaysButtons() {
         val a = ControlArrangement.Default
         assertEquals(CaptureElement.ExposureMode, a.element(photo, ControlSlot.ShutterLeftTop))
-        assertEquals(CaptureElement.FilmSim, a.element(photo, ControlSlot.ShutterRightBottom))
+        assertEquals(CaptureElement.CompositionAspect, a.element(photo, ControlSlot.ShutterRightBottom))
         assertEquals(CaptureElement.VideoFps, a.element(video, ControlSlot.ShutterRightBottom))
         assertEquals(CaptureElement.WhiteBalance, a.element(video, ControlSlot.CameraRowStart))
         assertEquals(listOf(DrawerPage.Exposure, DrawerPage.Image, DrawerPage.Tools), a.topDrawer)
@@ -20,11 +20,21 @@ class ControlArrangementTest {
     }
 
     @Test fun placingAnElementThatSitsElsewhereSwapsTheTwoSlots() {
-        val a = ControlArrangement.Default.assign(photo, ControlSlot.ShutterLeftTop, CaptureElement.FilmSim)
-        assertEquals(CaptureElement.FilmSim, a.element(photo, ControlSlot.ShutterLeftTop))
+        val a = ControlArrangement.Default.assign(photo, ControlSlot.ShutterLeftTop, CaptureElement.CompositionAspect)
+        assertEquals(CaptureElement.CompositionAspect, a.element(photo, ControlSlot.ShutterLeftTop))
         assertEquals(CaptureElement.ExposureMode, a.element(photo, ControlSlot.ShutterRightBottom))
         // Video is a separate arrangement.
         assertEquals(ControlArrangement.DefaultVideo, a.video)
+    }
+
+    @Test fun oldDefaultMigratesButCustomLayoutsAndFilmRemainAvailable() {
+        val legacy = ControlArrangement.Default.assign(photo, ControlSlot.ShutterRightBottom, CaptureElement.FilmSim)
+        fun old(a: ControlArrangement) = a.encode().replace("\"version\":2", "\"version\":1")
+        assertEquals(ControlArrangement.Default, ControlArrangement.decode(old(legacy)))
+        val customised = legacy.assign(photo, ControlSlot.CameraRowEnd, CaptureElement.Grid)
+        assertEquals(customised, ControlArrangement.decode(old(customised)))
+        assertEquals(legacy, ControlArrangement.decode(legacy.encode()))
+        assertSame(ControlArrangement.Default, ControlArrangement.Default.assign(video, ControlSlot.ShutterRightBottom, CaptureElement.CompositionAspect))
     }
 
     @Test fun placingIntoAnEmptySlotMovesTheElement() {
@@ -58,6 +68,20 @@ class ControlArrangementTest {
             .movePage(DrawerPage.Look, null)
         assertEquals(a, ControlArrangement.decode(a.encode()))
         assertEquals(emptyList(), ControlArrangement.decode(a.encode()).bottomDrawer)
+    }
+
+    @Test fun theLookStripIsOffByDefaultAndSurvivesEncoding() {
+        assertEquals(false, ControlArrangement.Default.lookStrip)
+        val on = ControlArrangement.Default.copy(lookStrip = true)
+        assertEquals(true, ControlArrangement.decode(on.encode()).lookStrip)
+        // Saves from before the strip have no key.
+        assertEquals(false, ControlArrangement.decode("""{"top":["tools"],"bottom":[]}""").lookStrip)
+    }
+
+    @Test fun theBottomDrawerHeightSurvivesEncodingAndDefaultsToNone() {
+        assertEquals(0, ControlArrangement.Default.bottomDrawerHeight)
+        assertEquals(380, ControlArrangement.decode(ControlArrangement.Default.copy(bottomDrawerHeight = 380).encode()).bottomDrawerHeight)
+        assertEquals(0, ControlArrangement.decode("""{"top":["tools"],"bottom":[]}""").bottomDrawerHeight)
     }
 
     @Test fun decodeDropsUnknownAndMisplacedEntries() {

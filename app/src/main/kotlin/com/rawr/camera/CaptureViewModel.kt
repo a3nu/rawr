@@ -119,7 +119,7 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
     val controller: CaptureScreenController =
         NativeCaptureScreenController(
             previewCoordinator,
-            onCaptureQueued = stillCaptureCoordinator::enqueueCapture,
+            onFramedCaptureQueued = stillCaptureCoordinator::enqueueCapture,
             compositionConfig = { id -> latestSettings.effectiveLensProfiles(DeviceLensDefaults.lenses)
                 .firstOrNull { it.enabled && it.name == id }?.image?.compositionCrop },
             onCompositionSelectionsChanged = ::persistCompositionSelections,
@@ -201,6 +201,17 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
                 controller.dispatch(preferences)
                 settingsSync.updatePreviewCrop(controller.state.value.captureMode, controller.state.value.videoResolution)
             }
+        }
+        viewModelScope.launch {
+            // Only video aspect changes the preview crop and prewarm. Photo framing is draw-only.
+            controller.state.map { it.videoAspect }.distinctUntilChanged().collect {
+                if (!videoSelectionLocked())
+                    settingsSync.updatePreviewCrop(controller.state.value.captureMode, controller.state.value.videoResolution)
+            }
+        }
+        viewModelScope.launch {
+            controller.state.map { listOf(it.captureMode, it.flashMode, it.videoTorch, it.selectedLensId) }
+                .distinctUntilChanged().collect { settingsSync.updateFlash(controller.state.value) }
         }
         viewModelScope.launch {
             settingsEditor.values.map { it.toRenderProfileQuickState() }.distinctUntilChanged().collect {

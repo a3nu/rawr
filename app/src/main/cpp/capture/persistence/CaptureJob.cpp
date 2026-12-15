@@ -73,8 +73,11 @@ constexpr uint64_t acquisitionMagicV20 = 0x524157524a4f4214ull;
 constexpr uint64_t magicV21 = 0x524157524a4f4215ull;
 constexpr uint64_t acquisitionMagicV22 = 0x524157524a4f4216ull;
 // v23/v24 append JPEG composition intent; earlier journals keep full-frame JPEGs.
-constexpr uint64_t magic = 0x524157524a4f4217ull;
-constexpr uint64_t acquisitionMagic = 0x524157524a4f4218ull;
+constexpr uint64_t magicV23 = 0x524157524a4f4217ull;
+constexpr uint64_t acquisitionMagicV24 = 0x524157524a4f4218ull;
+// v25/v26 append independent shutter-time output aspects.
+constexpr uint64_t magic = 0x524157524a4f4219ull;
+constexpr uint64_t acquisitionMagic = 0x524157524a4f421aull;
 constexpr uint64_t acquisitionPrefixBytes = 2 * (sizeof(uint32_t) + sizeof(uint64_t));
 std::mutex acquisitionMutex;
 constexpr uint64_t footer = 0x434f4d4d49545445ull;
@@ -263,7 +266,7 @@ struct Reader {
         }
     }
     // Merge algorithm, HDR+ strength, tile size, the bracket fields and the
-    // long-frame/headroom fields and the Rexture detail-restoration flag and the CPU-alignment mode were appended to MultiframeTuning without a
+    // long-frame/headroom fields and the Rexture detail-restoration flag, the CPU-alignment mode and the quad merge were appended to MultiframeTuning without a
     // journal bump; older jobs carry a shorter prefix (88 bytes: before the merge algorithm,
     // 96: before the tile size, 100: before the bracket fields, 108: before
     // the long-frame fields, read as legacy dark-frame captures; 124: before the detail restoration, read as on).
@@ -293,7 +296,10 @@ struct Reader {
         constexpr uint32_t kBeforeCpuAlignBytes = kBeforeDetailRestoreBytes + sizeof(uint32_t);
         static_assert(offsetof(multiframe::MultiframeTuning, cpuAlignMode) == kBeforeCpuAlignBytes,
                       "MultiframeTuning journal CPU-alignment layout");
-        if (n != sizeof(v) && n != kBeforeCpuAlignBytes && n != kPrefixBytes && n != kBeforeTileBytes && n != kBeforeBracketBytes &&
+        constexpr uint32_t kBeforeQuadBytes = kBeforeCpuAlignBytes + sizeof(uint32_t);
+        static_assert(offsetof(multiframe::MultiframeTuning, quadMerge) == kBeforeQuadBytes,
+                      "MultiframeTuning journal quad-merge layout");
+        if (n != sizeof(v) && n != kBeforeQuadBytes && n != kBeforeCpuAlignBytes && n != kPrefixBytes && n != kBeforeTileBytes && n != kBeforeBracketBytes &&
             n != kBeforeLongFrameBytes && n != kBeforeCurveShareBytes && n != kBeforeDetailRestoreBytes)
             throw std::runtime_error("capture_job_tuning_schema_mismatch");
         v = {};
@@ -505,6 +511,8 @@ void writeHeader(Writer& w, CaptureJob& job) {
     w(job.dng.gps);
     w(job.dng.compositionFactor100, job.mergedDng.compositionFactor100);
     w(job.jpeg.output.compositionFactor100);
+    w(job.dng.aspectNum, job.dng.aspectDen, job.mergedDng.aspectNum, job.mergedDng.aspectDen,
+      job.jpeg.output.aspectNum, job.jpeg.output.aspectDen);
 }
 // The context fields predate the lens profile ones; put the job's back on every frame.
 void attachLensProfile(CaptureJob& job, const std::optional<geometry::LensDistortionModel>& distortion,
@@ -576,6 +584,35 @@ void AcquiredRawJournal::append(const uint8_t* pixels, size_t size) {
     }
     std::lock_guard<std::mutex> lock(mutex_);
     ++count_;
+}
+void AcquiredRawJournal::readAt(uint32_t index, uint64_t offset, void* out, size_t size) {
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (path_.empty() || index >= count_ || offset + size > bytes_)
+            throw std::runtime_error("capture_job_acquisition_read_invalid");
+    }
+    auto* bytes = static_cast<uint8_t*>(out);
+    for (size_t done = 0; done < size;) {
+        const auto n = pread(fd_.get(), bytes + done, size - done, acquisitionPrefixBytes + index * bytes_ + offset + done);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) throw std::runtime_error("capture_job_acquisition_read_failed");
+        done += size_t(n);
+    }
+}
+void AcquiredRawJournal::writeAt(uint32_t index, uint64_t offset, const void* in, size_t size) {
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (path_.empty() || index >= count_ || offset + size > bytes_)
+            throw std::runtime_error("capture_job_acquisition_write_invalid");
+    }
+    const auto* bytes = static_cast<const uint8_t*>(in);
+    for (size_t done = 0; done < size;) {
+        const auto n =
+            pwrite(fd_.get(), bytes + done, size - done, acquisitionPrefixBytes + index * bytes_ + offset + done);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) throw std::runtime_error("capture_job_acquisition_write_failed");
+        done += size_t(n);
+    }
 }
 void AcquiredRawJournal::commit(const std::string& path, CaptureJob& job) {
     if (path_.empty() || !job.multiframe || payloadSize(job) != bytes_ || count_ != expected_ ||
@@ -789,10 +826,11 @@ CaptureJob loadImpl(const std::string& path,
     RetiredDenoise retired{};
     uint64_t version = 0;
     r(version);
-    const bool acquisition = version == acquisitionMagic || version == acquisitionMagicV22 || version == acquisitionMagicV20 || version == acquisitionMagicV18 || version == acquisitionMagicV16 ||
+    const bool acquisition = version == acquisitionMagic || version == acquisitionMagicV24 || version == acquisitionMagicV22 || version == acquisitionMagicV20 || version == acquisitionMagicV18 || version == acquisitionMagicV16 ||
                              version == acquisitionMagicV14 || version == acquisitionMagicV12 ||
                              version == acquisitionMagicV10;
-    const bool hasJpegComposition = version == magic || version == acquisitionMagic;
+    const bool hasCompositionAspect = version == magic || version == acquisitionMagic;
+    const bool hasJpegComposition = hasCompositionAspect || version == magicV23 || version == acquisitionMagicV24;
     const bool hasComposition = hasJpegComposition || version == magicV21 || version == acquisitionMagicV22;
     const bool hasGps = hasComposition || version == magicV19 || version == acquisitionMagicV20;
     const bool hasMirror = hasGps || version == magicV17 || version == acquisitionMagicV18;
@@ -862,6 +900,10 @@ CaptureJob loadImpl(const std::string& path,
             r(job.dng.compositionFactor100, job.mergedDng.compositionFactor100);
         }
         if (hasJpegComposition) r(job.jpeg.output.compositionFactor100);
+        if (hasCompositionAspect) {
+            r(job.dng.aspectNum, job.dng.aspectDen, job.mergedDng.aspectNum, job.mergedDng.aspectDen,
+              job.jpeg.output.aspectNum, job.jpeg.output.aspectDen);
+        }
     } else {
         readLegacyJob(r, job);
         if (version == magicV4 || version == magicV3 || version == magicV2)

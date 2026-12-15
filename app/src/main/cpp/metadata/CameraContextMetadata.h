@@ -75,6 +75,7 @@ struct CameraContextMetadata {
     // Photo frames are reduced to a quarter of the pixels at ingress (LensRoute::photoReduced); only with
     // photoCfaBlock 4. Reduced frames are Bayer in quarter-DN units: levels are scaled by 4 (reduction x4 sum).
     bool photoReduced = false;
+    bool photoHalf = false;       // Bayer resampled to half its pixels, codes kept (LensRoute::photoHalf)
     bool photoReduced25 = false;  // smaller reduced size: Bayer 3x bin (22 MP), 4x4 resampled to 25 MP (LensRoute::photoReduced25)
     bool photoPhaseFit = false;
     // Photo contexts pin their original base-stream layout for a HAL binned-corner fallback.
@@ -82,7 +83,7 @@ struct CameraContextMetadata {
     std::shared_ptr<const CameraContextMetadata> binnedFallbackContext;
     // imaging::CfaRemosaicQuality for live frames (ingress) and single stills.
     uint32_t cfaLiveQuality = 1;
-    uint32_t cfaPhotoQuality = 3;  // CameraRoute::photoRemosaic (3 Detail, 4 Detail+: Detail and the thin-feature stage)
+    uint32_t cfaPhotoQuality = 3;  // CameraRoute::photoRemosaic (3 Detail, 4 Detail+: Detail and the chroma stage)
     int32_t lensFacing = -1;
     std::array<float, 4> baselineBlackLevelPhysicalRggb{0, 0, 0, 0};
     float baselineWhiteLevel = 0.0f;
@@ -115,6 +116,8 @@ struct CameraContextMetadata {
     std::shared_ptr<const color::DcpProfile> dcpProfile;
     bool hasFlashInfoAvailable = false;
     bool flashInfoAvailable = false;
+    // FLASH_INFO_STRENGTH_MAXIMUM_LEVEL (0 / 1 = the torch has a single brightness).
+    std::int32_t flashStrengthMaxLevel = 0;
     // SENSOR_INFO_TIMESTAMP_SOURCE: REALTIME stamps frames in CLOCK_BOOTTIME,
     // UNKNOWN in CLOCK_MONOTONIC.
     bool sensorTimestampRealtime = false;
