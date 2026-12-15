@@ -23,7 +23,7 @@ internal class CaptureSettingsSync(
     private val latestSettings: () -> SettingsValues,
     private val previewCoordinator: RawPreviewCoordinator,
     private val controller: CaptureScreenController,
-    private val onCompositionMemoryEnabled: () -> Unit = {}
+    private val onCompositionSelectionsReconciled: () -> Unit = {}
 ) {
     private val bindings = mutableListOf<suspend () -> Unit>()
     private var firstApplies = 0
@@ -78,19 +78,24 @@ internal class CaptureSettingsSync(
         // the user's own switches, and replaying one could undo a newer switch.
         // Native falls back to the first lens if this one left the profile.
         syncStream(values.map { it.lastLensId }.take(1)) { id -> id?.let(previewCoordinator::selectLens) }
-        // Restore before native startup, then save the current session when the option is enabled.
-        // Do not replay saved selections on each settings update.
+        // Restore once, then reconcile session selections against edited lens profiles.
+        // Never replay saved selections after startup.
         var firstCompositionMemory = true
-        syncSetting({ it.rememberCompositionSelections }) { enabled ->
-            if (firstCompositionMemory) {
-                firstCompositionMemory = false
-                if (enabled) {
-                    val settings = latestSettings()
-                    controller.dispatch(RestoreCompositionSelections(
-                        settings.validCompositionSelections(settings.lastCompositionSelections, DeviceLensDefaults.lenses)
-                    ))
-                }
-            } else if (enabled) onCompositionMemoryEnabled()
+        syncSetting({ it.lensProfiles to it.rememberCompositionSelections }) { (profiles, enabled) ->
+            val settings = latestSettings().copy(lensProfiles = profiles)
+            val first = firstCompositionMemory
+            firstCompositionMemory = false
+            val current = controller.state.value.compositionSelections
+            val candidate = if (first && enabled)
+                settings.lastCompositionSelections else current
+            val valid = settings.validCompositionSelections(candidate, DeviceLensDefaults.lenses)
+
+            if (valid != current)
+                controller.dispatch(RestoreCompositionSelections(valid))
+
+            // Persist reconciled selections, including removal of stale saved entries.
+            if (enabled && (!first || valid != settings.lastCompositionSelections))
+                onCompositionSelectionsReconciled()
         }
         syncSetting({ it.antiFlicker }) {
             previewCoordinator.setAntibandingMode(com.rawr.camera.settings.model.antibandingModeFor(it))

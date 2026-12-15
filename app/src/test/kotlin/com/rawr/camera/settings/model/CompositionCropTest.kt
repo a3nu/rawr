@@ -61,6 +61,44 @@ class CompositionCropTest {
     }
 
     @Test
+    fun reconciledSelectionsCannotResurrectDeletedOrDisabledPresets() {
+        val selected = CompositionPreset(125, "44")
+        val other = CompositionPreset(150, "53")
+        val crop = CompositionCrop(true, listOf(selected, other))
+        val lens = LensProfile("35", "3").image {
+            copy(compositionCrop = crop)
+        }
+        val secondLens = lens.copy(name = "85")
+        val values = SettingsCatalog.initialState().values.copy(
+            lensProfiles = listOf(lens, secondLens)
+        )
+        val remembered = mapOf("35" to selected, "85" to other)
+
+        fun reconcile(config: CompositionCrop, selections: Map<String, CompositionPreset>):
+            Map<String, CompositionPreset> {
+            val edited = lens.image { copy(compositionCrop = config) }
+            return values.copy(lensProfiles = listOf(edited, secondLens))
+                .validCompositionSelections(selections, emptyList())
+        }
+
+        assertEquals(remembered, reconcile(crop.copy(
+            presets = crop.presets.reversed()), remembered))
+        assertEquals(remembered, reconcile(crop.copy(
+            presets = listOf(selected, other.copy(label = "Changed"))), remembered))
+
+        for (edited in listOf(
+            crop.copy(enabled = false),
+            crop.copy(presets = listOf(other)),
+            crop.copy(presets = listOf(selected.copy(label = "Renamed"), other)),
+            crop.copy(presets = listOf(selected.copy(factor100 = 130), other))
+        )) {
+            val cleared = reconcile(edited, remembered)
+            assertEquals(mapOf("85" to other), cleared)
+            assertEquals(cleared, reconcile(crop, cleared))
+        }
+    }
+
+    @Test
     fun savedSelectionsMatchExactEnabledPresetRatherThanPosition() {
         val selected = CompositionPreset(105, "36.75")
         val other = CompositionPreset(150, "52.5")

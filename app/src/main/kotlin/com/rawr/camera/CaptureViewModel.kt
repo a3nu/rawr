@@ -149,7 +149,7 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
     private val settingsSync by lazy {
         com.rawr.camera.integration.CaptureSettingsSync(
             viewModelScope, settingsEditor.values, { latestSettings }, previewCoordinator, controller,
-            onCompositionMemoryEnabled = { persistCompositionSelections(controller.state.value.compositionSelections) }
+            onCompositionSelectionsReconciled = { persistCompositionSelections(controller.state.value.compositionSelections) }
         )
     }
 
