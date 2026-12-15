@@ -69,7 +69,7 @@ class LensProfileCodecTest {
         val first = CompositionPreset(125, "44")
         val second = CompositionPreset(150, "53")
         val lens = LensProfile("35", "3").image {
-            copy(compositionCrop = CompositionCrop(true, listOf(first, first, second)))
+            copy(compositionCrop = CompositionCrop(true, listOf(first, first.copy(label = "Alternate"), second)))
         }
         val encoded = LensProfileCodec.encode(listOf(lens))
         val expected = CompositionCrop(true, listOf(first, second))

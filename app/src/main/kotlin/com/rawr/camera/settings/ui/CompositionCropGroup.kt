@@ -43,7 +43,7 @@ internal fun CompositionCropGroup(crop: CompositionCrop, onChange: (CompositionC
         val parsed = parseCompositionFactor(factor)
         val duplicate = parsed != null &&
             crop.presets.filterIndexed { i, _ -> i != index }.any { preset ->
-                preset.factor100 == parsed && preset.label == label.trim()
+                preset.factor100 == parsed
             }
         fun move(to: Int) {
             if (existing == null || to !in crop.presets.indices) return
@@ -65,7 +65,7 @@ internal fun CompositionCropGroup(crop: CompositionCrop, onChange: (CompositionC
                         modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag(lensEditorTag("composition_factor")))
                     if (duplicate) {
                         Text(
-                            "An identical composition preset already exists.",
+                            "A preset with this crop factor already exists.",
                             color = MaterialTheme.colorScheme.error
                         )
                     }

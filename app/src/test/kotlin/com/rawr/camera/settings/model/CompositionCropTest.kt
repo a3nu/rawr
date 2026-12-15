@@ -22,7 +22,7 @@ class CompositionCropTest {
         assertTrue(CompositionCrop(true, listOf(preset, preset)).problems().isNotEmpty())
         assertTrue(CompositionCrop(true, listOf(
             preset, preset.copy(label = "Alternate")
-        )).problems().isEmpty())
+        )).problems().isNotEmpty())
         assertTrue(CompositionCrop(true, listOf(
             preset, preset.copy(factor100 = 150)
         )).problems().isEmpty())

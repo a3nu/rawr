@@ -681,7 +681,7 @@ internal object LensProfileCodec {
                 val preset = presets.getJSONObject(index)
                 require(preset.get("label") is String)
                 CompositionPreset(integer(preset, "factor100"), preset.getString("label"))
-            }.distinct() // Preserve order while repairing legacy duplicate presets.
+            }.distinctBy { it.factor100 } // Preserve order while repairing duplicate factors.
         )
         require(crop.problems().isEmpty())
         return crop

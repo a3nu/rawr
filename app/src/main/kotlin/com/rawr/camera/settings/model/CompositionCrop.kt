@@ -39,8 +39,8 @@ data class CompositionCrop(
     fun problems(): List<String> = buildList {
         if (presets.size > 3) add("At most three composition presets are supported")
         if (enabled && presets.isEmpty()) add("Add a composition preset or disable composition crops")
-        if (presets.distinct().size != presets.size)
-            add("Composition presets must not be identical")
+        if (presets.distinctBy { it.factor100 }.size != presets.size)
+            add("Composition crop factors must be unique")
         presets.forEachIndexed { index, p ->
             if (p.factor100 !in COMPOSITION_FACTOR_RANGE) add("Preset ${index + 1}: factor must be $compositionFactorRangeLabel")
             if (p.label.isBlank() || p.label.length > 12) add("Preset ${index + 1}: label must be 1–12 characters")
