@@ -45,6 +45,23 @@ class LensProfileCodecTest {
     private val photo8160 = PhotoStreamSettings(RawStreamChoice(RawStreamFormat.Raw16, 8160, 6144))
 
     @Test
+    fun disabledCompositionPresetsRoundTrip() {
+        val preset = CompositionPreset(150, "53", enabled = false)
+        val lens = LensProfile("35", "3").image {
+            copy(compositionCrop = CompositionCrop(true, listOf(preset)))
+        }
+        roundTrips(lens)
+
+        val encoded = JSONObject(LensProfileCodec.encode(listOf(lens)))
+        encoded.getJSONArray("lenses").getJSONObject(0)
+            .getJSONObject("image").getJSONObject("compositionCrop")
+            .getJSONArray("presets").getJSONObject(0).remove("enabled")
+
+        val restored = LensProfileCodec.decodeBackup(encoded.toString()).single()
+        assertEquals(preset.copy(enabled = true), restored.image.compositionCrop.presets.single())
+    }
+
+    @Test
     fun compositionSettingsRoundTripWithoutChangingNativeRoute() {
         val base = LensProfile("35", "3")
         val crop = CompositionCrop(true, listOf(CompositionPreset(127, "44.5"), CompositionPreset(143, "50"),

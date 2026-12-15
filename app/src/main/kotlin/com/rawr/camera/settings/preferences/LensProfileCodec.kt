@@ -663,7 +663,8 @@ internal object LensProfileCodec {
     private fun encodeComposition(crop: CompositionCrop): JSONObject = JSONObject()
         .put("enabled", crop.enabled)
         .put("presets", JSONArray().apply {
-            crop.presets.forEach { put(JSONObject().put("factor100", it.factor100).put("label", it.label)) }
+            crop.presets.forEach { put(JSONObject().put("factor100", it.factor100)
+                .put("label", it.label).put("enabled", it.enabled)) }
         })
 
     private fun decodeComposition(o: JSONObject): CompositionCrop {
@@ -680,7 +681,8 @@ internal object LensProfileCodec {
             presets = (0 until presets.length()).map { index ->
                 val preset = presets.getJSONObject(index)
                 require(preset.get("label") is String)
-                CompositionPreset(integer(preset, "factor100"), preset.getString("label"))
+                CompositionPreset(integer(preset, "factor100"), preset.getString("label"),
+                    preset.optBoolean("enabled", true))
             }.distinctBy { it.factor100 } // Preserve order while repairing duplicate factors.
         )
         require(crop.problems().isEmpty())

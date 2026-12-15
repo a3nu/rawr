@@ -21,7 +21,8 @@ enum class CompositionAspectChoice(val id: String, val label: String, val width:
 data class CompositionAspect(
     val choice: CompositionAspectChoice = CompositionAspectChoice.Native,
     val customWidth: Int = 4,
-    val customHeight: Int = 3
+    val customHeight: Int = 3,
+    val enabled: Boolean = true
 ) {
     val isNative: Boolean get() = choice == CompositionAspectChoice.Native
     val isValid: Boolean get() = choice != CompositionAspectChoice.Custom ||
@@ -74,13 +75,18 @@ data class GlobalCompositionAspects(
     fun sanitized(): GlobalCompositionAspects {
         val valid = presets.take(MAX_PRESETS).withIndex().filter { it.value.isValid && !it.value.isNative }
         return copy(presets = valid.map { it.value },
-            selectedIndex = valid.indexOfFirst { it.index + 1 == selectedIndex } + 1)
+            selectedIndex = valid.indexOfFirst {
+                it.index + 1 == selectedIndex && it.value.enabled
+            } + 1)
     }
 
     val active: CompositionAspect get() = sanitized().let { it.presets.getOrNull(it.selectedIndex - 1) ?: CompositionAspect() }
 
     fun cycle(): GlobalCompositionAspects = sanitized().let {
-        it.copy(selectedIndex = (it.selectedIndex + 1) % (it.presets.size + 1))
+        val next = it.presets.indices.firstOrNull { index ->
+            index + 1 > it.selectedIndex && it.presets[index].enabled
+        }
+        it.copy(selectedIndex = if (next == null) 0 else next + 1)
     }
 
     /** Edit an existing row or append at the end, never exceeding three. */
@@ -90,7 +96,7 @@ data class GlobalCompositionAspects(
         val next = clean.presets.toMutableList().apply {
             if (index == size) add(aspect) else this[index] = aspect
         }
-        return clean.copy(presets = next)
+        return clean.copy(presets = next).sanitized()
     }
 
     fun withoutPreset(index: Int): GlobalCompositionAspects {

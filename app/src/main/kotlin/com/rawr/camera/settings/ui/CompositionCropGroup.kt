@@ -20,16 +20,38 @@ import com.rawr.camera.settings.model.*
 internal fun CompositionCropGroup(crop: CompositionCrop, onChange: (CompositionCrop) -> Unit) {
     // -1 = add a new preset; null = no dialog.
     var editing by remember { mutableStateOf<Int?>(null) }
-    SettingsGroup(title = "Composition crop", description = "Non-destructive photo framelines. The full RAW is retained.") {
+    SettingsGroup(title = "Composition crop", description = "Non-destructive photo framelines. The full RAW is retained. " +
+        "Drag to reorder, uncheck to disable, tap to edit.") {
         SettingsSwitchRow("Enable composition crops", crop.enabled, testTag = lensEditorTag("composition_enabled")) {
             onChange(crop.copy(enabled = it))
         }
         if (crop.enabled) {
-            crop.presets.forEachIndexed { index, preset ->
-                SettingDivider()
-                SettingsRow("Preset ${index + 1}", "${preset.label} · ${formatCompositionFactor(preset.factor100)}×",
-                    testTag = lensEditorTag("composition_preset_$index"), onClick = { editing = index })
-            }
+            SettingDivider()
+            ReorderablePresetList(
+                presets = crop.presets,
+                title = { it.label },
+                subtitle = { "${formatCompositionFactor(it.factor100)}×" },
+                isEnabled = { it.enabled },
+                rowTag = { lensEditorTag("composition_preset_$it") },
+                onMove = { from, to ->
+                    val next = crop.presets.toMutableList().apply {
+                        add(to, removeAt(from))
+                    }
+                    onChange(crop.copy(presets = next))
+                },
+                onEnabledChange = { index, enabled ->
+                    val next = crop.presets.toMutableList().apply {
+                        this[index] = this[index].copy(enabled = enabled)
+                    }
+                    onChange(crop.copy(presets = next))
+                },
+                onEdit = { editing = it },
+                onDelete = { index ->
+                    val next = crop.presets.filterIndexed { i, _ -> i != index }
+                    onChange(crop.copy(presets = next,
+                        enabled = crop.enabled && next.isNotEmpty()))
+                }
+            )
             SettingDivider()
             SettingsRow("Add crop preset", "${crop.presets.size}/3", enabled = crop.presets.size < 3,
                 testTag = lensEditorTag("composition_add"), onClick = { editing = -1 })
@@ -45,12 +67,6 @@ internal fun CompositionCropGroup(crop: CompositionCrop, onChange: (CompositionC
             crop.presets.filterIndexed { i, _ -> i != index }.any { preset ->
                 preset.factor100 == parsed
             }
-        fun move(to: Int) {
-            if (existing == null || to !in crop.presets.indices) return
-            val next = crop.presets.toMutableList().apply { add(to, removeAt(index)) }
-            onChange(crop.copy(presets = next))
-            editing = null
-        }
         AlertDialog(
             onDismissRequest = { editing = null },
             title = { Text(if (existing == null) "Add composition" else "Edit composition") },
@@ -69,23 +85,15 @@ internal fun CompositionCropGroup(crop: CompositionCrop, onChange: (CompositionC
                             color = MaterialTheme.colorScheme.error
                         )
                     }
-                    if (existing != null) {
-                        TextButton(onClick = { move(index - 1) }, enabled = index > 0,
-                            modifier = Modifier.testTag(lensEditorTag("composition_move_up"))) { Text("Move earlier") }
-                        TextButton(onClick = { move(index + 1) }, enabled = index < crop.presets.lastIndex,
-                            modifier = Modifier.testTag(lensEditorTag("composition_move_down"))) { Text("Move later") }
-                        TextButton(onClick = {
-                            val next = crop.presets.filterIndexed { i, _ -> i != index }
-                            onChange(crop.copy(presets = next, enabled = crop.enabled && next.isNotEmpty()))
-                            editing = null
-                        }, modifier = Modifier.testTag(lensEditorTag("composition_remove"))) { Text("Remove preset") }
-                    }
+
                 }
             },
             confirmButton = {
                 TextButton(enabled = parsed != null && label.isNotBlank() && label.length <= 12 && !duplicate,
                     modifier = Modifier.testTag(lensEditorTag("composition_save")), onClick = {
-                        val preset = CompositionPreset(requireNotNull(parsed), label.trim())
+                        val preset = CompositionPreset(
+                            requireNotNull(parsed), label.trim(), existing?.enabled ?: true
+                        )
                         val next = crop.presets.toMutableList()
                         if (existing == null) next.add(preset) else next[index] = preset
                         onChange(crop.copy(presets = next))

@@ -125,14 +125,25 @@ private fun GlobalAspectPresetGroup(value: GlobalCompositionAspects, dispatch: S
     val aspects = value.sanitized()
     val presets = aspects.presets
     var editing by remember { mutableStateOf<Int?>(null) }
-    SettingsGroup(title = "Aspect ratio", description = "Cycle through Native and up to three photo presets.") {
+    SettingsGroup(title = "Aspect ratio", description = "Cycle through Native and up to three photo presets. " +
+        "Drag to reorder, uncheck to disable, tap to edit.") {
         SettingsRow("Native", "Full sensor (fixed)")
-        presets.forEachIndexed { index, aspect ->
-            SettingDivider()
-            SettingsRow("Preset ${index + 1}", aspect.label,
-                testTag = SettingsTestTags.row("DisplayControls", "aspect_preset_${index + 1}"),
-                onClick = { editing = index })
-        }
+        SettingDivider()
+        ReorderablePresetList(
+            presets = presets,
+            title = { it.label },
+            isEnabled = { it.enabled },
+            rowTag = { SettingsTestTags.row("DisplayControls", "aspect_preset_${it + 1}") },
+            onMove = { from, to ->
+                dispatch.invoke(MoveCompositionAspectPreset(from, to))
+            },
+            onEnabledChange = { index, enabled ->
+                dispatch.invoke(SetCompositionAspectPreset(index,
+                    presets[index].copy(enabled = enabled)))
+            },
+            onEdit = { editing = it },
+            onDelete = { dispatch.invoke(RemoveCompositionAspectPreset(it)) }
+        )
         SettingDivider()
         SettingsRow("Add aspect ratio preset", "${presets.size}/${GlobalCompositionAspects.MAX_PRESETS}",
             enabled = presets.size < GlobalCompositionAspects.MAX_PRESETS,
@@ -175,14 +186,7 @@ private fun GlobalAspectPresetGroup(value: GlobalCompositionAspects, dispatch: S
                             if (!next.isValid) Text(tr("Use whole numbers 1–10000, within 1:10–10:1."),
                                 color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                         }
-                        if (!adding) {
-                            TextButton(onClick = { dispatch.invoke(MoveCompositionAspectPreset(index, index - 1)); editing = null },
-                                enabled = index > 0, modifier = Modifier.testTag("${tag}_move_up")) { Text(tr("Move earlier")) }
-                            TextButton(onClick = { dispatch.invoke(MoveCompositionAspectPreset(index, index + 1)); editing = null },
-                                enabled = index < presets.lastIndex, modifier = Modifier.testTag("${tag}_move_down")) { Text(tr("Move later")) }
-                            TextButton(onClick = { dispatch.invoke(RemoveCompositionAspectPreset(index)); editing = null },
-                                modifier = Modifier.testTag("${tag}_remove")) { Text(tr("Remove preset")) }
-                        }
+
                     }
                 },
                 confirmButton = { TextButton(enabled = next.isValid && !next.isNative,

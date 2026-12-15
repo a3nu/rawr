@@ -6,7 +6,11 @@ internal val compositionFactorRangeLabel: String
     get() = "${formatCompositionFactor(COMPOSITION_FACTOR_RANGE.first)}–${formatCompositionFactor(COMPOSITION_FACTOR_RANGE.last)}"
 
 /** Non-destructive composition only. Factors are exact hundredths; 100 is native. */
-data class CompositionPreset(val factor100: Int = 150, val label: String = "") {
+data class CompositionPreset(
+    val factor100: Int = 150,
+    val label: String = "",
+    val enabled: Boolean = true
+) {
     val factor: Double get() = factor100 / 100.0
     val margin: Double get() = (1.0 - 1.0 / factor) / 2.0
 }
@@ -55,7 +59,7 @@ internal fun SettingsValues.validCompositionSelections(
     val lenses = effectiveLensProfiles(deviceDefaults).filter { it.enabled }.associateBy { it.name }
     return selections.filter { (id, preset) ->
         val crop = lenses[id]?.image?.compositionCrop
-        crop != null && crop.enabled && crop.problems().isEmpty() && preset in crop.presets
+        crop != null && crop.enabled && crop.problems().isEmpty() && preset.enabled && preset in crop.presets
     }
 }
 

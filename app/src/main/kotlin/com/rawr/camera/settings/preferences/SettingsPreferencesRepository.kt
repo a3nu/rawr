@@ -964,7 +964,10 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         fun decodeSlot(index: Int): CompositionAspect? {
             val slot = obj.optJSONObject("slot${index + 1}") ?: return null
             val choice = CompositionAspectChoice.fromId(slot.opt("choice") as? String)
-            val aspect = CompositionAspect(choice, slot.opt("width") as? Int ?: 0, slot.opt("height") as? Int ?: 0)
+            val aspect = CompositionAspect(choice,
+                slot.opt("width") as? Int ?: 0,
+                slot.opt("height") as? Int ?: 0,
+                slot.optBoolean("enabled", true))
             return aspect.takeIf { it.isValid && !it.isNative }
         }
         val selected = obj.opt("selectedIndex") as? Int ?: fallback.selectedIndex
@@ -985,7 +988,8 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
             put("selectedIndex", clean.selectedIndex)
             clean.presets.forEachIndexed { index, aspect ->
                 put("slot${index + 1}", JSONObject().put("choice", aspect.choice.id)
-                    .put("width", aspect.customWidth).put("height", aspect.customHeight))
+                    .put("width", aspect.customWidth).put("height", aspect.customHeight)
+                    .put("enabled", aspect.enabled))
             }
         }.toString()
     }

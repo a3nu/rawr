@@ -4,6 +4,33 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CompositionAspectTest {
+    @Test fun disabledAspectsAreSkippedAndDoNotResurrect() {
+        val original = GlobalCompositionAspects(selectedIndex = 2)
+        val disabled = original.withPreset(1, original.presets[1].copy(enabled = false))
+        assertTrue(disabled.active.isNative)
+        assertEquals(3, disabled.presets.size)
+        assertFalse(disabled.presets[1].enabled)
+
+        val first = disabled.cycle()
+        assertEquals(1, first.selectedIndex)
+        val second = first.cycle()
+        assertEquals(3, second.selectedIndex)
+        assertEquals(0, second.cycle().selectedIndex)
+
+        val moved = second.movePreset(2, 0)
+        assertEquals(second.active, moved.active)
+        assertEquals(1, moved.selectedIndex)
+
+        val restored = disabled.withPreset(1, original.presets[1])
+        assertTrue(restored.active.isNative)
+
+        val allDisabled = original.copy(
+            presets = original.presets.map { it.copy(enabled = false) }
+        ).sanitized()
+        assertEquals(3, allDisabled.presets.size)
+        assertEquals(allDisabled, allDisabled.cycle())
+    }
+
     @Test fun defaultsAndCycle() {
         var settings = GlobalCompositionAspects()
         assertTrue(settings.active.isNative)

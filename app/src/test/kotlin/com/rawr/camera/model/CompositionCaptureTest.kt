@@ -59,6 +59,22 @@ class CompositionCaptureTest {
         assertEquals(3, CaptureReducer.reduce(dngOnly, action).globalCompositionAspects.selectedIndex)
     }
 
+    @Test fun disabledCompositionPresetsAreSkipped() {
+        val lens = initial.selectedLensId
+        val filtered = config.copy(presets = config.presets.mapIndexed { i, p ->
+            p.copy(enabled = i != 1)
+        })
+        val first = initial.cycleComposition(lens, filtered)
+        assertEquals(config.presets[0], first.compositionPreset(lens, filtered))
+        val second = first.cycleComposition(lens, filtered)
+        assertEquals(config.presets[2], second.compositionPreset(lens, filtered))
+        assertEquals(initial, second.cycleComposition(lens, filtered))
+
+        val disabled = config.copy(presets = config.presets.map { it.copy(enabled = false) })
+        assertEquals(initial, initial.cycleComposition(lens, disabled))
+        assertNull(first.compositionPreset(lens, disabled))
+    }
+
     @Test fun cyclesInConfiguredOrderWithoutChangingLensOrOtherState() {
         var state = initial
         for (preset in config.presets) {

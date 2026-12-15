@@ -12,7 +12,7 @@ internal fun CaptureUiState.compositionAvailable(): Boolean {
 }
 
 internal fun CompositionCrop.availablePresets(): List<CompositionPreset> =
-    if (enabled && problems().isEmpty()) presets else emptyList()
+    if (enabled && problems().isEmpty()) presets.filter { it.enabled } else emptyList()
 
 internal fun CaptureUiState.compositionPreset(lensId: String, config: CompositionCrop?): CompositionPreset? =
     if (compositionAvailable()) compositionSelections[lensId]?.takeIf { it in config?.availablePresets().orEmpty() }

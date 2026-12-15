@@ -27,6 +27,17 @@ class CompositionAppearancePreferencesTest {
         assertEquals(defaults.lensProfiles, restored.lensProfiles)
     }
 
+    @Test fun disabledAspectPresetsRoundTrip() {
+        val defaults = SettingsCatalog.initialState().values
+        val repository = SettingsPreferencesRepository(
+            ApplicationProvider.getApplicationContext<Context>(), defaults)
+        val original = GlobalCompositionAspects()
+        val aspects = original.withPreset(1, original.presets[1].copy(enabled = false))
+        val restored = repository.decodeBackup(
+            repository.encodeForBackup(defaults.copy(globalCompositionAspects = aspects)))!!
+        assertEquals(aspects, restored.globalCompositionAspects)
+    }
+
     @Test fun orderedAndEmptyAspectListsRoundTrip() {
         val defaults = SettingsCatalog.initialState().values
         val repository = SettingsPreferencesRepository(ApplicationProvider.getApplicationContext<Context>(), defaults)
