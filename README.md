@@ -14,7 +14,7 @@ Requires RAW camera access and compatible Vulkan hardware.
 RAWR Frame has diverged from upstream's photo aspect-ratio implementation. It maintains
 its own unified aspect-ratio, focal-length crop and frameline engine, while selectively
 integrating upstream imaging, processing, performance, compatibility and stability improvements.
-The imaging baseline for v0.3.0 is upstream [22cbde26](https://github.com/adityawarmanfw/rawr/commit/22cbde26811045c5001f379c4889e93fe59d6142),
+The imaging baseline for v0.3.1 is upstream [22cbde26](https://github.com/adityawarmanfw/rawr/commit/22cbde26811045c5001f379c4889e93fe59d6142),
 including Quad Merge and its dotted-edge fix.
 
 This fork focuses on still photography only. Upstream video code and changes are retained
@@ -23,33 +23,49 @@ by RAWR Frame. For video use, prefer the original RAWR project.
 
 ## Composition features
 
-- Native sensor aspect plus zero to three global, reorderable aspect-ratio presets;
+- Native sensor aspect plus zero to three global aspect-ratio presets;
   standard ratios, XPan (65:24), and custom width:height. Defaults: 3:2, 1:1 and 16:9.
-- Up to three configurable crop presets per lens, with custom labels and multipliers
+- Up to three configurable crop presets per lens, with custom labels and unique multipliers
   from 1.05× to 2.00× in 0.01× increments. Aspect and focal-length crop are independent
   and combine into one composition window.
+- Both preset lists support drag-to-reorder, individual enable/disable, editing and deletion.
+  Only enabled presets participate in capture cycling. Native framing remains always available.
 - Full-sensor viewfinder with global frameline styles (solid, dotted, dashed, corners,
   classic, ticks, hybrid or none), six colours, three thicknesses, and outside dimming
   from 0% to 100% in 5% increments (minimum 15% when framelines are hidden).
 - Full-frame or crop-aligned grid, optional per-lens composition memory, and persistent
-  global aspect selection. Full settings backup/import includes the aspect presets,
-  their ordering and custom values.
+  global aspect selection. Settings backup/import preserves preset ordering,
+  individual enabled states and custom values.
 - Reversible DNG composition through `DefaultUserCrop` and Camera Raw XMP metadata,
   retaining the available RAW pixels and physical focal length metadata.
 - Optional physical JPEG crop with matching Ultra HDR gain map. Stride-aware encoding
   avoids allocating an additional full-sized cropped image buffer.
 - Separate application identity and launcher icon; install alongside official RAWR builds.
 
+## Capture controls
+
+- Configurable Fn1 and Fn2 shortcuts beside the shutter button, assignable to Multi,
+  Aspect Ratio, Level, Film or None.
+- Long-press shortcuts to navigate directly to their relevant settings.
+- Two electronic level styles: the original RAWR level and a compact Horizon level
+  with independent roll and pitch alignment indicators.
+- The Level shortcut cycles between Off, Original and Horizon.
+- Double-tap composition cycling works with both individual and grouped lenses.
+
 ## How to use
 
-1. In **Settings → Display & Controls → Aspect ratio**, add, edit, remove or reorder up to
-   three aspect presets. Tap the aspect button beside the shutter to cycle through Native
-   and the configured presets.
+1. In **Settings → Display & Controls → Aspect ratio**, configure up to three aspect presets.
+   Drag to reorder, uncheck to temporarily disable, or tap a preset to edit it.
+   Tap the Aspect Ratio shortcut to cycle through Native and enabled presets.
 2. Long-press a lens button, enable **Composition crop**, and configure its crop presets
-   and labels. Double-tap the active lens to cycle through native 1× and its presets.
-3. In **Display & Controls**, adjust framelines, grid alignment and optional per-lens
-   composition memory. The selected global aspect persists across lens changes and relaunches.
-4. In **JPEG** settings, use **Crop JPEG to framelines** (on by default) to control JPEG cropping.
+   and labels. Double-tap the active lens to cycle through native 1× and enabled presets.
+   On grouped lenses, a single tap on the active lens opens its variants.
+3. In **Display & Controls**, configure Fn1/Fn2 shortcuts, electronic level style,
+   framelines, grid alignment and optional per-lens composition memory.
+   The selected global aspect persists across lens changes and relaunches.
+4. Long-press a shortcut to open its relevant settings. Assigning a function already
+   placed elsewhere in the capture layout swaps the two controls.
+5. In **JPEG** settings, use **Crop JPEG to framelines** (on by default) to control JPEG cropping.
 
 | Photo output | JPEG cropping on | JPEG cropping off |
 | --- | --- | --- |
