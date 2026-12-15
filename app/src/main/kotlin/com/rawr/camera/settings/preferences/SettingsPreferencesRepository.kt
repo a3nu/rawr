@@ -527,6 +527,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
                 dimPercent = p[Keys.compositionDimming] ?: d.compositionAppearance.dimPercent
             ).sanitized(),
             levelMeterEnabled = p[Keys.levelMeterEnabled] ?: d.levelMeterEnabled,
+            levelMeterStyle = enumOrDefault(p[Keys.levelMeterStyle], d.levelMeterStyle),
             armedOverlays = decodeArmedOverlays(p, d.armedOverlays),
             falseColorManual = p[Keys.falseColorManual] ?: d.falseColorManual,
             activeScopes = decodeScopes(p[Keys.activeScopes], d.activeScopes),
@@ -759,6 +760,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         // Placing the DCP element on the capture screen replaced this switch.
         p.remove(Keys.showDcpQuickSelect)
         p[Keys.levelMeterEnabled] = v.levelMeterEnabled
+        p[Keys.levelMeterStyle] = v.levelMeterStyle.name
         // Blank (not absent) = all off, so a non-empty default can't come back.
         p[Keys.armedOverlays] = v.armedOverlays.map { it.name }.distinct().sorted().joinToString(",")
         p[Keys.falseColorManual] = v.falseColorManual
@@ -1114,6 +1116,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         val compositionDimming = intPreferencesKey("composition_outside_dimming")
         val showDcpQuickSelect = booleanPreferencesKey("capture_show_dcp_quick_select")
         val levelMeterEnabled = booleanPreferencesKey("capture_level_meter")
+        val levelMeterStyle = stringPreferencesKey("frame_level_meter_style")
         val overlayMode = stringPreferencesKey("capture_overlay_mode")
         val armedOverlays = stringPreferencesKey("capture_armed_overlays")
         val falseColorManual = booleanPreferencesKey("capture_false_color_manual")

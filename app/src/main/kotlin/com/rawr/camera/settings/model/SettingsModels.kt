@@ -648,6 +648,8 @@ data class SettingsValues(
     /** Capture-screen DCP shortcut next to the lens selector. */
     /** Horizon/level overlay on the capture viewfinder. */
     val levelMeterEnabled: Boolean = false,
+    val levelMeterStyle: com.rawr.camera.model.LevelMeterStyle =
+        com.rawr.camera.model.LevelMeterStyle.Original,
     // Preview-only look-stage (tonemap or film) downsample divisor, 1..4.
     // Film always runs at 2 or more. Never touches stills, video, or EXIF.
     val viewfinderDivisor: Int = 2,

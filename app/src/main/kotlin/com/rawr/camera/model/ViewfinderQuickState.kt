@@ -52,6 +52,7 @@ data class ViewfinderQuickState(
     val captureSharpening: com.rawr.camera.settings.model.CaptureSharpeningLevel? = null,
     val dcps: List<DcpQuickState> = emptyList(),
     val levelMeterEnabled: Boolean = false,
+    val levelMeterStyle: LevelMeterStyle = LevelMeterStyle.Original,
     /** Recording locks the rail like it locks the render profile. */
     val locked: Boolean = false,
     val lensVariants: Map<String, String> = emptyMap(),
@@ -83,6 +84,7 @@ internal fun SettingsValues.toViewfinderQuickState(
         compositionAppearance = compositionAppearance,
         dcps = (lensProfiles ?: deviceDefaults).map { DcpQuickState(it.name, it.image.availableDcps, it.image.dcp?.file) },
         levelMeterEnabled = levelMeterEnabled,
+        levelMeterStyle = levelMeterStyle,
         rawrAe = rawrAe,
         deviceAe = DeviceAeQuickState(autoMinFpsId, maxPostGainId, highlightProtection, aePriorityDisabled),
         antiFlicker = antiFlicker,

@@ -26,6 +26,7 @@ import androidx.compose.ui.util.lerp
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
+import com.rawr.camera.model.LevelMeterStyle
 import com.rawr.camera.ui.CaptureTestTags
 import com.rawr.camera.ui.LocalCaptureHaptics
 import com.rawr.camera.ui.rememberLevelReading
@@ -67,7 +68,10 @@ private const val BUBBLE_ALPHA = .45f
  * bubble's meaning cross-fades to the tilt, over 60 to 75 degrees of elevation.
  */
 @Composable
-internal fun LevelMeterOverlay(modifier: Modifier = Modifier) {
+internal fun LevelMeterOverlay(
+    modifier: Modifier = Modifier,
+    style: LevelMeterStyle = LevelMeterStyle.Original
+) {
     val reading = rememberLevelReading()
     LockHaptic(reading)
     // Recomposes only when the phone crosses between portrait and landscape, not at sensor rate.
@@ -80,7 +84,12 @@ internal fun LevelMeterOverlay(modifier: Modifier = Modifier) {
     Box(modifier.testTag(CaptureTestTags.LEVEL_METER)) {
         Canvas(Modifier.matchParentSize()) {
             val r = reading.value ?: return@Canvas
-            drawLevel(r, landscapeBlend.value)
+            when {
+                style == LevelMeterStyle.Horizon && !r.flat ->
+                    drawHorizon(r, LevelGreen, LevelWhite, LevelShadow)
+                else ->
+                    drawLevel(r, landscapeBlend.value)
+            }
         }
     }
 }

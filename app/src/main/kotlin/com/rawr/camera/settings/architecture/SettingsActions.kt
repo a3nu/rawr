@@ -76,6 +76,10 @@ data class SetViewfinderDivisor(val divisor: Int) : SettingsApplicationAction
 
 data class SetLevelMeter(val enabled: Boolean) : SettingsApplicationAction
 
+data class SetLevelMeterStyle(
+    val value: com.rawr.camera.model.LevelMeterStyle
+) : SettingsApplicationAction
+
 data class SetColorRenderProfile(val value: ColorRenderProfile) : SettingsApplicationAction
 
 data class SelectUserLutProfile(val profileId: String) : SettingsApplicationAction

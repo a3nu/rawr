@@ -80,5 +80,8 @@ internal fun reduceCaptureSettings(
     is SetLevelMeter -> {
         state.withValues(state.values.copy(levelMeterEnabled = action.enabled))
     }
+    is SetLevelMeterStyle -> {
+        state.withValues(state.values.copy(levelMeterStyle = action.value))
+    }
     else -> error("Unsupported capture settings action: $action")
 }

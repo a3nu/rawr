@@ -90,7 +90,10 @@ internal fun CaptureViewfinder(
         GridOverlay(state.grid, Modifier.matchParentSize(), clearCenter = quick.levelMeterEnabled,
             composition = if (quick.compositionGridInside && framing.isActive) framing else null,
             rawWidth = state.compositionPreviewWidth, rawHeight = state.compositionPreviewHeight)
-        if (quick.levelMeterEnabled) LevelMeterOverlay(Modifier.matchParentSize())
+        if (quick.levelMeterEnabled) LevelMeterOverlay(
+            modifier = Modifier.matchParentSize(),
+            style = quick.levelMeterStyle
+        )
 
         var viewfinderSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
         // Focus selector swaps the bottom slot to focus controls instead of

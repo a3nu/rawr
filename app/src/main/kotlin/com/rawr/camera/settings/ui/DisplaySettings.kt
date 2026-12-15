@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import com.rawr.camera.model.ControlSurfaceStyle
 import com.rawr.camera.model.GridMode
+import com.rawr.camera.model.LevelMeterStyle
 import com.rawr.camera.settings.architecture.*
 import com.rawr.camera.settings.model.*
 
@@ -42,9 +43,19 @@ internal fun DisplayControlsSettings(state: SettingsUiState, dispatch: SettingsD
             SettingsSwitchRow(
                 title = "Level meter",
                 checked = state.values.levelMeterEnabled,
-                supportingText = "Horizon line for tilt, a pitch gauge for up/down, and a bubble level when the camera points at the sky or ground.",
+                supportingText = "Show roll and pitch alignment in the viewfinder.",
                 testTag = SettingsTestTags.row("DisplayControls", "level_meter")
             ) { dispatch.invoke(SetLevelMeter(it)) }
+            SettingDivider()
+            DropdownChoiceRow(
+                "Level style",
+                state.values.levelMeterStyle,
+                LevelMeterStyle.entries,
+                { it.name },
+                testTag = SettingsTestTags.row("DisplayControls", "level_meter_style")
+            ) {
+                dispatch.invoke(SetLevelMeterStyle(it))
+            }
             SettingDivider()
             ViewfinderResolutionRow(state.values.viewfinderDivisor) { dispatch.invoke(SetViewfinderDivisor(it)) }
             SettingDivider()
