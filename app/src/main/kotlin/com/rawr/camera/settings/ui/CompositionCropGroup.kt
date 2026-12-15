@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -40,6 +41,10 @@ internal fun CompositionCropGroup(crop: CompositionCrop, onChange: (CompositionC
         var label by remember(index) { mutableStateOf(existing?.label.orEmpty()) }
         var factor by remember(index) { mutableStateOf(formatCompositionFactor(existing?.factor100 ?: 150)) }
         val parsed = parseCompositionFactor(factor)
+        val duplicate = parsed != null &&
+            crop.presets.filterIndexed { i, _ -> i != index }.any { preset ->
+                preset.factor100 == parsed && preset.label == label.trim()
+            }
         fun move(to: Int) {
             if (existing == null || to !in crop.presets.indices) return
             val next = crop.presets.toMutableList().apply { add(to, removeAt(index)) }
@@ -58,6 +63,12 @@ internal fun CompositionCropGroup(crop: CompositionCrop, onChange: (CompositionC
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true,
                         isError = parsed == null,
                         modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag(lensEditorTag("composition_factor")))
+                    if (duplicate) {
+                        Text(
+                            "An identical composition preset already exists.",
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
                     if (existing != null) {
                         TextButton(onClick = { move(index - 1) }, enabled = index > 0,
                             modifier = Modifier.testTag(lensEditorTag("composition_move_up"))) { Text("Move earlier") }
@@ -72,7 +83,7 @@ internal fun CompositionCropGroup(crop: CompositionCrop, onChange: (CompositionC
                 }
             },
             confirmButton = {
-                TextButton(enabled = parsed != null && label.isNotBlank() && label.length <= 12,
+                TextButton(enabled = parsed != null && label.isNotBlank() && label.length <= 12 && !duplicate,
                     modifier = Modifier.testTag(lensEditorTag("composition_save")), onClick = {
                         val preset = CompositionPreset(requireNotNull(parsed), label.trim())
                         val next = crop.presets.toMutableList()

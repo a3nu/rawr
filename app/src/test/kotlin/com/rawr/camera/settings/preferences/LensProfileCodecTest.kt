@@ -65,6 +65,21 @@ class LensProfileCodecTest {
     }
 
     @Test
+    fun legacyDuplicateCompositionPresetsAreDeduplicated() {
+        val first = CompositionPreset(125, "44")
+        val second = CompositionPreset(150, "53")
+        val lens = LensProfile("35", "3").image {
+            copy(compositionCrop = CompositionCrop(true, listOf(first, first, second)))
+        }
+        val encoded = LensProfileCodec.encode(listOf(lens))
+        val expected = CompositionCrop(true, listOf(first, second))
+        assertEquals(expected,
+            LensProfileCodec.decode(encoded)!!.single().image.compositionCrop)
+        assertEquals(expected,
+            LensProfileCodec.decodeBackup(encoded).single().image.compositionCrop)
+    }
+
+    @Test
     fun smallCompositionFactorsRoundTripWithoutChangingNativeRoute() {
         val base = LensProfile("35", "3")
         for (factor in 105..109) {

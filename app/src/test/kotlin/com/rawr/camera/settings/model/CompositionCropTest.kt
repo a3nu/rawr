@@ -17,6 +17,18 @@ class CompositionCropTest {
     }
 
     @Test
+    fun duplicatePresetsAreRejected() {
+        val preset = CompositionPreset(125, "44")
+        assertTrue(CompositionCrop(true, listOf(preset, preset)).problems().isNotEmpty())
+        assertTrue(CompositionCrop(true, listOf(
+            preset, preset.copy(label = "Alternate")
+        )).problems().isEmpty())
+        assertTrue(CompositionCrop(true, listOf(
+            preset, preset.copy(factor100 = 150)
+        )).problems().isEmpty())
+    }
+
+    @Test
     fun presetValidation() {
         assertTrue(CompositionCrop().problems().isEmpty())
         val valid = CompositionCrop(true, listOf(CompositionPreset(127, "44.5")))
