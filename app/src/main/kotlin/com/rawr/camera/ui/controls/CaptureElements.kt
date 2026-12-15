@@ -48,6 +48,8 @@ import com.rawr.camera.model.LevelMeterStyle
 import com.rawr.camera.model.HighlightQuickMode
 import com.rawr.camera.model.ViewfinderQuickState
 import com.rawr.camera.model.WhiteBalanceMode
+import com.rawr.camera.model.compositionAvailable
+import com.rawr.camera.model.compositionFraming
 import com.rawr.camera.settings.model.AutoKeyExposure
 import com.rawr.camera.settings.model.CaptureSharpeningLevel
 import com.rawr.camera.settings.model.RawrMetering
@@ -238,20 +240,30 @@ internal fun ElementButton(element: CaptureElement, context: ElementContext, mod
         CaptureElement.Multiframe -> MultiframeToggle(state, dispatch, context.onOpenMultiframeSettings, modifier)
         CaptureElement.FilmSim -> FilmSimToggle(state, dispatch, context.onOpenFilmSimSettings, modifier)
         CaptureElement.CompositionAspect -> {
-            val aspect = state.globalCompositionAspects.active
+            val available = state.compositionAvailable()
+            val aspect = state.compositionFraming(state.selectedLensId, null).aspect
             val label = aspect.captureLabel(state.compositionPreviewWidth, state.compositionPreviewHeight)
             CaptureButton(
                 tag = tag,
-                description = "Aspect ratio: $label. Tap to cycle. Hold for settings.",
+                description = if (available)
+                    "Aspect ratio: $label. Tap to cycle. Hold for settings."
+                else
+                    "Aspect ratio: $label. Composition unavailable. Hold for settings.",
                 modifier = modifier,
-                onClick = { dispatch(CycleCompositionAspect) },
+                onClick = { if (available) dispatch(CycleCompositionAspect) },
                 onHold = {
                     context.onOpenDisplayControls(SettingsScrollTarget.AspectRatio)
                 },
                 holdLabel = "Aspect ratio settings"
             ) {
-                CaptureText(label, LabelColor, state.orientation, size = if (label.length > 7) 9 else 12,
-                    overPreview = context.overPreview, glow = if (!aspect.isNative) CaptureColors.Accent else null)
+                CaptureText(
+                    label,
+                    if (available) LabelColor else context.mutedLabel.copy(alpha = .55f),
+                    state.orientation,
+                    size = if (label.length > 7) 9 else 12,
+                    overPreview = context.overPreview,
+                    glow = if (available && !aspect.isNative) CaptureColors.Accent else null
+                )
             }
         }
         CaptureElement.VideoResolution -> {

@@ -115,7 +115,7 @@ object CaptureReducer {
             state.copy(videoResolution = state.videoResolution.next())
         }
 
-        CycleCompositionAspect -> if (state.captureMode == CaptureMode.Photo)
+        CycleCompositionAspect -> if (state.compositionAvailable())
             state.copy(globalCompositionAspects = state.globalCompositionAspects.cycle()) else state
         is SetPhotoAspect -> state.copy(photoAspect = action.value)
         is SetVideoAspect -> if (state.captureMode == CaptureMode.Video) state.copy(videoAspect = action.value) else state

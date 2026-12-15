@@ -27,6 +27,38 @@ class CompositionCaptureTest {
         assertEquals(video, CaptureReducer.reduce(video, com.rawr.camera.architecture.CycleCompositionAspect))
     }
 
+    @Test fun unavailableAspectCyclingPreservesRememberedSelection() {
+        val selected = initial.copy(
+            globalCompositionAspects =
+                initial.globalCompositionAspects.copy(selectedIndex = 2)
+        )
+        val jpeg = selected.copy(
+            dngEnabled = false,
+            jpegEnabled = true,
+            jpegCompositionCrop = false,
+            capabilities = selected.capabilities.copy(dngOnly = false)
+        )
+        val action = com.rawr.camera.architecture.CycleCompositionAspect
+
+        assertEquals(false, jpeg.compositionAvailable())
+        assertEquals(jpeg, CaptureReducer.reduce(jpeg, action))
+        assertEquals(true, jpeg.compositionFraming(jpeg.selectedLensId, null).aspect.isNative)
+
+        val restored = jpeg.copy(dngEnabled = true)
+        assertEquals(true, restored.compositionAvailable())
+        assertEquals(
+            selected.globalCompositionAspects.active,
+            restored.compositionFraming(restored.selectedLensId, null).aspect
+        )
+        assertEquals(3, CaptureReducer.reduce(restored, action).globalCompositionAspects.selectedIndex)
+
+        val croppedJpeg = jpeg.copy(jpegCompositionCrop = true)
+        assertEquals(3, CaptureReducer.reduce(croppedJpeg, action).globalCompositionAspects.selectedIndex)
+
+        val dngOnly = jpeg.copy(capabilities = jpeg.capabilities.copy(dngOnly = true))
+        assertEquals(3, CaptureReducer.reduce(dngOnly, action).globalCompositionAspects.selectedIndex)
+    }
+
     @Test fun cyclesInConfiguredOrderWithoutChangingLensOrOtherState() {
         var state = initial
         for (preset in config.presets) {
