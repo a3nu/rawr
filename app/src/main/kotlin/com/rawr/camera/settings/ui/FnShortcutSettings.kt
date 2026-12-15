@@ -50,7 +50,8 @@ internal fun FnShortcutSettings(
 
     SettingsGroup(
         title = "Fn shortcuts",
-        description = "Assign shortcuts beside the shutter button."
+        description = "Assign shortcuts beside the shutter button. " +
+            "Selecting a function already assigned elsewhere swaps the two controls."
     ) {
         DropdownChoiceRow(
             "Fn1",
