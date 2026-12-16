@@ -37,6 +37,20 @@ int main() {
     assert(json.find("\"measuredViewfinderFps\":29.85") != std::string::npos);
     assert(json.find("\"tapAfSupported\":true") != std::string::npos);
     assert(json.find("rawAutoExposure") == std::string::npos);
+    assert(json.find("\"tapAfSensorTarget\":null") != std::string::npos);
+    assert(json.find("\"spotAeSensorTarget\":null") != std::string::npos);
+    s.tapAfActive = true;
+    s.spotAeActive = true;
+    s.tapAfSensorTarget = std::array<float, 2>{.25f,.75f};
+    s.spotAeSensorTarget = std::array<float, 2>{.5f,.125f};
+    const auto anchored = rawrcam::camera::serializeCameraControlState(s);
+    assert(anchored.find("\"tapAfSensorTarget\":[0.25,0.75]") != std::string::npos);
+    assert(anchored.find("\"spotAeSensorTarget\":[0.5,0.125]") != std::string::npos);
+    s.tapAfActive = false;
+    s.exposureMode = rawrcam::camera::ExposureControlMode::Manual;
+    const auto inactive = rawrcam::camera::serializeCameraControlState(s);
+    assert(inactive.find("\"tapAfSensorTarget\":null") != std::string::npos);
+    assert(inactive.find("\"spotAeSensorTarget\":null") != std::string::npos);
     // A refused lens profile is reported, quotes and all, and is empty otherwise.
     assert(json.find("\"profileError\":\"\"") != std::string::npos);
     s.capabilities.profileError = "invalid \"opMode\" for lens X";

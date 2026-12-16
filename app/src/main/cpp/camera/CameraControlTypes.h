@@ -198,6 +198,10 @@ struct CameraControlState {
     bool tapAfActive = false;
     uint64_t focusRequestId = 0;
     bool spotAeActive = false;
+    // Snapshot-only source-normalized anchors, projected by the native owner.
+    // Independent of displayed geometry; null when the corresponding tap/spot is inactive.
+    std::optional<std::array<float, 2>> tapAfSensorTarget;
+    std::optional<std::array<float, 2>> spotAeSensorTarget;
     // Snapshot projection of native cadence/angle intent, copied under the
     // controller mutex alongside requested/applied camera state.
     bool videoMode = false;

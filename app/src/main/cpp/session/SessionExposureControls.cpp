@@ -200,7 +200,7 @@ void SessionEngine::setSpotAeDisplay(bool active, float x, float y) {
     point = throughLensWarp(*point, swapchainRenderer_.presentedLensMirror(),
                             swapchainRenderer_.presentedLensWarp());
 
-    if (cameraControls_.controller()) {
+    if (point && cameraControls_.controller()) {
         cameraControls_.controller()->setSpotMeteringTargetSensorNormalized(true, point->x, point->y);
     }
 }

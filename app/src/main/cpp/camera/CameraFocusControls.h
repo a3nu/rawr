@@ -14,6 +14,8 @@ struct CameraMeteringRequest {
 struct CameraTapFocusPlan {
     CameraMeteringRegion region;
     bool cancelFirst;
+    // Exact source point used to plan the region (not its clipped centre).
+    SensorPoint point;
 };
 enum class FaceFocusChange { None, Updated, Cleared };
 
@@ -39,10 +41,13 @@ class CameraFocusControls {
     }
     // The current tap or face autofocus area (sensor coordinates), if any.
     const std::optional<CameraMeteringRegion>& afRegion() const { return region_; }
+    // Tap intent, independent of viewfinder crop, orientation or face steering.
+    const std::optional<SensorPoint>& tapPoint() const { return tapPoint_; }
 
    private:
     TapFocusPolicy tapPolicy_;
     std::optional<CameraMeteringRegion> region_;
+    std::optional<SensorPoint> tapPoint_;
     CameraFocusTrigger trigger_ = CameraFocusTrigger::Idle;
     bool faceSteering_ = false;
     FaceDetection lastFace_;

@@ -36,6 +36,15 @@ void optFloat(std::ostringstream& s, const std::optional<float>& v) {
     else
         s << "null";
 }
+void optPoint(std::ostringstream& s, const std::optional<std::array<float, 2>>& v) {
+    if (v) {
+        const auto precision = s.precision();
+        s << '[' << std::setprecision(9) << (*v)[0] << ',' << (*v)[1] << ']';
+        s.precision(precision);
+    } else {
+        s << "null";
+    }
+}
 void optDouble(std::ostringstream& s, const std::optional<double>& v) {
     if (v)
         s << std::setprecision(17) << *v;
@@ -83,7 +92,11 @@ std::string serializeCameraControlState(const CameraControlState& st) {
        << ",\"tapAfActive\":" << (st.tapAfActive ? "true" : "false")
        << ",\"focusRequestId\":" << st.focusRequestId
        << ",\"spotAeActive\":" << (st.spotAeActive ? "true" : "false")
-       << ",\"videoMode\":" << (st.videoMode ? "true" : "false")
+       << ",\"tapAfSensorTarget\":";
+    optPoint(s, st.tapAfActive ? st.tapAfSensorTarget : std::nullopt);
+    s << ",\"spotAeSensorTarget\":";
+    optPoint(s, st.spotAeActive && st.exposureMode == ExposureControlMode::Auto ? st.spotAeSensorTarget : std::nullopt);
+    s << ",\"videoMode\":" << (st.videoMode ? "true" : "false")
        << ",\"videoPreviewFps\":" << st.videoPreviewFps
        << ",\"deferredCaptureExposureNs\":" << st.deferredCaptureExposureNs
        << ",\"deferredCaptureReportedSensitivity\":" << st.deferredCaptureReportedSensitivity

@@ -1838,6 +1838,16 @@ struct NativeCameraController::Impl final : CameraEventSink {
     CameraControlState getControlState() const {
         std::lock_guard<std::mutex> lock(mutex);
         CameraControlState snapshot = control;
+        snapshot.tapAfSensorTarget.reset();
+        snapshot.spotAeSensorTarget.reset();
+        if (snapshot.tapAfActive && focusControls.tapPoint()) {
+            const auto& point = *focusControls.tapPoint();
+            snapshot.tapAfSensorTarget = std::array<float, 2>{point.x, point.y};
+        }
+        if (snapshot.spotAeActive && snapshot.exposureMode == ExposureControlMode::Auto) {
+            const auto point = spotMetering.point();
+            snapshot.spotAeSensorTarget = std::array<float, 2>{point.x, point.y};
+        }
         snapshot.capabilities.profileError = profileError;
         if (control.focusObservedEpoch != control.focusEpoch || control.focusObservedAtMs <= 0 ||
             monotonicMs() - control.focusObservedAtMs > 1500)
