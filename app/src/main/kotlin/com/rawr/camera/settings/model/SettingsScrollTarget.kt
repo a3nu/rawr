@@ -4,5 +4,6 @@ enum class SettingsScrollTarget {
     FnShortcuts,
     LevelMeter,
     AspectRatio,
-    ScreenBrightnessBoost
+    ScreenBrightnessBoost,
+    CompositionViewfinder
 }

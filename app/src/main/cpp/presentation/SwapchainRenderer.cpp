@@ -160,7 +160,7 @@ void SwapchainRenderer::record(VkCommandBuffer command, uint32_t frameSlot, uint
                                uint32_t previewHeight, int sensorOrientationDegrees, int displayRotationDegrees,
                                uint32_t diagnosticMode, bool monitoringOverlayEnabled, uint32_t exifOrientation,
                                bool videoSource, uint32_t cropX, uint32_t cropY, uint32_t cropW, uint32_t cropH,
-                               const rawrcam::geometry::LensDistortionModel* lensWarp, uint32_t lensMirror) {
+                               const rawrcam::geometry::LensDistortionModel* lensWarp, uint32_t lensMirror, bool compositionEvf) {
     if (frameSlot >= rawrcam::imaging::kRealtimeFramesInFlight || imageIndex >= swapImages_.size() ||
         !hasFrameSources_ || (videoSource && !hasVideoFrameSources_)) {
         throw std::out_of_range("SwapchainRenderer record indices/sources invalid");
@@ -230,6 +230,7 @@ void SwapchainRenderer::record(VkCommandBuffer command, uint32_t frameSlot, uint
             if (info.cropW && info.cropH)
                 geometry.crop = {info.cropX, info.cropY, info.cropW, info.cropH, true};
             geometry.mirror = info.lensMirror;
+            geometry.compositionEvf = compositionEvf;
             if (info.lensWarp) geometry.warp = *info.lensWarp;
             if (geometry.valid()) recordedPreviewGeometry_ = geometry;
         } else {

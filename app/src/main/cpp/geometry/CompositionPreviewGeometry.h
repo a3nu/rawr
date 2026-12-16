@@ -68,6 +68,15 @@ struct CompositionPreviewGeometry {
     SourceCropRect crop{};
     uint32_t mirror = 0;
     std::optional<LensDistortionModel> warp;
+    bool compositionEvf = false;
+
+    [[nodiscard]] float fittedImageAspect() const noexcept {
+        if (!valid()) return 0.f;
+        const auto w = crop.enabled ? crop.w : sourceWidth;
+        const auto h = crop.enabled ? crop.h : sourceHeight;
+        const bool swapped = rotationDegrees % 180 != 0;
+        return swapped ? float(h) / w : float(w) / h;
+    }
 
     [[nodiscard]] bool valid() const noexcept {
         return sourceWidth && sourceHeight && surfaceWidth && surfaceHeight &&

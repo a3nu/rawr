@@ -39,6 +39,9 @@ void setVideoPreviewCropOut(EngineHandle h, uint32_t width, uint32_t height, uin
                             uint32_t aspectDen) noexcept {
     if (h) engine(h)->setVideoPreviewCropOut(width, height, aspectNum, aspectDen);
 }
+void setCompositionPreviewCrop(EngineHandle h, bool enabled, uint32_t aspectNum, uint32_t aspectDen, int factor100) noexcept {
+    if (h) engine(h)->setCompositionPreviewCrop({enabled, aspectNum, aspectDen, factor100});
+}
 std::string videoStats(EngineHandle h) { return h ? engine(h)->videoStats() : std::string("{}"); }
 void setVideoImageSettings(EngineHandle h, const rawrcam::video::VideoProcessingConfig& config) noexcept {
     if (h) engine(h)->setVideoImageSettings(config);

@@ -6,6 +6,9 @@ import com.rawr.camera.architecture.RestoreCompositionSelections
 import com.rawr.camera.fixtures.CaptureFixtures
 import com.rawr.camera.settings.model.CompositionCrop
 import com.rawr.camera.settings.model.CompositionPreset
+import com.rawr.camera.integration.compositionPreviewRequest
+import com.rawr.camera.integration.CompositionPreviewRequest
+import com.rawr.camera.settings.model.CompositionViewfinderMode
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -14,6 +17,29 @@ class CompositionCaptureTest {
     private val initial = CaptureUiState(CaptureFixtures.baseline())
     private val config = CompositionCrop(enabled = true, presets = listOf(
         CompositionPreset(117, "28"), CompositionPreset(146, "35"), CompositionPreset(175, "42")))
+
+    @Test fun evfRequestSupportsAllFourCompositionCasesAndOutputGates() {
+        val native = initial.copy(dngEnabled = true)
+        val cropped = native.cycleComposition(native.selectedLensId, config)
+        val aspect = native.copy(globalCompositionAspects = native.globalCompositionAspects.copy(selectedIndex = 3))
+        val combined = cropped.copy(globalCompositionAspects = aspect.globalCompositionAspects)
+        val evf = CompositionViewfinderMode.EVF
+        val ovf = CompositionViewfinderMode.OVF
+        assertEquals(CompositionPreviewRequest(), compositionPreviewRequest(evf, native, config))
+        assertEquals(CompositionPreviewRequest(true, 16, 9, 100), compositionPreviewRequest(evf, aspect, null))
+        assertEquals(CompositionPreviewRequest(true, 0, 0, 117), compositionPreviewRequest(evf, cropped, config))
+        assertEquals(CompositionPreviewRequest(true, 16, 9, 117), compositionPreviewRequest(evf, combined, config))
+        for (state in listOf(native, cropped, aspect, combined)) {
+            assertEquals(CompositionPreviewRequest(), compositionPreviewRequest(ovf, state, config))
+            assertEquals(CompositionPreviewRequest(), compositionPreviewRequest(evf, state.copy(captureMode = CaptureMode.Video), config))
+        }
+        val jpeg = combined.copy(dngEnabled = false, jpegEnabled = true, jpegCompositionCrop = false,
+            capabilities = combined.capabilities.copy(dngOnly = false))
+        assertEquals(CompositionPreviewRequest(), compositionPreviewRequest(evf, jpeg, config))
+        assertEquals(CompositionPreviewRequest(true, 16, 9, 117), compositionPreviewRequest(evf, jpeg.copy(jpegCompositionCrop = true), config))
+        assertEquals(evf, ovf.toggled())
+        assertEquals(ovf, evf.toggled())
+    }
 
     @Test fun globalAspectCycleDoesNotChangeLensOrCompositionSelection() {
         val cropped = initial.cycleComposition(initial.selectedLensId, config)

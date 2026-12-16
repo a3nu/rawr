@@ -101,7 +101,8 @@ private const val LEVEL_CLEARANCE_DP = 60f
 internal fun GridOverlay(
     mode: GridMode, modifier: Modifier, clearCenter: Boolean = false,
     composition: com.rawr.camera.settings.model.CompositionFraming? = null,
-    rawWidth: Int = 0, rawHeight: Int = 0
+    rawWidth: Int = 0, rawHeight: Int = 0,
+    fittedAspect: Float? = null
 ) {
     if (mode == GridMode.Off) return
     Canvas(modifier) {
@@ -116,7 +117,12 @@ internal fun GridOverlay(
         val hole = if (clearCenter) LEVEL_CLEARANCE_DP.dp.toPx() else 0f
         val cx = size.width / 2f
         val cy = size.height / 2f
-        val bounds = composition?.let {
+        val bounds = fittedAspect?.let {
+            val w = minOf(size.width, size.height * it)
+            val h = minOf(size.height, size.width / it)
+            com.rawr.camera.model.CompositionBounds((size.width - w) / 2, (size.height - h) / 2,
+                (size.width + w) / 2, (size.height + h) / 2)
+        } ?: composition?.let {
             com.rawr.camera.model.compositionBounds(size.width, size.height, rawWidth, rawHeight, it)
         } ?: com.rawr.camera.model.CompositionBounds(0f, 0f, size.width, size.height)
 

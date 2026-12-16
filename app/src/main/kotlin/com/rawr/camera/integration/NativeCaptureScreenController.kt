@@ -90,7 +90,7 @@ class NativeCaptureScreenController(
                 // a bracket hold, a long exposure, or preview recovery polls faster
                 // so the shutter ring start/end is shown promptly.
                 delay(if (state.value.bracketHoldActive || state.value.restoringPreview ||
-                    state.value.longExposure.active) 33 else 100)
+                    state.value.longExposure.active || coordinator.compositionTransitionPending()) 33 else 100)
             }
         }
         scope.launch {
@@ -421,6 +421,7 @@ class NativeCaptureScreenController(
                 exposureApplied = ExposureAppliedState.pending(),
                 compositionPreviewWidth = 0,
                 compositionPreviewHeight = 0,
+                compositionEvfAspect = 0f,
                 sensitivityBoost = null,
                 rawFps = null,
                 viewfinderFps = null,

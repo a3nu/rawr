@@ -33,6 +33,10 @@ int main() {
                 const CompositionPreviewGeometry ovf{w,h,1080,1440,rot,base,mirror,lens};
                 auto evf = ovf;
                 evf.crop = crop;
+                evf.compositionEvf = true;
+                const float expectedAspect = (rot % 180 == 0) ? float(crop.w)/crop.h : float(crop.h)/crop.w;
+                assert(std::abs(evf.fittedImageAspect() - expectedAspect) < 1e-6f);
+                assert(!ovf.compositionEvf && ovf.fittedImageAspect() > 0.f);
                 for (float x : {.46f,.5f,.54f}) for (float y : {.46f,.5f,.54f}) {
                     const auto sensor = evf.displayToSensor({x,y}); assert(sensor);
                     const auto ovfDisplay = ovf.sensorToDisplay(*sensor); assert(ovfDisplay);

@@ -63,6 +63,7 @@ internal fun reduceCaptureSettings(
         state.withValues(state.values.copy(lensProfiles = action.lenses))
     }
 
+    is SetCompositionViewfinderMode -> state.withValues(state.values.copy(compositionViewfinderMode = action.value))
     is SetCompositionAppearance -> state.withValues(state.values.copy(compositionAppearance = action.value.sanitized()))
     is SetRememberCompositionSelections -> state.withValues(state.values.copy(
         rememberCompositionSelections = action.enabled,

@@ -241,6 +241,8 @@ data class CaptureUiState(
     /** Native kept-area dimensions, not the Compose surface size. */
     val compositionPreviewWidth: Int = 0,
     val compositionPreviewHeight: Int = 0,
+    /** Aspect of last accepted EVF image in display orientation; zero means ordinary preview. */
+    val compositionEvfAspect: Float = 0f,
     val globalCompositionAspects: com.rawr.camera.settings.model.GlobalCompositionAspects =
         com.rawr.camera.settings.model.GlobalCompositionAspects()
 ) {

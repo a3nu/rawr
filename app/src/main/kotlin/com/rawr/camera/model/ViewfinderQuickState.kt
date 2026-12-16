@@ -1,6 +1,7 @@
 package com.rawr.camera.model
 
 import com.rawr.camera.settings.model.CompositionAppearance
+import com.rawr.camera.settings.model.CompositionViewfinderMode
 import com.rawr.camera.settings.model.AntiFlicker
 import com.rawr.camera.settings.model.HighlightProtection
 import com.rawr.camera.settings.model.RawrAeSettings
@@ -53,6 +54,7 @@ data class ViewfinderQuickState(
     val captureSharpening: com.rawr.camera.settings.model.CaptureSharpeningLevel? = null,
     val dcps: List<DcpQuickState> = emptyList(),
     val screenBrightnessBoost: ScreenBrightnessBoost = ScreenBrightnessBoost(),
+    val compositionViewfinderMode: CompositionViewfinderMode = CompositionViewfinderMode.OVF,
     val levelMeterEnabled: Boolean = false,
     val levelMeterStyle: LevelMeterStyle = LevelMeterStyle.Original,
     /** Recording locks the rail like it locks the render profile. */
@@ -86,6 +88,7 @@ internal fun SettingsValues.toViewfinderQuickState(
         compositionAppearance = compositionAppearance,
         dcps = (lensProfiles ?: deviceDefaults).map { DcpQuickState(it.name, it.image.availableDcps, it.image.dcp?.file) },
         screenBrightnessBoost = screenBrightnessBoost,
+        compositionViewfinderMode = compositionViewfinderMode,
         levelMeterEnabled = levelMeterEnabled,
         levelMeterStyle = levelMeterStyle,
         rawrAe = rawrAe,

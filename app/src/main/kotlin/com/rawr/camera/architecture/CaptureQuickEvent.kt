@@ -22,6 +22,7 @@ sealed interface CaptureQuickEvent {
         val style: com.rawr.camera.model.LevelMeterStyle? = null
     ) : CaptureQuickEvent
     data object ToggleScreenBrightnessBoost : CaptureQuickEvent
+    data object ToggleCompositionViewfinder : CaptureQuickEvent
     data object ToggleRawrAe : CaptureQuickEvent
     data class SetMetering(val metering: RawrMetering) : CaptureQuickEvent
     /** Any rawr AE setting; the drawer sends the whole value with one field changed. */

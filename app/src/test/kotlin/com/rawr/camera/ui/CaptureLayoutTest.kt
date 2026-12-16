@@ -113,6 +113,7 @@ class CaptureLayoutTest {
                     quick = quickState.copy(lensVariants = preferredVariants),
                     onQuickEvent = { event ->
                         when (event) {
+                            CaptureQuickEvent.ToggleCompositionViewfinder -> quickState = quickState.copy(compositionViewfinderMode = quickState.compositionViewfinderMode.toggled())
                             CaptureQuickEvent.ToggleScreenBrightnessBoost -> quickState = quickState.copy(
                                 screenBrightnessBoost = quickState.screenBrightnessBoost.copy(enabled = !quickState.screenBrightnessBoost.enabled)
                             )
@@ -183,6 +184,22 @@ class CaptureLayoutTest {
         assertEquals(2f, fontScaleOf("METERING"), .001f)
         // The tabs are navigation chips and keep the tray cap.
         assertEquals(1.15f, fontScaleOf("EXPOSURE"), .001f)
+    }
+
+    @Test fun viewfinderFnTogglesEvenWithoutComposition() {
+        quickState = quickState.copy(arrangement = quickState.arrangement.assign(
+            CaptureMode.Photo, ControlSlot.ShutterRightTop, CaptureElement.CompositionViewfinder))
+        showCapture()
+        val button = compose.onNodeWithTag(CaptureTestTags.element(CaptureElement.CompositionViewfinder))
+        button.assertIsDisplayed()
+        val before = controller.state.value
+        button.performClick()
+        compose.runOnIdle {
+            assertEquals(com.rawr.camera.settings.model.CompositionViewfinderMode.EVF, quickState.compositionViewfinderMode)
+            assertEquals(before, controller.state.value)
+        }
+        button.performClick()
+        compose.runOnIdle { assertEquals(com.rawr.camera.settings.model.CompositionViewfinderMode.OVF, quickState.compositionViewfinderMode) }
     }
 
     @Test fun brightnessFnTogglesDisplayStateOnly() {

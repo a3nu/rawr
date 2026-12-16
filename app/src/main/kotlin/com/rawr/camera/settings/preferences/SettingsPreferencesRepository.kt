@@ -1,6 +1,7 @@
 package com.rawr.camera.settings.preferences
 
 import com.rawr.camera.settings.model.ScreenBrightnessBoost
+import com.rawr.camera.settings.model.CompositionViewfinderMode
 import com.rawr.camera.settings.model.COMPOSITION_FACTOR_RANGE
 import com.rawr.camera.settings.model.CompositionAppearance
 import com.rawr.camera.settings.model.CompositionAspect
@@ -534,6 +535,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
             ).forRelaunch(),
             levelMeterEnabled = p[Keys.levelMeterEnabled] ?: d.levelMeterEnabled,
             levelMeterStyle = enumOrDefault(p[Keys.levelMeterStyle], d.levelMeterStyle),
+            compositionViewfinderMode = enumOrDefault(p[Keys.compositionViewfinderMode], d.compositionViewfinderMode),
             armedOverlays = decodeArmedOverlays(p, d.armedOverlays),
             falseColorManual = p[Keys.falseColorManual] ?: d.falseColorManual,
             activeScopes = decodeScopes(p[Keys.activeScopes], d.activeScopes),
@@ -771,6 +773,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         p[Keys.screenBrightnessBoostRemember] = brightness.rememberOnRelaunch
         p[Keys.levelMeterEnabled] = v.levelMeterEnabled
         p[Keys.levelMeterStyle] = v.levelMeterStyle.name
+        p[Keys.compositionViewfinderMode] = v.compositionViewfinderMode.name
         // Blank (not absent) = all off, so a non-empty default can't come back.
         p[Keys.armedOverlays] = v.armedOverlays.map { it.name }.distinct().sorted().joinToString(",")
         p[Keys.falseColorManual] = v.falseColorManual
@@ -1134,6 +1137,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         val screenBrightnessBoostRemember = booleanPreferencesKey("frame_screen_brightness_boost_remember")
         val levelMeterEnabled = booleanPreferencesKey("capture_level_meter")
         val levelMeterStyle = stringPreferencesKey("frame_level_meter_style")
+        val compositionViewfinderMode = stringPreferencesKey("frame_composition_viewfinder_mode")
         val overlayMode = stringPreferencesKey("capture_overlay_mode")
         val armedOverlays = stringPreferencesKey("capture_armed_overlays")
         val falseColorManual = booleanPreferencesKey("capture_false_color_manual")

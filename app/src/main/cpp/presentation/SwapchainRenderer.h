@@ -59,7 +59,7 @@ class SwapchainRenderer final {
                 uint32_t diagnosticMode, bool monitoringOverlayEnabled, uint32_t exifOrientation = 0,
                 bool videoSource = false, uint32_t cropX = 0, uint32_t cropY = 0, uint32_t cropW = 0,
                 uint32_t cropH = 0, const rawrcam::geometry::LensDistortionModel* lensWarp = nullptr,
-                uint32_t lensMirror = 0);
+                uint32_t lensMirror = 0, bool compositionEvf = false);
 
     struct AcceptedPreviewGeometry {
         rawrcam::geometry::CompositionPreviewGeometry geometry;

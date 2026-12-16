@@ -45,7 +45,7 @@ class MonitorRecorder final {
                              const std::array<float, 4>& focus = {},
                              const std::array<float, 4>& sample = {}) const;
     void present(const MonitorFrame& frame, uint32_t cropX = 0, uint32_t cropY = 0, uint32_t cropW = 0,
-                 uint32_t cropH = 0) const;
+                 uint32_t cropH = 0, bool compositionEvf = false) const;
     void recordVideoScopes(VkCommandBuffer command, uint32_t frameSlot, VkImageView monitorView, VkImage monitorImage,
                            uint32_t width, uint32_t height, int sensorOrientationDegrees,
                            int deviceRotationDegrees) const;

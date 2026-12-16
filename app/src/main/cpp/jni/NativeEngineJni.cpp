@@ -233,6 +233,11 @@ extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreview
                                              static_cast<uint32_t>(std::max(aspectNum, 0)),
                                              static_cast<uint32_t>(std::max(aspectDen, 0)));
 }
+extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setCompositionPreviewCrop(
+    JNIEnv*, jobject, jlong h, jboolean enabled, jint aspectNum, jint aspectDen, jint factor100) {
+    rawrcam::session::setCompositionPreviewCrop(handle(h), enabled == JNI_TRUE,
+        static_cast<uint32_t>(std::max(aspectNum, 0)), static_cast<uint32_t>(std::max(aspectDen, 0)), factor100);
+}
 extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_videoStats(JNIEnv* env,
                                                                                                      jobject, jlong h) {
     return env->NewStringUTF(rawrcam::session::videoStats(handle(h)).c_str());

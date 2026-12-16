@@ -146,7 +146,8 @@ std::string SessionEngine::cameraControlSnapshot() {
             geometry = photoControlGeometryLocked(controls.capabilities.generation);
         }
         std::ostringstream out;
-        out << std::setprecision(9) << ",\"compositionTargetProjection\":true";
+        out << std::setprecision(9) << ",\"compositionTargetProjection\":true"
+            << ",\"compositionEvfAspect\":" << (geometry && geometry->compositionEvf ? geometry->fittedImageAspect() : 0.f);
         auto appendPoint = [&](const char* key, const std::optional<rawrcam::geometry::NormalizedPoint>& point) {
             out << ",\"" << key << "\":";
             if (point) out << '[' << point->x << ',' << point->y << ']';

@@ -91,7 +91,17 @@ internal fun DisplayControlsSettings(state: SettingsUiState, dispatch: SettingsD
         SettingsAnchor(SettingsScrollTarget.AspectRatio) {
             GlobalAspectPresetGroup(state.values.globalCompositionAspects, dispatch)
         }
-        SettingsGroup(title = "Composition crop", description = "Frameline appearance is shared across all lenses.") {
+        SettingsAnchor(SettingsScrollTarget.CompositionViewfinder) {
+            SettingsGroup(title = "Viewfinder mode") {
+                DropdownChoiceRow("Viewfinder mode", state.values.compositionViewfinderMode,
+                    CompositionViewfinderMode.entries, { it.name },
+                    supportingText = "OVF: full view with framelines. EVF: preview the final composition. Both retain the same capture geometry.",
+                    testTag = SettingsTestTags.row("DisplayControls", "composition_viewfinder")) {
+                    dispatch.invoke(SetCompositionViewfinderMode(it))
+                }
+            }
+        }
+        SettingsGroup(title = "Composition crop", description = "Frameline appearance applies to OVF only and is shared across all lenses.") {
             SettingsSwitchRow(
                 title = "Remember crop presets on relaunch",
                 checked = state.values.rememberCompositionSelections,

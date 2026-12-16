@@ -11,6 +11,7 @@ private val FnOptions = listOf<CaptureElement?>(
     null,
     CaptureElement.Multiframe,
     CaptureElement.CompositionAspect,
+    CaptureElement.CompositionViewfinder,
     CaptureElement.LevelMeter,
     CaptureElement.ScreenBrightnessBoost,
     CaptureElement.FilmSim
@@ -20,6 +21,7 @@ private fun fnLabel(element: CaptureElement?): String = when (element) {
     null -> "None"
     CaptureElement.Multiframe -> "Multi"
     CaptureElement.CompositionAspect -> "Aspect Ratio"
+    CaptureElement.CompositionViewfinder -> "Viewfinder mode"
     CaptureElement.LevelMeter -> "Level"
     CaptureElement.ScreenBrightnessBoost -> "Screen brightness boost"
     CaptureElement.FilmSim -> "Film"

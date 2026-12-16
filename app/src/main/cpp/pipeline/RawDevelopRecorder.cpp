@@ -710,7 +710,12 @@ RawDevelopRecordResult RawDevelopRecorder::record(const RawDevelopRecordInput& i
         previewCrop.width, previewCrop.height, previewCrop.width != 0 && previewCrop.height != 0};
     const auto photoCrop = rawrcam::geometry::resolveCompositionPreviewCrop(
         in.previewWidth, in.previewHeight, base, in.compositionPreview, in.compositionPreviewLivePhoto);
-    monitor_.present(presented, photoCrop.x, photoCrop.y, photoCrop.w, photoCrop.h);
+    const bool compositionEvf = in.compositionPreviewLivePhoto && in.compositionPreview.enabled &&
+        (in.compositionPreview.aspectNum || in.compositionPreview.factor100 != 100) &&
+        rawrcam::geometry::compositionPreviewCrop(in.previewWidth, in.previewHeight, base,
+            in.compositionPreview.aspectNum, in.compositionPreview.aspectDen,
+            in.compositionPreview.factor100).has_value();
+    monitor_.present(presented, photoCrop.x, photoCrop.y, photoCrop.w, photoCrop.h, compositionEvf);
     performance_.markPresentationDone(slot.command, in.slotIndex);
     performance_.markFrameDone(slot.command, in.slotIndex);
     return {rawReadStage, multiframePushed};

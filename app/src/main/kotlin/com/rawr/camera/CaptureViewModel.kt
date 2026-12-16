@@ -52,6 +52,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
+import com.rawr.camera.integration.compositionPreviewRequest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -210,7 +212,7 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
             }
         }
         viewModelScope.launch {
-            // Only video aspect changes the preview crop and prewarm. Photo framing is draw-only.
+            // Only video aspect changes the video preview crop and prewarm.
             controller.state.map { it.videoAspect }.distinctUntilChanged().collect {
                 if (!videoSelectionLocked())
                     settingsSync.updatePreviewCrop(controller.state.value.captureMode, controller.state.value.videoResolution)
@@ -230,6 +232,15 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
                 before.selectedFilmPresetId == after.selectedFilmPresetId &&
                     before.filmSimLook == after.filmSimLook && before.filmPresets == after.filmPresets
             }.collect { mutableFilmSimQuick.value = it.toFilmSimQuickState() }
+        }
+        // One semantic request derived from settings + capture state, including aspect-only framing.
+        // Native snapshots can arrive frequently; identical requests never re-enter the worker.
+        viewModelScope.launch {
+            combine(settingsEditor.state, controller.state) { settings, state ->
+                val config = settings.effectiveLensProfiles(DeviceLensDefaults.lenses)
+                    .firstOrNull { it.enabled && it.name == state.selectedLensId }?.image?.compositionCrop
+                compositionPreviewRequest(settings.compositionViewfinderMode, state, config)
+            }.distinctUntilChanged().collect { previewCoordinator.setCompositionPreviewCrop(it) }
         }
         settingsSync.start()
     }
@@ -301,6 +312,7 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
         settingsEditor.update { c ->
             val video = c.isVideo
             when (event) {
+                CaptureQuickEvent.ToggleCompositionViewfinder -> c.copy(compositionViewfinderMode = c.compositionViewfinderMode.toggled())
                 CaptureQuickEvent.ToggleScreenBrightnessBoost -> c.copy(
                     screenBrightnessBoost = c.screenBrightnessBoost.copy(enabled = !c.screenBrightnessBoost.enabled)
                 )

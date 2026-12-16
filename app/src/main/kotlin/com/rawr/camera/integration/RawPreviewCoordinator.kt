@@ -45,6 +45,18 @@ class RawPreviewCoordinator(application: Application) : AutoCloseable {
     fun setVideoPreviewCropOut(width: Int, height: Int, aspectNum: Int = 0, aspectDen: Int = 0) =
         postNative { native.setVideoPreviewCrop(nativeHandle, width, height, aspectNum, aspectDen) }
 
+    @Volatile private var compositionTransitionUntilMs = 0L
+    internal fun compositionTransitionPending(): Boolean =
+        android.os.SystemClock.uptimeMillis() < compositionTransitionUntilMs
+
+    internal fun setCompositionPreviewCrop(request: CompositionPreviewRequest) {
+        compositionTransitionUntilMs = android.os.SystemClock.uptimeMillis() + 1000L
+        postNative {
+            native.setCompositionPreviewCrop(nativeHandle, request.enabled, request.aspectNum, request.aspectDen, request.factor100)
+            compositionTransitionUntilMs = android.os.SystemClock.uptimeMillis() + 1000L
+        }
+    }
+
     fun clearVideoPreviewCrop() = postNative { native.setVideoPreviewCrop(nativeHandle, 0, 0, 0, 0) }
 
     /**

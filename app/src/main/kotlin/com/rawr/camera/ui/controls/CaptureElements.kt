@@ -267,6 +267,21 @@ internal fun ElementButton(element: CaptureElement, context: ElementContext, mod
                 )
             }
         }
+        CaptureElement.CompositionViewfinder -> {
+            val mode = quick.compositionViewfinderMode
+            CaptureButton(
+                tag = tag,
+                description = "Viewfinder mode: ${mode.name}. Tap to switch. Hold for settings.",
+                modifier = modifier,
+                stateLabel = mode.name,
+                onClick = { context.onQuickEvent(CaptureQuickEvent.ToggleCompositionViewfinder) },
+                onHold = { context.onOpenDisplayControls(SettingsScrollTarget.CompositionViewfinder) },
+                holdLabel = "Viewfinder mode settings"
+            ) {
+                CaptureText(mode.name, LabelColor, state.orientation, size = 12,
+                    overPreview = context.overPreview)
+            }
+        }
         CaptureElement.VideoResolution -> {
             val resolution = state.videoResolution.label
             CaptureButton(

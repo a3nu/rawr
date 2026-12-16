@@ -99,6 +99,7 @@ internal class PreparedCaptureSnapshot(
         return whiteBalance.copy(
             compositionPreviewWidth = snapshot.compositionPreviewWidth,
             compositionPreviewHeight = snapshot.compositionPreviewHeight,
+            compositionEvfAspect = snapshot.compositionEvfAspect,
             spotAe = NativeSpotAePresentation.project(whiteBalance.spotAe, snapshot, latestSpotAeRequestId),
             focus = NativeFocusPresentation.project(
                 whiteBalance.focus, snapshot, latestFocusRequestId,

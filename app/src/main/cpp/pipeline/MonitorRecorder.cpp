@@ -120,7 +120,7 @@ void MonitorRecorder::recordOverlays(const MonitorFrame& in) const {
     }
 }
 void MonitorRecorder::present(const MonitorFrame& in, uint32_t cropX, uint32_t cropY, uint32_t cropW,
-                              uint32_t cropH) const {
+                              uint32_t cropH, bool compositionEvf) const {
     if (in.diagnosticMode == 4u) {
         transitionImageForSampling(in.command, in.linearImage);
         presentation_.record(in.command, in.slotIndex, in.swapImageIndex, in.width, in.height,
@@ -143,7 +143,7 @@ void MonitorRecorder::present(const MonitorFrame& in, uint32_t cropX, uint32_t c
         presentation_.record(in.command, in.slotIndex, in.swapImageIndex, in.width, in.height,
                              in.sensorOrientationDegrees, in.displayRotationDegrees, in.diagnosticMode,
                              in.overlayPresentationEnabled && monitoringOverlay_.enabled(), 0u, false, cropX, cropY,
-                             cropW, cropH, in.lensWarp, in.lensMirror);
+                             cropW, cropH, in.lensWarp, in.lensMirror, compositionEvf);
         rawrcam::vulkan::fragmentReadToComputeWrite(in.command, in.tonemappedImage);
         if (in.diagnosticMode == 0u && monitoringOverlay_.enabled()) {
             rawrcam::vulkan::fragmentReadToComputeWrite(in.command, monitoringOverlay_.overlayImage(in.slotIndex));
