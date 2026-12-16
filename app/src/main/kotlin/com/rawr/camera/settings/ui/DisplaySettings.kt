@@ -82,6 +82,9 @@ internal fun DisplayControlsSettings(state: SettingsUiState, dispatch: SettingsD
                 }
             )
         }
+        SettingsAnchor(SettingsScrollTarget.ScreenBrightnessBoost) {
+            ScreenBrightnessBoostSettings(state.values.screenBrightnessBoost, dispatch)
+        }
         SettingsAnchor(SettingsScrollTarget.FnShortcuts) {
             FnShortcutSettings(state, dispatch)
         }
@@ -117,6 +120,37 @@ internal fun DisplayControlsSettings(state: SettingsUiState, dispatch: SettingsD
                 dispatch.invoke(SetCompositionAppearance(appearance.copy(dimPercent = it)))
             }
         }
+    }
+}
+
+@Composable
+private fun ScreenBrightnessBoostSettings(value: ScreenBrightnessBoost, dispatch: SettingsDispatch) {
+    SettingsGroup(title = "Screen brightness boost") {
+        SettingsSwitchRow(
+            title = "Screen brightness boost",
+            checked = value.enabled,
+            supportingText = "Use the selected screen brightness only on the capture screen.",
+            testTag = SettingsTestTags.row("DisplayControls", "screen_brightness_boost")
+        ) { dispatch.invoke(SetScreenBrightnessBoostEnabled(it)) }
+        SettingDivider()
+        StandaloneNumericSliderRow(
+            identity = "screen_brightness_boost_percent",
+            label = "Boost brightness",
+            minimum = ScreenBrightnessBoost.MIN_PERCENT.toFloat(),
+            maximum = ScreenBrightnessBoost.MAX_PERCENT.toFloat(),
+            step = ScreenBrightnessBoost.STEP_PERCENT.toFloat(),
+            decimals = 0,
+            value = value.percent.toFloat(),
+            defaultValue = ScreenBrightnessBoost.DEFAULT_PERCENT.toFloat(),
+            unit = "%"
+        ) { dispatch.invoke(SetScreenBrightnessBoostPercent(it.toInt())) }
+        SettingDivider()
+        SettingsSwitchRow(
+            title = "Remember boost on relaunch",
+            checked = value.rememberOnRelaunch,
+            supportingText = "Restore the last on/off state when the camera is relaunched. Off: start with normal brightness.",
+            testTag = SettingsTestTags.row("DisplayControls", "screen_brightness_boost_remember")
+        ) { dispatch.invoke(SetRememberScreenBrightnessBoost(it)) }
     }
 }
 

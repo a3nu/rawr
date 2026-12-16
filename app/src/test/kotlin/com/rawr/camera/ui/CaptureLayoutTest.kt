@@ -113,6 +113,9 @@ class CaptureLayoutTest {
                     quick = quickState.copy(lensVariants = preferredVariants),
                     onQuickEvent = { event ->
                         when (event) {
+                            CaptureQuickEvent.ToggleScreenBrightnessBoost -> quickState = quickState.copy(
+                                screenBrightnessBoost = quickState.screenBrightnessBoost.copy(enabled = !quickState.screenBrightnessBoost.enabled)
+                            )
                             CaptureQuickEvent.ToggleRawrAe -> quickState = quickState.copy(rawrAe = quickState.rawrAe.copy(enabled = !quickState.rawrAeEnabled))
                             is CaptureQuickEvent.SetHighlightMode ->
                                 quickState = quickState.copy(highlight = quickState.highlight.copy(mode = event.mode))
@@ -180,6 +183,18 @@ class CaptureLayoutTest {
         assertEquals(2f, fontScaleOf("METERING"), .001f)
         // The tabs are navigation chips and keep the tray cap.
         assertEquals(1.15f, fontScaleOf("EXPOSURE"), .001f)
+    }
+
+    @Test fun brightnessFnTogglesDisplayStateOnly() {
+        quickState = quickState.copy(arrangement = quickState.arrangement.assign(
+            CaptureMode.Photo, ControlSlot.ShutterRightTop, CaptureElement.ScreenBrightnessBoost))
+        showCapture()
+        val button = compose.onNodeWithTag(CaptureTestTags.element(CaptureElement.ScreenBrightnessBoost))
+        button.assertIsDisplayed()
+        button.performClick()
+        compose.runOnIdle { assertTrue(quickState.screenBrightnessBoost.enabled) }
+        button.performClick()
+        compose.runOnIdle { assertEquals(false, quickState.screenBrightnessBoost.enabled) }
     }
 
     @Test fun exposureCyclesOnReleaseAndQuickControlsRestoresAuto() {

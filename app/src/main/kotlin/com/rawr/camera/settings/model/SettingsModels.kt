@@ -645,7 +645,8 @@ data class SettingsValues(
     val compositionAppearance: CompositionAppearance = CompositionAppearance(),
     val rememberCompositionSelections: Boolean = false,
     val lastCompositionSelections: Map<String, CompositionPreset> = emptyMap(),
-    /** Capture-screen DCP shortcut next to the lens selector. */
+    /** App-window brightness override, independent of exposure and preview rendering. */
+    val screenBrightnessBoost: ScreenBrightnessBoost = ScreenBrightnessBoost(),
     /** Horizon/level overlay on the capture viewfinder. */
     val levelMeterEnabled: Boolean = false,
     val levelMeterStyle: com.rawr.camera.model.LevelMeterStyle =

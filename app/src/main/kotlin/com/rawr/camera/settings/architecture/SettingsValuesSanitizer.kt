@@ -112,6 +112,7 @@ internal fun sanitizeSettingsValues(persisted: SettingsValues, defaults: Setting
     }
     val clean =
         persisted.copy(
+            screenBrightnessBoost = persisted.screenBrightnessBoost.sanitized(),
             imageTone = cleanTone,
             rawrBaseTone = cleanRawrBase,
             srgbTone = validProfileTone(persisted.srgbTone, ProfileTone.Neutral),

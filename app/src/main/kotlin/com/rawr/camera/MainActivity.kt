@@ -17,6 +17,8 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.rawr.camera.architecture.TriggerCapture
 import com.rawr.camera.integration.NativeCameraUiSnapshot
 import com.rawr.camera.model.CaptureMode
@@ -177,6 +179,12 @@ class MainActivity : ComponentActivity() {
         if (highlightReplayPending) {
             val source = if (intent.getBooleanExtra(EXTRA_HIGHLIGHT_REPLAY_ONCE, false)) "intent" else "request_file"
             android.util.Log.i("RawrCamReplay", "HIGHLIGHT_REPLAY_STAGE intent_received source=$source")
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                captureViewModel.viewfinderQuick.map { it.screenBrightnessBoost.overrideFraction }
+                    .distinctUntilChanged().collect { applyScreenBrightnessOverride(it) }
+            }
         }
         setContent {
             val renderProfiles by captureViewModel.renderProfiles.collectAsStateWithLifecycle()
@@ -370,7 +378,18 @@ class MainActivity : ComponentActivity() {
         super.onUserLeaveHint()
     }
 
+    private fun applyScreenBrightnessOverride(fraction: Float?) {
+        val target = fraction ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        val attrs = window.attributes
+        if (attrs.screenBrightness != target) {
+            attrs.screenBrightness = target
+            window.attributes = attrs
+        }
+    }
+
     override fun onPause() {
+        // Do not carry the display override into settings, gallery or background apps.
+        applyScreenBrightnessOverride(null)
         captureViewModel.setUiPresentationActive(false)
         captureViewModel.foreground.pause(this)
         super.onPause()

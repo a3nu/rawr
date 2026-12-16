@@ -6,6 +6,7 @@ import com.rawr.camera.settings.model.HighlightProtection
 import com.rawr.camera.settings.model.RawrAeSettings
 import com.rawr.camera.settings.model.RawrMetering
 import com.rawr.camera.settings.model.SettingsValues
+import com.rawr.camera.settings.model.ScreenBrightnessBoost
 
 /** Highlight reconstruction as the viewfinder rail presents it: off, or one of the two methods. */
 enum class HighlightQuickMode { Off, Propagation, Opposed }
@@ -51,6 +52,7 @@ data class ViewfinderQuickState(
     /** Photo only; null is off. */
     val captureSharpening: com.rawr.camera.settings.model.CaptureSharpeningLevel? = null,
     val dcps: List<DcpQuickState> = emptyList(),
+    val screenBrightnessBoost: ScreenBrightnessBoost = ScreenBrightnessBoost(),
     val levelMeterEnabled: Boolean = false,
     val levelMeterStyle: LevelMeterStyle = LevelMeterStyle.Original,
     /** Recording locks the rail like it locks the render profile. */
@@ -83,6 +85,7 @@ internal fun SettingsValues.toViewfinderQuickState(
         compositionGridInside = compositionGridInside,
         compositionAppearance = compositionAppearance,
         dcps = (lensProfiles ?: deviceDefaults).map { DcpQuickState(it.name, it.image.availableDcps, it.image.dcp?.file) },
+        screenBrightnessBoost = screenBrightnessBoost,
         levelMeterEnabled = levelMeterEnabled,
         levelMeterStyle = levelMeterStyle,
         rawrAe = rawrAe,

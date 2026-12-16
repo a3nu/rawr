@@ -77,6 +77,15 @@ internal fun reduceCaptureSettings(
     is SetViewfinderDivisor -> {
         state.withValues(state.values.copy(viewfinderDivisor = action.divisor.coerceIn(1, 4)))
     }
+    is SetScreenBrightnessBoostEnabled -> state.withValues(state.values.copy(
+        screenBrightnessBoost = state.values.screenBrightnessBoost.copy(enabled = action.enabled)
+    ))
+    is SetScreenBrightnessBoostPercent -> state.withValues(state.values.copy(
+        screenBrightnessBoost = state.values.screenBrightnessBoost.copy(percent = action.percent).sanitized()
+    ))
+    is SetRememberScreenBrightnessBoost -> state.withValues(state.values.copy(
+        screenBrightnessBoost = state.values.screenBrightnessBoost.copy(rememberOnRelaunch = action.enabled)
+    ))
     is SetLevelMeter -> {
         state.withValues(state.values.copy(levelMeterEnabled = action.enabled))
     }

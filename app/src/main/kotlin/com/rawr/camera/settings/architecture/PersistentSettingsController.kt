@@ -110,6 +110,7 @@ class PersistentSettingsController(
             is SetSelfTimer, is SetLocationTagging, is SetOisPreference,
             is SetAntiFlicker, is SetExposureStep,
             is SetHighlightProtection, is SetAutoKeyExposure, is SetLocalTone, is SetControlSurfaceStyle,
+            is SetScreenBrightnessBoostEnabled, is SetScreenBrightnessBoostPercent, is SetRememberScreenBrightnessBoost,
             is SetGridMode, is SetCompositionGridInside, is SetCompositionAppearance, is SetRememberCompositionSelections, is SetViewfinderDivisor, is SetLevelMeter, is SetLevelMeterStyle, is SetFnShortcut, is SetLensProfiles -> reduceCaptureSettings(state, action)
 
         }

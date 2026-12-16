@@ -1,5 +1,6 @@
 package com.rawr.camera.settings.preferences
 
+import com.rawr.camera.settings.model.ScreenBrightnessBoost
 import com.rawr.camera.settings.model.COMPOSITION_FACTOR_RANGE
 import com.rawr.camera.settings.model.CompositionAppearance
 import com.rawr.camera.settings.model.CompositionAspect
@@ -526,6 +527,11 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
                 thickness = enumOrDefault(p[Keys.compositionThickness], d.compositionAppearance.thickness),
                 dimPercent = p[Keys.compositionDimming] ?: d.compositionAppearance.dimPercent
             ).sanitized(),
+            screenBrightnessBoost = ScreenBrightnessBoost(
+                enabled = p[Keys.screenBrightnessBoostEnabled] ?: false,
+                percent = p[Keys.screenBrightnessBoostPercent] ?: ScreenBrightnessBoost.DEFAULT_PERCENT,
+                rememberOnRelaunch = p[Keys.screenBrightnessBoostRemember] ?: false
+            ).forRelaunch(),
             levelMeterEnabled = p[Keys.levelMeterEnabled] ?: d.levelMeterEnabled,
             levelMeterStyle = enumOrDefault(p[Keys.levelMeterStyle], d.levelMeterStyle),
             armedOverlays = decodeArmedOverlays(p, d.armedOverlays),
@@ -759,6 +765,10 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         p[Keys.compositionDimming] = v.compositionAppearance.sanitized().dimPercent
         // Placing the DCP element on the capture screen replaced this switch.
         p.remove(Keys.showDcpQuickSelect)
+        val brightness = v.screenBrightnessBoost.forRelaunch()
+        p[Keys.screenBrightnessBoostEnabled] = brightness.enabled
+        p[Keys.screenBrightnessBoostPercent] = brightness.percent
+        p[Keys.screenBrightnessBoostRemember] = brightness.rememberOnRelaunch
         p[Keys.levelMeterEnabled] = v.levelMeterEnabled
         p[Keys.levelMeterStyle] = v.levelMeterStyle.name
         // Blank (not absent) = all off, so a non-empty default can't come back.
@@ -1119,6 +1129,9 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         val compositionThickness = stringPreferencesKey("composition_frameline_thickness")
         val compositionDimming = intPreferencesKey("composition_outside_dimming")
         val showDcpQuickSelect = booleanPreferencesKey("capture_show_dcp_quick_select")
+        val screenBrightnessBoostEnabled = booleanPreferencesKey("frame_screen_brightness_boost_enabled")
+        val screenBrightnessBoostPercent = intPreferencesKey("frame_screen_brightness_boost_percent")
+        val screenBrightnessBoostRemember = booleanPreferencesKey("frame_screen_brightness_boost_remember")
         val levelMeterEnabled = booleanPreferencesKey("capture_level_meter")
         val levelMeterStyle = stringPreferencesKey("frame_level_meter_style")
         val overlayMode = stringPreferencesKey("capture_overlay_mode")

@@ -65,7 +65,14 @@ import kotlinx.coroutines.withContext
 class CaptureViewModel(application: Application) : AndroidViewModel(application) {
     val previewCoordinator = RawPreviewCoordinator(application)
     private val settingsDefaults = SettingsCatalog.initialState().values
-    private val settingsEditor = SettingsPreferencesStore.editor(application, settingsDefaults)
+    private val settingsEditor = SettingsPreferencesStore.editor(application, settingsDefaults).also { editor ->
+        // The editor is process-wide and may survive a finished camera Activity. A new camera
+        // session must start with normal brightness unless the user opted into restoring it.
+        val boost = editor.state.value.screenBrightnessBoost
+        if (boost.enabled && !boost.rememberOnRelaunch) {
+            editor.update { it.copy(screenBrightnessBoost = it.screenBrightnessBoost.forRelaunch()) }
+        }
+    }
 
     private val latestSettings: SettingsValues get() = settingsEditor.state.value
     val cameraLocation = com.rawr.camera.location.CameraLocation.get(application)
@@ -289,10 +296,14 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
             settingsSync.setLookCompare(event.active)
             return
         }
-        if (latestSettings.isVideo && videoSelectionLocked()) return
+        // Brightness changes are window-only and safe even while recording.
+        if (event != CaptureQuickEvent.ToggleScreenBrightnessBoost && latestSettings.isVideo && videoSelectionLocked()) return
         settingsEditor.update { c ->
             val video = c.isVideo
             when (event) {
+                CaptureQuickEvent.ToggleScreenBrightnessBoost -> c.copy(
+                    screenBrightnessBoost = c.screenBrightnessBoost.copy(enabled = !c.screenBrightnessBoost.enabled)
+                )
                 is CaptureQuickEvent.PreferLensVariant -> {
                     val capabilities = controller.state.value.capabilities
                     val group = com.rawr.camera.model.physicalLensGroups(capabilities.lenses)

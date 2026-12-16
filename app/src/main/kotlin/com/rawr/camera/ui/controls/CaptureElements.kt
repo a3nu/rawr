@@ -63,6 +63,7 @@ import com.rawr.camera.ui.ContrastIcon
 import com.rawr.camera.ui.LabelColor
 import com.rawr.camera.ui.MutedLabelColor
 import com.rawr.camera.ui.icons.Icons
+import com.rawr.camera.ui.icons.outlined.Sun
 import com.rawr.camera.ui.icons.outlined.Tune
 import com.rawr.camera.ui.icons.outlined.Visibility
 import com.rawr.camera.ui.uprightInLandscape
@@ -375,6 +376,21 @@ internal fun ElementButton(element: CaptureElement, context: ElementContext, mod
                 active = state.grid != GridMode.Off, enabled = true,
                 description = "Grid ${state.grid.name}. Tap for ${next.name}."
             ) { dispatch(SetCaptureGrid(next)) }
+        }
+        CaptureElement.ScreenBrightnessBoost -> {
+            val boost = quick.screenBrightnessBoost
+            CaptureButton(
+                tag = tag,
+                description = tr("Screen brightness boost"),
+                modifier = modifier,
+                active = boost.enabled,
+                stateLabel = if (boost.enabled) "${boost.percent}%" else tr("Off"),
+                onClick = { context.onQuickEvent(CaptureQuickEvent.ToggleScreenBrightnessBoost) },
+                onHold = if (!context.videoLocked) ({
+                    context.onOpenDisplayControls(SettingsScrollTarget.ScreenBrightnessBoost)
+                }) else null,
+                holdLabel = if (!context.videoLocked) tr("Screen brightness boost settings") else null
+            ) { GlowIcon(context, Icons.Outlined.Sun, boost.enabled) }
         }
         CaptureElement.LevelMeter -> {
             val fnShortcut = quick.arrangement

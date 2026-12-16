@@ -26,6 +26,7 @@ enum class CaptureElement(val id: String, val label: String, val photo: Boolean 
     DcpProfile("dcp_profile", "DCP profile", video = false),
     Grid("grid", "Grid"),
     LevelMeter("level_meter", "Level"),
+    ScreenBrightnessBoost("screen_brightness_boost", "Screen brightness boost"),
     Monitoring("monitoring", "Monitoring"),
     Minimal("minimal", "Minimal controls"),
     QuickControls("quick_controls", "Top drawer"),
