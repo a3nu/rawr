@@ -5,8 +5,9 @@
 # RAWR Frame
 
 An independent, photography-focused fork of [RAWR](https://github.com/adityawarmanfw/rawr),
-with rangefinder-inspired composition and full-resolution RAW capture. The full viewfinder
-remains visible, with framelines marking the intended photograph instead of digital zoom.
+with rangefinder-inspired composition, a hybrid OVF/EVF viewfinder, and full-resolution
+RAW capture. Compose using full-frame framelines or a magnified preview of the intended
+photograph, without sacrificing the available RAW pixels.
 Requires RAW camera access and compatible Vulkan hardware.
 
 ## Project direction
@@ -14,7 +15,7 @@ Requires RAW camera access and compatible Vulkan hardware.
 RAWR Frame has diverged from upstream's photo aspect-ratio implementation. It maintains
 its own unified aspect-ratio, focal-length crop and frameline engine, while selectively
 integrating upstream imaging, processing, performance, compatibility and stability improvements.
-The imaging baseline for v0.3.1 is upstream [22cbde26](https://github.com/adityawarmanfw/rawr/commit/22cbde26811045c5001f379c4889e93fe59d6142),
+The imaging baseline for v0.3.2 is upstream [22cbde26](https://github.com/adityawarmanfw/rawr/commit/22cbde26811045c5001f379c4889e93fe59d6142),
 including Quad Merge and its dotted-edge fix.
 
 This fork focuses on still photography only. Upstream video code and changes are retained
@@ -30,7 +31,11 @@ by RAWR Frame. For video use, prefer the original RAWR project.
   and combine into one composition window.
 - Both preset lists support drag-to-reorder, individual enable/disable, editing and deletion.
   Only enabled presets participate in capture cycling. Native framing remains always available.
-- Full-sensor viewfinder with global frameline styles (solid, dotted, dashed, corners,
+- Hybrid composition viewfinder: OVF provides a full-frame, rangefinder-style view
+  with framelines; EVF displays the intended composition using software preview cropping.
+  Both support native framing, aspect-only, crop-only and combined compositions.
+  Switching modes preserves the underlying AF/AE targets and capture geometry.
+- OVF with global frameline styles (solid, dotted, dashed, corners,
   classic, ticks, hybrid or none), six colours, three thicknesses, and outside dimming
   from 0% to 100% in 5% increments (minimum 15% when framelines are hidden).
 - Full-frame or crop-aligned grid, optional per-lens composition memory, and persistent
@@ -45,11 +50,17 @@ by RAWR Frame. For video use, prefer the original RAWR project.
 ## Capture controls
 
 - Configurable Fn1 and Fn2 shortcuts beside the shutter button, assignable to Multi,
-  Aspect Ratio, Level, Film or None.
+  Aspect Ratio, Level, Film, Brightness Boost, Viewfinder Mode or None.
 - Long-press shortcuts to navigate directly to their relevant settings.
 - Two electronic level styles: the original RAWR level and a compact Horizon level
   with independent roll and pitch alignment indicators.
 - The Level shortcut cycles between Off, Original and Horizon.
+- The Viewfinder Mode shortcut switches between OVF and EVF. The selected mode
+  persists across relaunches, and frameline preferences remain editable in EVF.
+- Screen Brightness Boost provides a configurable 75–100% window brightness override
+  in 5% increments, defaulting to 85% and disabled initially. The last activation
+  state can optionally be remembered across relaunches. System brightness is
+  restored when leaving the capture screen.
 - Double-tap composition cycling works with both individual and grouped lenses.
 
 ## How to use
@@ -65,12 +76,15 @@ by RAWR Frame. For video use, prefer the original RAWR project.
    The selected global aspect persists across lens changes and relaunches.
 4. Long-press a shortcut to open its relevant settings. Assigning a function already
    placed elsewhere in the capture layout swaps the two controls.
-5. In **JPEG** settings, use **Crop JPEG to framelines** (on by default) to control JPEG cropping.
+5. In **Display & Controls**, select OVF or EVF and configure Screen Brightness Boost.
+   Assign either function to an Fn shortcut for quick access. EVF follows the active
+   aspect ratio and crop preset without changing RAW acquisition.
+6. In **JPEG** settings, use **Crop JPEG to framelines** (on by default) to control JPEG cropping.
 
 | Photo output | JPEG cropping on | JPEG cropping off |
 | --- | --- | --- |
 | DNG only | Reversible DNG crop | Reversible DNG crop |
-| JPEG only | Cropped JPEG | Full-frame JPEG; composition framelines inactive |
+| JPEG only | Cropped JPEG | Full-frame JPEG; composition preview inactive |
 | JPEG + DNG | Cropped JPEG and reversible DNG crop | Full-frame JPEG and reversible DNG crop |
 
 Native aspect at 1× adds no composition crop. Existing technical sensor and merge crops still apply.
@@ -78,8 +92,15 @@ Native aspect at 1× adds no composition crop. Existing technical sensor and mer
 ## Compatibility and limitations
 
 - Tested on Vivo X300 Ultra, including 50 MP capture across its three physical lenses,
-  combined framing, preset management, and settings backup/import. Other devices and modes
+  combined framing, preset management, settings backup/import, brightness boost,
+  OVF/EVF switching and AF/AE target translation. Other devices and modes
   are not comprehensively device-tested.
+- OVF is a simulated rangefinder-style view, not a physical optical viewfinder.
+  EVF changes presentation only; it does not introduce sensor-level digital zoom.
+- Histogram, waveform and automatic exposure retain their existing source-image
+  sampling behaviour, which may include areas outside the EVF composition.
+- Brightness Boost does not guarantee activation of device-specific outdoor
+  High Brightness Mode (HBM).
 - DNG cropping depends on editor support. Lightroom supports reversible crops; some Android
   galleries may show the full RAW image. Exact framing depends on preview and capture geometry.
 - No embedded JPEG preview is added to DNGs. Use JPEG + DNG with JPEG cropping enabled
