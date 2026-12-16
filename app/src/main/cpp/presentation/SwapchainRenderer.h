@@ -14,6 +14,7 @@
 #include <utility>
 
 #include "geometry/LensDistortion.h"
+#include "geometry/CompositionPreviewGeometry.h"
 #include "imaging/FrameLimits.h"
 #include "monitoring/MonitoringState.h"
 #include "presentation/PresentRecorder.h"
@@ -60,10 +61,24 @@ class SwapchainRenderer final {
                 uint32_t cropH = 0, const rawrcam::geometry::LensDistortionModel* lensWarp = nullptr,
                 uint32_t lensMirror = 0);
 
+    struct AcceptedPreviewGeometry {
+        rawrcam::geometry::CompositionPreviewGeometry geometry;
+        uint64_t generation;
+        int64_t timestamp;
+    };
+    [[nodiscard]] std::optional<AcceptedPreviewGeometry> acceptedPreviewGeometry() const {
+        std::lock_guard<std::mutex> lock(lensWarpMutex_);
+        return acceptedPreviewGeometry_;
+    }
     // Updated only after a fresh live RAW frame is accepted for presentation.
     void noteLivePresentation(uint64_t generation, int64_t timestamp) {
         std::lock_guard<std::mutex> lock(lensWarpMutex_);
         livePresentation_ = {generation, timestamp};
+        if (recordedPreviewGeometry_)
+            acceptedPreviewGeometry_ = AcceptedPreviewGeometry{*recordedPreviewGeometry_, generation, timestamp};
+        else
+            acceptedPreviewGeometry_.reset();
+        recordedPreviewGeometry_.reset();
     }
     std::pair<uint64_t, int64_t> livePresentation() const {
         std::lock_guard<std::mutex> lock(lensWarpMutex_);
@@ -106,6 +121,9 @@ class SwapchainRenderer final {
     mutable std::mutex lensWarpMutex_;
     std::optional<rawrcam::geometry::LensDistortionModel> presentedLensWarp_;
     uint32_t presentedLensMirror_ = 0;
+    // Recorded is not yet accepted by vkQueuePresentKHR. Do not expose it to touch consumers.
+    std::optional<rawrcam::geometry::CompositionPreviewGeometry> recordedPreviewGeometry_;
+    std::optional<AcceptedPreviewGeometry> acceptedPreviewGeometry_;
 
     void createPipeline();
     void createFramebuffers();

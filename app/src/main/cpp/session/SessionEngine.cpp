@@ -339,6 +339,12 @@ void SessionEngine::setVideoPreviewCropOut(uint32_t width, uint32_t height, uint
     applyVideoCropLocked();
 }
 
+void SessionEngine::setCompositionPreviewCrop(rawrcam::geometry::CompositionPreviewRequest request) {
+    std::lock_guard<std::mutex> lock(mu_);
+    realtime_.coordinator().setCompositionPreviewCrop(request);
+    swapchainRenderer_.resetLogging();
+}
+
 void SessionEngine::videoFrameLocked(uint32_t& width, uint32_t& height) const {
     if (width == 0 || height == 0) {
         // Open Gate: the image area, padded raw edges left out (as VideoSession resolves it).

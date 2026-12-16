@@ -703,7 +703,14 @@ RawDevelopRecordResult RawDevelopRecorder::record(const RawDevelopRecordInput& i
         previewCrop, in.previewWidth, in.previewHeight,
         (presented.lensMirror & rawrcam::geometry::kLensMirrorHorizontal) != 0u,
         (presented.lensMirror & rawrcam::geometry::kLensMirrorVertical) != 0u);
-    monitor_.present(presented, previewCrop.x, previewCrop.y, previewCrop.width, previewCrop.height);
+    // Apply the EVF window only AFTER computing the OVF lens warp and mirror.
+    // This magnifies the same corrected image without changing RAW development,
+    // scope input, sensor exposure or the existing video crop.
+    const rawrcam::geometry::SourceCropRect base{previewCrop.x, previewCrop.y,
+        previewCrop.width, previewCrop.height, previewCrop.width != 0 && previewCrop.height != 0};
+    const auto photoCrop = rawrcam::geometry::resolveCompositionPreviewCrop(
+        in.previewWidth, in.previewHeight, base, in.compositionPreview, in.compositionPreviewLivePhoto);
+    monitor_.present(presented, photoCrop.x, photoCrop.y, photoCrop.w, photoCrop.h);
     performance_.markPresentationDone(slot.command, in.slotIndex);
     performance_.markFrameDone(slot.command, in.slotIndex);
     return {rawReadStage, multiframePushed};

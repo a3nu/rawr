@@ -811,6 +811,12 @@ FrameSubmitCoordinator::RecordedSubmit FrameSubmitCoordinator::recordSubmitComma
     recordInput.videoCropOutWidth = videoCropOutWidth_.load(std::memory_order_relaxed);
     recordInput.videoCropOutHeight = videoCropOutHeight_.load(std::memory_order_relaxed);
     recordInput.videoHighFps = videoHighFps_.load(std::memory_order_relaxed);
+    {
+        std::lock_guard<std::mutex> lock(compositionPreviewMutex_);
+        recordInput.compositionPreview = compositionPreview_;
+    }
+    recordInput.compositionPreviewLivePhoto = config_.diagnosticMode == 0u && !videoActive() &&
+        !recordInput.videoCropOutWidth && !recordInput.videoCropOutHeight && !recordInput.videoHighFps;
     recordInput.filmEnabled = filmSimEnabled_;
     recordInput.filmLook = filmLook_;
     recordInput.viewfinderDivisor = viewfinderDivisor_;

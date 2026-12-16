@@ -8,6 +8,7 @@
 #include <string>
 
 #include "local_tone/ExposureFusion.h"
+#include "geometry/CompositionPreviewGeometry.h"
 #include "diagnostics/timing/GpuTimingTracker.h"
 #include "metadata/FrameMetadataSnapshot.h"
 #include "pipeline/FrameSlotPool.h"
@@ -115,6 +116,9 @@ struct RawDevelopRecordInput {
     // Multiframe on a buffer-direct frame: fills the ring straight from the import buffer where the bridge copy would
     // run, so the bridge is skipped (unset: the ring takes the bridge copy afterwards).
     std::function<void(VkBuffer buffer, uint32_t rowLengthPixels)> pushMultiframeFromBuffer{};
+    // Photo presentation only; never used for capture, metering or RAW development.
+    rawrcam::geometry::CompositionPreviewRequest compositionPreview{};
+    bool compositionPreviewLivePhoto = false;
 };
 
 struct RawDevelopRecordResult {

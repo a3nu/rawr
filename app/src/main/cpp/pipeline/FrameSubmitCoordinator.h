@@ -16,6 +16,7 @@
 #include <utility>
 
 #include "color/FrameColorTransform.h"
+#include "geometry/CompositionPreviewGeometry.h"
 #include "imaging/FrameLimits.h"
 #include "imaging/FramePairer.h"
 #include "imaging/RawFrameIngress.h"
@@ -136,6 +137,11 @@ class FrameSubmitCoordinator final {
     void setVideoPreviewCropOut(uint32_t width, uint32_t height) noexcept {
         videoCropOutWidth_.store(width, std::memory_order_relaxed);
         videoCropOutHeight_.store(height, std::memory_order_relaxed);
+    }
+    // Pass the entire request under one lock, not three independently updated values.
+    void setCompositionPreviewCrop(rawrcam::geometry::CompositionPreviewRequest request) {
+        std::lock_guard<std::mutex> lock(compositionPreviewMutex_);
+        compositionPreview_ = request;
     }
     // Preview-only downsample divisor (2..4, default 2). Per-frame, no
     // restart or engine rebuild: the arena stays sized for 2.
@@ -329,6 +335,8 @@ class FrameSubmitCoordinator final {
     std::atomic<uint32_t> videoCropOutWidth_{0};
     std::atomic<bool> videoHighFps_{false};
     std::atomic<uint32_t> videoCropOutHeight_{0};
+    std::mutex compositionPreviewMutex_;
+    rawrcam::geometry::CompositionPreviewRequest compositionPreview_{};
     spektrafilm_native::FilmLook filmLook_{};
     uint32_t viewfinderDivisor_ = 2;
     std::string colorMode_ = "auto";

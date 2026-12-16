@@ -1,4 +1,5 @@
 #include "presentation/SwapchainRenderer.h"
+#include "geometry/OrientationTransform.h"
 
 #include <algorithm>
 #include <stdexcept>
@@ -123,6 +124,11 @@ void SwapchainRenderer::setVideoFrameSources(
 }
 
 void SwapchainRenderer::clearFrameSources() noexcept {
+    {
+        std::lock_guard<std::mutex> lock(lensWarpMutex_);
+        recordedPreviewGeometry_.reset();
+        acceptedPreviewGeometry_.reset();
+    }
     tonemappedViews_.fill(VK_NULL_HANDLE);
     linearViews_.fill(VK_NULL_HANDLE);
     overlayViews_.fill(VK_NULL_HANDLE);
@@ -210,6 +216,27 @@ void SwapchainRenderer::record(VkCommandBuffer command, uint32_t frameSlot, uint
         info.scopes[i].enabled = placement.type != rawrcam::monitoring::ScopeType::None && diagnosticMode == 0u;
     }
     recorder_.record(info);
+    {
+        std::lock_guard<std::mutex> lock(lensWarpMutex_);
+        recordedPreviewGeometry_.reset();
+        if (!videoSource && exifOrientation == 0u && diagnosticMode == 0u) {
+            rawrcam::geometry::CompositionPreviewGeometry geometry{};
+            geometry.sourceWidth = info.previewWidth;
+            geometry.sourceHeight = info.previewHeight;
+            geometry.surfaceWidth = info.swapExtent.width;
+            geometry.surfaceHeight = info.swapExtent.height;
+            geometry.rotationDegrees = int(rawrcam::geometry::presentationQuarterTurns(
+                sensorOrientationDegrees, displayRotationDegrees) * 90u);
+            if (info.cropW && info.cropH)
+                geometry.crop = {info.cropX, info.cropY, info.cropW, info.cropH, true};
+            geometry.mirror = info.lensMirror;
+            if (info.lensWarp) geometry.warp = *info.lensWarp;
+            if (geometry.valid()) recordedPreviewGeometry_ = geometry;
+        } else {
+            // Review/diagnostic/video-source images are not live photo geometry.
+            acceptedPreviewGeometry_.reset();
+        }
+    }
     swapInitialized_[imageIndex] = true;
 }
 
@@ -434,6 +461,11 @@ void SwapchainRenderer::rebuildDescriptors() {
 }
 
 void SwapchainRenderer::destroySwapchain() {
+    {
+        std::lock_guard<std::mutex> lock(lensWarpMutex_);
+        recordedPreviewGeometry_.reset();
+        acceptedPreviewGeometry_.reset();
+    }
     if (device_ == VK_NULL_HANDLE) return;
     for (VkFramebuffer framebuffer : framebuffers_)
         if (framebuffer != VK_NULL_HANDLE) vkDestroyFramebuffer(device_, framebuffer, nullptr);
