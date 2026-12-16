@@ -950,8 +950,9 @@ extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreview
     rawrcam::session::pickWhiteBalance(handle(h), static_cast<float>(x), static_cast<float>(y));
 }
 extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setSpotAeTarget(
-    JNIEnv*, jobject, jlong h, jboolean active, jfloat x, jfloat y) {
-    rawrcam::session::setSpotAeTarget(handle(h), active == JNI_TRUE, static_cast<float>(x), static_cast<float>(y));
+    JNIEnv*, jobject, jlong h, jboolean active, jfloat x, jfloat y, jlong requestId) {
+    rawrcam::session::setSpotAeTarget(handle(h), active == JNI_TRUE, static_cast<float>(x), static_cast<float>(y),
+                                   static_cast<uint64_t>(requestId));
 }
 extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setFocusMode(JNIEnv*, jobject,
                                                                                                     jlong h, jint v,
@@ -964,6 +965,10 @@ extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreview
                                                                                                jfloat y,
                                                                                                jlong requestId) {
     rawrcam::session::focusAt(handle(h), x, y, static_cast<uint64_t>(requestId));
+}
+extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_refocusAtAnchor(
+    JNIEnv*, jobject, jlong h, jlong requestId) {
+    rawrcam::session::refocusAtAnchor(handle(h), static_cast<uint64_t>(requestId));
 }
 extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_clearTapAf(JNIEnv*, jobject,
                                                                                                   jlong h,

@@ -60,7 +60,6 @@ class CameraControlSurface final {
     // Lens profile JSON (CameraProfileJson); false when it is malformed or
     // a debug setprop pins a built-in profile.
     bool setCameraProfile(const std::string& json);
-    std::string cameraControlSnapshot() const;
     int videoRotationDegrees(int deviceRotationDegrees) const;
     void setPreferredCameraId(const std::string& cameraId);
     void setCameraAccessRoute(const std::string& route);

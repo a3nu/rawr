@@ -60,13 +60,16 @@ data class FocusUiState(
     val mfNormalized: Float = .57f,
     /** Live lens position from CaptureResult in diopters; null before first result. */
     val appliedFocusDiopters: Float? = null,
-    val backendNativeReadout: String? = null
+    val backendNativeReadout: String? = null,
+    // Visibility is independent of the native AF state and lock.
+    val targetVisible: Boolean = true
 )
 
 data class SpotAeUiState(
     val active: Boolean = false,
     val target: NormalizedPoint = NormalizedPoint(.68f, .45f),
-    val status: TargetStatus = TargetStatus.Hidden
+    val status: TargetStatus = TargetStatus.Hidden,
+    val targetVisible: Boolean = true
 )
 
 data class ExposureControlState(

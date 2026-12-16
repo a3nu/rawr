@@ -86,7 +86,8 @@ internal class PreparedCaptureSnapshot(
     val contextChanged: Boolean,
     private val videoFpsChanged: Boolean
 ) {
-    fun project(current: CaptureUiState, latestFocusRequestId: Long, latestWhiteBalanceRequestId: Long): CaptureUiState {
+    fun project(current: CaptureUiState, latestFocusRequestId: Long, latestWhiteBalanceRequestId: Long,
+                latestSpotAeRequestId: Long = 0L): CaptureUiState {
         // A mode/FPS gesture may arrive between preparation and CAS retry.
         if (!matchesCaptureMode(current, snapshot)) return current
         val reconciled = if (contextChanged) {
@@ -98,6 +99,7 @@ internal class PreparedCaptureSnapshot(
         return whiteBalance.copy(
             compositionPreviewWidth = snapshot.compositionPreviewWidth,
             compositionPreviewHeight = snapshot.compositionPreviewHeight,
+            spotAe = NativeSpotAePresentation.project(whiteBalance.spotAe, snapshot, latestSpotAeRequestId),
             focus = NativeFocusPresentation.project(
                 whiteBalance.focus, snapshot, latestFocusRequestId,
                 projection.capabilities.manualFocus.distanceReadoutTrustworthy

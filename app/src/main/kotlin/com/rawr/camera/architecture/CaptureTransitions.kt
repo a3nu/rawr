@@ -398,7 +398,8 @@ object CaptureTransitions {
                 state.focus.copy(
                     // A tap is an AF request: MF hands back to AF at the tap point.
                     mode = if (state.focus.mode == FocusMode.Mf) FocusMode.Af else state.focus.mode,
-                    target = point.clamped(),
+                    target = point.clamped(0f),
+                    targetVisible = true,
                     status = TargetStatus.Settling,
                     selectorOpen = false
                 )
@@ -438,11 +439,11 @@ object CaptureTransitions {
     }
 
     fun beginSpotAe(state: CaptureUiState, point: NormalizedPoint): CaptureUiState = state.copy(
-        spotAe = SpotAeUiState(active = true, target = point.clamped(), status = TargetStatus.Settling)
+        spotAe = SpotAeUiState(active = true, target = point.clamped(0f), status = TargetStatus.Settling)
     )
 
     fun moveSpotAe(state: CaptureUiState, point: NormalizedPoint): CaptureUiState = state.copy(
-        spotAe = state.spotAe.copy(active = true, target = point.clamped(), status = TargetStatus.Settling)
+        spotAe = state.spotAe.copy(active = true, target = point.clamped(0f), status = TargetStatus.Settling, targetVisible = true)
     )
 
     fun cancelSpotAe(state: CaptureUiState): CaptureUiState = state.copy(

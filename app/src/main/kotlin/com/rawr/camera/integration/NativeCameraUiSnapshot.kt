@@ -2,6 +2,7 @@ package com.rawr.camera.integration
 
 import com.rawr.camera.model.FaceDetection
 import com.rawr.camera.model.LensCapability
+import com.rawr.camera.model.NormalizedPoint
 import com.rawr.camera.model.WhiteBalanceMode
 import org.json.JSONObject
 
@@ -101,7 +102,12 @@ internal data class NativeCameraUiSnapshot(
     /** Why the last lens profile was refused (the previous one stays in force); empty when none. */
     val profileError: String = "",
     val compositionPreviewWidth: Int = 0,
-    val compositionPreviewHeight: Int = 0
+    val compositionPreviewHeight: Int = 0,
+    val compositionTargetProjection: Boolean = false,
+    val tapAfDisplayTarget: NormalizedPoint? = null,
+    val spotAeDisplayTarget: NormalizedPoint? = null,
+    val spotAeActive: Boolean = false,
+    val spotAeRequestId: Long = 0L
 ) {
     val restoringPreview: Boolean
         get() = fullSizeCapture && fullSizeLastExposureTimestamp > 0 &&
@@ -175,6 +181,11 @@ internal data class NativeCameraUiSnapshot(
                 measuredViewfinderFps = j.nullableDouble("measuredViewfinderFps"),
                 tapAfActive = j.optBoolean("tapAfActive", false),
                 focusRequestId = j.optLong("focusRequestId", 0L),
+                compositionTargetProjection = j.optBoolean("compositionTargetProjection", false),
+                tapAfDisplayTarget = j.normalizedPoint("tapAfDisplayTarget"),
+                spotAeDisplayTarget = j.normalizedPoint("spotAeDisplayTarget"),
+                spotAeActive = j.optBoolean("spotAeActive", false),
+                spotAeRequestId = j.optLong("spotAeRequestId", 0L),
                 videoMode = j.optBoolean("videoMode", false),
                 videoPreviewFps = j.optInt("videoPreviewFps", 30),
                 deferredCaptureExposureNs = j.optLong("deferredCaptureExposureNs", 0L),
@@ -287,3 +298,11 @@ private fun JSONObject.nullableLong(name: String): Long? = if (!has(name) || isN
 private fun JSONObject.nullableInt(name: String): Int? = if (!has(name) || isNull(name)) null else getInt(name)
 
 private fun JSONObject.nullableDouble(name: String): Double? = if (!has(name) || isNull(name)) null else getDouble(name)
+
+private fun JSONObject.normalizedPoint(name: String): NormalizedPoint? {
+    val a = optJSONArray(name) ?: return null
+    if (a.length() != 2) return null
+    val x = a.optDouble(0, Double.NaN).toFloat()
+    val y = a.optDouble(1, Double.NaN).toFloat()
+    return if (x in 0f..1f && y in 0f..1f) NormalizedPoint(x, y) else null
+}

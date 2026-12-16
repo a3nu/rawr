@@ -313,11 +313,12 @@ class NativePreviewEngine {
 
     external fun setWhiteBalanceLocked(handle: Long, temperatureK: Int, tint: Int, requestId: Long)
 
-    external fun setSpotAeTarget(handle: Long, active: Boolean, x: Float, y: Float)
+    external fun setSpotAeTarget(handle: Long, active: Boolean, x: Float, y: Float, requestId: Long)
 
     external fun setFocusMode(handle: Long, mode: Int, x: Float, y: Float, requestId: Long)
 
     external fun focusAt(handle: Long, x: Float, y: Float, requestId: Long)
+    external fun refocusAtAnchor(handle: Long, requestId: Long)
 
     external fun clearTapAf(handle: Long, requestId: Long)
 

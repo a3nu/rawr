@@ -99,6 +99,8 @@ class SessionEngine {
     void setMonitoringOverlay(uint32_t mode, float focusSensitivity);
     void setScopePresentationState(const rawrcam::monitoring::ScopePresentationState& state);
     void focusAtDisplay(float x, float y, uint64_t requestId);
+    void refocusAtAnchor(uint64_t requestId);
+    std::string cameraControlSnapshot();
     void clearTapAf(uint64_t requestId);
     // Face detections in display-normalized coordinates for the viewfinder
     // overlay, as a JSON array [[x,y,w,h,score],...]. Empty array when none.
@@ -112,7 +114,7 @@ class SessionEngine {
     std::pair<uint64_t, int64_t> livePreviewState() const {
         return swapchainRenderer_.livePresentation();
     }
-    void setSpotAeDisplay(bool active, float x, float y);
+    void setSpotAeDisplay(bool active, float x, float y, uint64_t requestId);
     // WB sampler: measure the viewfinder area around (x, y)
     // in the next metered frames and set Manual WB that neutralises it.
     void pickWhiteBalanceDisplay(float x, float y);
@@ -223,8 +225,14 @@ class SessionEngine {
     // spot-AE, and face-box mapping. Call with mu_ held. Identity (disabled)
     // unless video mode armed with a valid in-sensor output size.
     rawrcam::geometry::SourceCropRect previewVideoCropRectLocked() const;
+    // Read one accepted frame geometry; never combine a requested crop with
+    // a warp or dimensions from a different presentation.
+    std::optional<rawrcam::geometry::CompositionPreviewGeometry> photoControlGeometryLocked(uint64_t generation) const;
+    std::optional<rawrcam::geometry::NormalizedPoint> controlPointAtDisplay(
+        float x, float y, const rawrcam::camera::CameraControlState& controls);
     void shutdown();
     bool setPresentationSurface(JNIEnv* env, jobject surfaceObj, int displayRotationDegrees);
+    std::atomic<uint64_t> spotAeRequestId_{0};
     uint64_t cameraSetupGeneration_ = 0;
     uint64_t cameraReaderGeneration_ = 0;
     imaging::RawReaderUsageLadder rawReaderUsage_;  // guarded by mu_

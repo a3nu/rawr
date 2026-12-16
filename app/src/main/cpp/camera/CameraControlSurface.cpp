@@ -3,7 +3,6 @@
 
 #include <chrono>
 
-#include "camera/CameraControlSerialization.h"
 #include "camera/CameraProfileJson.h"
 #include "camera/NativeCameraController.h"
 #include "diagnostics/logging/NativeLog.h"
@@ -147,17 +146,6 @@ bool CameraControlSurface::setCameraProfile(const std::string& json) {
         return false;
     }
     return cameraController_->setProfile(std::move(*profile));
-}
-std::string CameraControlSurface::cameraControlSnapshot() const {
-    if (!cameraController_) return "{}";
-    const auto cameraState = cameraController_->controlState();
-    auto json = rawrcam::camera::serializeCameraControlState(cameraState);
-    if (!json.empty() && json.back() == '}') {
-        json.pop_back();
-        const int semanticMode = static_cast<int>(cameraState.exposureMode);
-        json += ",\"semanticExposureMode\":" + std::to_string(semanticMode) + "}";
-    }
-    return json;
 }
 int CameraControlSurface::videoRotationDegrees(int deviceRotationDegrees) const {
     return cameraController_ ? cameraController_->videoRotationDegrees(deviceRotationDegrees) : -1;

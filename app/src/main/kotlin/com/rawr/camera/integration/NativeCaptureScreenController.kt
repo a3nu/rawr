@@ -60,6 +60,7 @@ class NativeCaptureScreenController(
         })
     private val overlayTriggers = OverlayTriggerManager(scope, coordinator::setMonitoringOverlay)
     private val focusRequestIds = java.util.concurrent.atomic.AtomicLong()
+    private val spotAeRequestIds = java.util.concurrent.atomic.AtomicLong()
     private val snapshotPresentation = NativeCaptureSnapshotPresentation()
     private val whiteBalanceRequestIds = java.util.concurrent.atomic.AtomicLong()
     private val capturePresentation = StillCapturePresentation(scope, ::update)
@@ -249,7 +250,12 @@ class NativeCaptureScreenController(
             }
 
             Refocus -> {
-                focusAt(state.value.focus.target)
+                if (state.value.capabilities.tapAfSupported) {
+                    val requestId = focusRequestIds.incrementAndGet()
+                    update { it.copy(focus = it.focus.copy(status = TargetStatus.Settling)) }
+                    overlayTriggers.autofocusStart()
+                    coordinator.refocusAtAnchor(requestId)
+                }
             }
 
             ClearAutofocus -> {
@@ -262,28 +268,28 @@ class NativeCaptureScreenController(
 
             is ActivateSpotAe -> {
                 if (state.value.exposureControl.mode == ExposureMode.Auto) {
+                    val requestId = spotAeRequestIds.incrementAndGet()
                     update { CaptureTransitions.beginSpotAe(it, action.point) }
-                    coordinator.setSpotAeTarget(true, action.point.x, action.point.y)
+                    coordinator.setSpotAeTarget(true, action.point.x, action.point.y, requestId)
                 }
             }
 
             is MoveSpotAe -> {
                 if (state.value.exposureControl.mode == ExposureMode.Auto && state.value.spotAe.active) {
+                    val requestId = spotAeRequestIds.incrementAndGet()
                     update { CaptureTransitions.moveSpotAe(it, action.point) }
-                    coordinator.setSpotAeTarget(true, action.point.x, action.point.y)
+                    coordinator.setSpotAeTarget(true, action.point.x, action.point.y, requestId)
                 }
             }
 
-            FinishSpotAeMove -> {
-                if (state.value.exposureControl.mode == ExposureMode.Auto && state.value.spotAe.active) {
-                    val target = state.value.spotAe.target
-                    coordinator.setSpotAeTarget(true, target.x, target.y)
-                }
-            }
+            // Every drag move already sent its request. Replaying a display
+            // point at release/cancellation could move AE after geometry changes.
+            FinishSpotAeMove -> Unit
 
             CancelSpotAe -> {
+                val requestId = spotAeRequestIds.incrementAndGet()
                 update(CaptureTransitions::cancelSpotAe)
-                coordinator.setSpotAeTarget(false, 0.5f, 0.5f)
+                coordinator.setSpotAeTarget(false, 0.5f, 0.5f, requestId)
             }
 
             TriggerCapture -> {
@@ -545,7 +551,7 @@ class NativeCaptureScreenController(
         }
         val prepared = snapshotPresentation.prepare(state.value, snapshot) ?: return
         update { current ->
-            prepared.project(current, focusRequestIds.get(), whiteBalanceRequestIds.get())
+            prepared.project(current, focusRequestIds.get(), whiteBalanceRequestIds.get(), spotAeRequestIds.get())
         }
         selfTimer.reconcile()
     }

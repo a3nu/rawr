@@ -121,4 +121,67 @@ private:
     }
 };
 
+// The camera generation is part of the presentation contract. A retained
+// frame from the previous lens must never be used to place a new AF/AE region.
+inline std::optional<CompositionPreviewGeometry> currentCompositionGeometry(
+    const CompositionPreviewGeometry& geometry, uint64_t presentedGeneration,
+    uint64_t cameraGeneration) noexcept {
+    if (!cameraGeneration || presentedGeneration != cameraGeneration || !geometry.valid()) return std::nullopt;
+    return geometry;
+}
+
+inline std::optional<NormalizedPoint> projectCompositionAnchor(
+    const std::optional<CompositionPreviewGeometry>& geometry,
+    const std::optional<std::array<float, 2>>& anchor) {
+    if (!geometry || !anchor) return std::nullopt;
+    return geometry->sensorToDisplay({(*anchor)[0], (*anchor)[1]});
+}
+
+// Face boxes are areas, not points. Intersect their corrected/mirrored bounding
+// rectangle with the actual image window before projecting it. Off-frame eyes
+// use the strict point projection above. Sampling the edges also accounts for
+// the curvature of the distortion warp (an approximate display bounding box).
+struct CompositionDisplayRect { float x, y, w, h; };
+inline std::optional<CompositionDisplayRect> projectCompositionFace(
+    const CompositionPreviewGeometry& g, float x, float y, float w, float h) {
+    if (!g.valid() || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(w) ||
+        !std::isfinite(h) || w <= 0 || h <= 0) return std::nullopt;
+    const double l = std::clamp(double(x), 0.0, 1.0), t = std::clamp(double(y), 0.0, 1.0);
+    const double r = std::clamp(double(x) + w, 0.0, 1.0), b = std::clamp(double(y) + h, 0.0, 1.0);
+    if (r <= l || b <= t) return std::nullopt;
+    double minX = 1.0, minY = 1.0, maxX = 0.0, maxY = 0.0;
+    auto sample = [&](double sx, double sy) {
+        std::array<double, 2> uv{sx, sy};
+        if (g.warp) uv = correctedUv(*g.warp, sx, sy);
+        if (!std::isfinite(uv[0]) || !std::isfinite(uv[1])) return false;
+        if (g.warp) {
+            const auto check = sourceUv(*g.warp, uv[0], uv[1]);
+            if (!std::isfinite(check[0]) || !std::isfinite(check[1]) ||
+                std::abs(check[0] - sx) > 1e-4 || std::abs(check[1] - sy) > 1e-4) return false;
+        }
+        uv = mirroredUv(g.mirror, uv[0], uv[1]);
+        minX = std::min(minX, uv[0]); minY = std::min(minY, uv[1]);
+        maxX = std::max(maxX, uv[0]); maxY = std::max(maxY, uv[1]);
+        return true;
+    };
+    for (int i = 0; i <= 8; ++i) {
+        const double f = i / 8.0;
+        if (!sample(l + f * (r-l), t) || !sample(l + f * (r-l), b) ||
+            !sample(l, t + f * (b-t)) || !sample(r, t + f * (b-t))) return std::nullopt;
+    }
+    const auto c = g.crop.enabled ? g.crop : SourceCropRect{0, 0, g.sourceWidth, g.sourceHeight, true};
+    minX = std::max(minX, double(c.x) / g.sourceWidth);
+    minY = std::max(minY, double(c.y) / g.sourceHeight);
+    maxX = std::min(maxX, double(c.x+c.w) / g.sourceWidth);
+    maxY = std::min(maxY, double(c.y+c.h) / g.sourceHeight);
+    if (maxX <= minX || maxY <= minY) return std::nullopt;
+    const auto a = sourceToDisplay(float(minX), float(minY), g.sourceWidth, g.sourceHeight,
+        g.surfaceWidth, g.surfaceHeight, g.rotationDegrees, g.crop);
+    const auto d = sourceToDisplay(float(maxX), float(maxY), g.sourceWidth, g.sourceHeight,
+        g.surfaceWidth, g.surfaceHeight, g.rotationDegrees, g.crop);
+    if (!a || !d) return std::nullopt;
+    return CompositionDisplayRect{std::min(a->x,d->x), std::min(a->y,d->y),
+        std::abs(a->x-d->x), std::abs(a->y-d->y)};
+}
+
 } // namespace rawrcam::geometry

@@ -706,13 +706,15 @@ class RawPreviewCoordinator(application: Application) : AutoCloseable {
     fun setWhiteBalanceLocked(temperatureK: Int, tint: Int, requestId: Long) =
         postNative { native.setWhiteBalanceLocked(nativeHandle, temperatureK, tint, requestId) }
 
-    fun setSpotAeTarget(active: Boolean, x: Float, y: Float) =
-        postNative { native.setSpotAeTarget(nativeHandle, active, x, y) }
+    fun setSpotAeTarget(active: Boolean, x: Float, y: Float, requestId: Long) =
+        postNative { native.setSpotAeTarget(nativeHandle, active, x, y, requestId) }
 
     fun setFocusMode(mode: Int, x: Float, y: Float, requestId: Long) =
         postNative { native.setFocusMode(nativeHandle, mode, x, y, requestId) }
 
     fun focusAt(x: Float, y: Float, requestId: Long) = postNative { native.focusAt(nativeHandle, x, y, requestId) }
+
+    fun refocusAtAnchor(requestId: Long) = postNative { native.refocusAtAnchor(nativeHandle, requestId) }
 
     /** WB sampler at a viewfinder point (display-normalized); native measures it and sets Manual WB. */
     fun pickWhiteBalance(x: Float, y: Float) = postNative { native.pickWhiteBalance(nativeHandle, x, y) }

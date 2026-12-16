@@ -237,7 +237,7 @@ std::string runHighlightReplay(EngineHandle h, const std::string& inputPath) {
 }
 std::string cameraControlSnapshot(EngineHandle h) {
     if (!h) return "{}";
-    auto json = engine(h)->cameraControls().cameraControlSnapshot();
+    auto json = engine(h)->cameraControlSnapshot();
     // Ingress and the bracket hold live in the pipeline, not the camera controller; append them here.
     if (json.size() > 2 && json.back() == '}') {
         json.pop_back();
@@ -285,8 +285,8 @@ void setManualSensitivity(EngineHandle h, int32_t v) noexcept {
 void setExposureCompensationSteps(EngineHandle h, int32_t v) noexcept {
     if (h) engine(h)->setExposureCompensationSteps(v);
 }
-void setSpotAeTarget(EngineHandle h, bool active, float x, float y) noexcept {
-    if (h) engine(h)->setSpotAeDisplay(active, x, y);
+void setSpotAeTarget(EngineHandle h, bool active, float x, float y, uint64_t requestId) noexcept {
+    if (h) engine(h)->setSpotAeDisplay(active, x, y, requestId);
 }
 void pickWhiteBalance(EngineHandle h, float x, float y) noexcept {
     if (h) engine(h)->pickWhiteBalanceDisplay(x, y);
@@ -296,6 +296,9 @@ void setFocusMode(EngineHandle h, int v, float x, float y, uint64_t requestId) n
 }
 void focusAt(EngineHandle h, float x, float y, uint64_t requestId) noexcept {
     if (h) engine(h)->focusAtDisplay(x, y, requestId);
+}
+void refocusAtAnchor(EngineHandle h, uint64_t requestId) noexcept {
+    if (h) engine(h)->refocusAtAnchor(requestId);
 }
 void clearTapAf(EngineHandle h, uint64_t requestId) noexcept {
     if (h) engine(h)->clearTapAf(requestId);

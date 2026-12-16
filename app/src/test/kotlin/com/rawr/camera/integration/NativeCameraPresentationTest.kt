@@ -402,6 +402,62 @@ class NativeCameraPresentationTest {
         assertEquals(6400, presenter.exposureProjection!!.isoValues.values.max())
     }
 
+    @Test
+    fun compositionProjectionMovesAfWithoutChangingLockOrStatus() {
+        val original = FocusUiState(mode = FocusMode.AfLock, target = NormalizedPoint(.6f,.4f), status = TargetStatus.Settled)
+        val native = snapshot().copy(focusRequestId = 2, focusMode = 1, tapAfActive = true,
+            afState = 4, compositionTargetProjection = true, tapAfDisplayTarget = NormalizedPoint(.7f,.3f))
+        val evf = NativeFocusPresentation.project(original, native, 2, false)
+        assertEquals(NormalizedPoint(.7f,.3f), evf.target)
+        assertEquals(FocusMode.AfLock, evf.mode)
+        assertEquals(TargetStatus.Settled, evf.status)
+        assertTrue(evf.targetVisible)
+        val offFrame = NativeFocusPresentation.project(evf, native.copy(tapAfDisplayTarget = null), 2, false)
+        assertFalse(offFrame.targetVisible)
+        assertEquals(FocusMode.AfLock, offFrame.mode)
+        assertEquals(TargetStatus.Settled, offFrame.status)
+        val ovf = NativeFocusPresentation.project(offFrame, native.copy(tapAfDisplayTarget = original.target), 2, false)
+        assertTrue(ovf.targetVisible)
+        assertEquals(original.target, ovf.target)
+    }
+
+    @Test
+    fun delayedAfProjectionCannotReplaceNewGesture() {
+        val pending = FocusUiState(target = NormalizedPoint(.2f,.3f), status = TargetStatus.Settling)
+        val old = snapshot().copy(focusRequestId = 1, tapAfActive = true, afState = 4,
+            compositionTargetProjection = true, tapAfDisplayTarget = NormalizedPoint(.8f,.8f))
+        val result = NativeFocusPresentation.project(pending, old, 2, false)
+        assertEquals(pending.target, result.target)
+        assertEquals(pending.status, result.status)
+        assertTrue(result.targetVisible)
+    }
+
+    @Test
+    fun compositionSpotAeHidesAndRestoresWithoutCancelling() {
+        val current = SpotAeUiState(active = true, target = NormalizedPoint(.2f,.3f), status = TargetStatus.Settling)
+        val native = snapshot().copy(compositionTargetProjection = true, spotAeActive = true, spotAeRequestId = 4)
+        val hidden = NativeSpotAePresentation.project(current, native, 4)
+        assertTrue(hidden.active)
+        assertFalse(hidden.targetVisible)
+        val restored = NativeSpotAePresentation.project(hidden, native.copy(spotAeDisplayTarget = current.target), 4)
+        assertEquals(current, restored)
+        val cancelled = NativeSpotAePresentation.project(restored, native.copy(spotAeActive = false), 4)
+        assertFalse(cancelled.active)
+        assertEquals(TargetStatus.Hidden, cancelled.status)
+    }
+
+    @Test
+    fun delayedSpotAeSnapshotCannotUndoDragOrCancel() {
+        val current = SpotAeUiState(active = true, target = NormalizedPoint(.2f,.3f), status = TargetStatus.Settling)
+        val old = snapshot().copy(compositionTargetProjection = true, spotAeActive = true, spotAeRequestId = 3,
+            spotAeDisplayTarget = NormalizedPoint(.8f,.8f))
+        assertEquals(current, NativeSpotAePresentation.project(current, old, 4))
+        val cancelled = current.copy(active = false, status = TargetStatus.Hidden)
+        assertEquals(cancelled, NativeSpotAePresentation.project(cancelled, old, 4))
+        val manual = NativeSpotAePresentation.project(current, old.copy(semanticExposureMode = 1), 4)
+        assertFalse(manual.active)
+    }
+
     private fun snapshot() = NativeCameraUiSnapshot(
         generation = 7,
         cameraId = "0",

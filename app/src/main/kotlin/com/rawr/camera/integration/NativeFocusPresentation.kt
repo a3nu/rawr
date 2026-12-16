@@ -38,6 +38,8 @@ internal object NativeFocusPresentation {
         // rail. Rejected commands are acknowledged too and project normally.
         if (snapshot.focusRequestId < latestRequestId) return telemetry
         return telemetry.copy(
+            target = snapshot.tapAfDisplayTarget.takeIf { snapshot.compositionTargetProjection } ?: telemetry.target,
+            targetVisible = !snapshot.compositionTargetProjection || snapshot.tapAfDisplayTarget != null,
             mode = when (snapshot.focusMode) {
                 1 -> FocusMode.AfLock
                 2 -> FocusMode.Mf

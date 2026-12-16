@@ -55,7 +55,7 @@ internal fun AfTarget(state: CaptureUiState, dispatch: CaptureDispatch) {
     // is outstanding (Settling/Settled/Failed). Retapping it returns to
     // continuous AF; auto-dismiss does the same after a few seconds. MF has
     // no focus point (the lens sits at a distance), so the box goes too.
-    if (state.focus.status == TargetStatus.Hidden || state.focus.mode == FocusMode.Mf) return
+    if (!state.focus.targetVisible || state.focus.status == TargetStatus.Hidden || state.focus.mode == FocusMode.Mf) return
     val haptics = LocalCaptureHaptics.current
     val target = state.focus.target
     val color = targetColor(state.focus.status)
@@ -185,7 +185,7 @@ internal fun FaceBoxes(faces: List<com.rawr.camera.model.FaceDetection>) {
 
 @Composable
 internal fun SpotAeTarget(state: CaptureUiState, dispatch: CaptureDispatch) {
-    if (!state.spotAe.active || state.exposureControl.mode != ExposureMode.Auto) return
+    if (!state.spotAe.active || !state.spotAe.targetVisible || state.exposureControl.mode != ExposureMode.Auto) return
     val haptics = LocalCaptureHaptics.current
     val target = state.spotAe.target
     val color = targetColor(state.spotAe.status)
@@ -196,8 +196,10 @@ internal fun SpotAeTarget(state: CaptureUiState, dispatch: CaptureDispatch) {
         var surfaceSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
         var dragTarget by remember { mutableStateOf(target) }
 
-        // Keep the local gesture accumulator synchronized when not actively dragging.
-        LaunchedEffect(target) { dragTarget = target }
+        var dragging by remember { mutableStateOf(false) }
+        // Snapshot projection may lag behind queued drag commands. Never
+        // overwrite the gesture accumulator while a drag is in progress.
+        LaunchedEffect(target, dragging) { if (!dragging) dragTarget = target }
 
         Box(
             Modifier
@@ -226,6 +228,7 @@ internal fun SpotAeTarget(state: CaptureUiState, dispatch: CaptureDispatch) {
                     detectDragGestures(
                         onDragStart = {
                             haptics.selection()
+                            dragging = true
                             dragTarget = latestTarget
                         },
                         onDrag = { change, drag ->
@@ -235,12 +238,12 @@ internal fun SpotAeTarget(state: CaptureUiState, dispatch: CaptureDispatch) {
                                     NormalizedPoint(
                                         x = dragTarget.x + drag.x / surfaceSize.width,
                                         y = dragTarget.y + drag.y / surfaceSize.height
-                                    ).clamped()
+                                    ).clamped(0f)
                                 dispatch(MoveSpotAe(dragTarget))
                             }
                         },
-                        onDragEnd = { dispatch(FinishSpotAeMove) },
-                        onDragCancel = { dispatch(FinishSpotAeMove) }
+                        onDragEnd = { dragging = false; dispatch(FinishSpotAeMove) },
+                        onDragCancel = { dragging = false; dispatch(FinishSpotAeMove) }
                     )
                 },
             contentAlignment = Alignment.Center
