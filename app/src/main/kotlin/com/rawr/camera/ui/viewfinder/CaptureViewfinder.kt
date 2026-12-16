@@ -26,6 +26,7 @@ import com.rawr.camera.architecture.ToggleMonitorPanel
 import com.rawr.camera.architecture.ToggleWhiteBalancePanel
 import com.rawr.camera.architecture.ToggleAspectPanel
 import com.rawr.camera.model.*
+import com.rawr.camera.settings.model.CompositionViewfinderMode
 import com.rawr.camera.ui.CaptureDimens
 import com.rawr.camera.ui.CapturePreview
 import com.rawr.camera.ui.CaptureTestTags
@@ -85,11 +86,17 @@ internal fun CaptureViewfinder(
         val compositionConfig = compositionProfile?.image?.compositionCrop
         val framing = state.compositionFraming(state.selectedLensId, compositionConfig)
         val evfAspect = state.compositionEvfAspect.takeIf { preview.nativeContent && state.captureMode == CaptureMode.Photo && it > 0f }
-        if (framing.isActive && evfAspect == null) {
+        // A lens change or pending crop can temporarily clear the renderer's EVF aspect.
+        // Never fall back to OVF guides while EVF is selected; when returning to OVF,
+        // wait until the renderer no longer reports an EVF crop before showing guides.
+        val evfSelected = state.captureMode == CaptureMode.Photo &&
+            quick.compositionViewfinderMode == CompositionViewfinderMode.EVF
+        val showOvfGuides = !evfSelected && evfAspect == null
+        if (framing.isActive && showOvfGuides) {
             CompositionFramelines(state, quick.compositionAppearance, framing, Modifier.matchParentSize())
         }
         GridOverlay(state.grid, Modifier.matchParentSize(), clearCenter = quick.levelMeterEnabled,
-            composition = if (quick.compositionGridInside && framing.isActive) framing else null,
+            composition = if (showOvfGuides && quick.compositionGridInside && framing.isActive) framing else null,
             rawWidth = state.compositionPreviewWidth, rawHeight = state.compositionPreviewHeight,
             fittedAspect = evfAspect)
         if (quick.levelMeterEnabled) LevelMeterOverlay(

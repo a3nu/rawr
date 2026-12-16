@@ -4,6 +4,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -17,6 +20,7 @@ import com.rawr.camera.fixtures.CaptureFixtures
 import com.rawr.camera.fixtures.InMemoryCaptureScreenController
 import com.rawr.camera.model.CaptureElement
 import com.rawr.camera.model.CaptureMode
+import com.rawr.camera.model.CaptureUiState
 import com.rawr.camera.model.ControlArrangement
 import com.rawr.camera.model.ControlSlot
 import com.rawr.camera.model.DrawerEdge
@@ -33,6 +37,7 @@ import com.rawr.camera.model.TrayRow
 import com.rawr.camera.model.WhiteBalanceMode
 import com.rawr.camera.model.ViewfinderQuickState
 import com.rawr.camera.settings.model.AutoKeyExposure
+import com.rawr.camera.settings.model.CompositionViewfinderMode
 import com.rawr.camera.settings.model.CaptureSharpeningLevel
 import com.rawr.camera.settings.model.AntiFlicker
 import com.rawr.camera.settings.model.HighlightProtection
@@ -54,6 +59,7 @@ import kotlin.test.assertTrue
 import com.rawr.camera.ui.controls.DrawerBaseHeight
 import com.rawr.camera.ui.drawers.BottomDrawerHeight
 import com.rawr.camera.ui.controls.VideoControlState
+import com.rawr.camera.ui.viewfinder.CaptureViewfinder
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w384dp-h800dp")
@@ -155,6 +161,41 @@ class CaptureLayoutTest {
             }
           }
         }
+    }
+
+    @Test fun evfDoesNotFlashOvfFramelinesWhenPresentedGeometryIsReset() {
+        val initial = CaptureUiState(CaptureFixtures.baseline()).copy(dngEnabled = true)
+        var state by mutableStateOf(initial.copy(
+            globalCompositionAspects = initial.globalCompositionAspects.copy(selectedIndex = 3),
+            compositionPreviewWidth = 4000,
+            compositionPreviewHeight = 3000,
+            compositionEvfAspect = 9f / 16f
+        ))
+        var mode by mutableStateOf(CompositionViewfinderMode.EVF)
+        compose.setContent {
+            CaptureTheme {
+                CaptureViewfinder(
+                    state = state, dispatch = {}, preview = CapturePreview(nativeContent = true),
+                    modifier = Modifier.size(300.dp, 400.dp),
+                    quick = ViewfinderQuickState(compositionViewfinderMode = mode), showControls = false
+                )
+            }
+        }
+        fun framelines() = compose.onNodeWithTag(CaptureTestTags.COMPOSITION_FRAMELINES, useUnmergedTree = true)
+        framelines().assertDoesNotExist()
+        // Lens switch invalidates the last presented crop while EVF stays selected.
+        compose.runOnIdle { state = state.copy(compositionEvfAspect = 0f, compositionPreviewWidth = 0, compositionPreviewHeight = 0) }
+        framelines().assertDoesNotExist()
+        compose.runOnIdle { state = state.copy(compositionEvfAspect = 9f / 16f) }
+        framelines().assertDoesNotExist()
+        // Switching back to OVF must not draw guides over the last EVF image.
+        compose.runOnIdle { mode = CompositionViewfinderMode.OVF }
+        framelines().assertDoesNotExist()
+        compose.runOnIdle { state = state.copy(compositionEvfAspect = 0f) }
+        framelines().assertExists()
+        // Switching into EVF hides guides immediately, before the crop acknowledgement.
+        compose.runOnIdle { mode = CompositionViewfinderMode.EVF }
+        framelines().assertDoesNotExist()
     }
 
     private fun fontScaleOf(text: String): Float {
