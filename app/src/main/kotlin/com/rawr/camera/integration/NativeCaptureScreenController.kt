@@ -83,7 +83,9 @@ class NativeCaptureScreenController(
                     val focus = state.value.focus
                     overlayTriggers.autofocusStatus(focus.status, focus.mode == FocusMode.Mf)
                 }
-                updateFaces(NativeCameraUiSnapshot.parseFaces(coordinator.faceDetectionsSnapshot()))
+                val faceState = state.value
+                val faces = NativeCameraUiSnapshot.parseFaces(coordinator.faceDetectionsSnapshot(faceState.compositionGeometryRevision))
+                updateFaces(faces, faceState)
 
                 // Applied exposure is display telemetry, not part of the AE loop.
                 // 10 Hz is responsive enough and avoids unnecessary JNI/JSON/UI churn;
@@ -112,7 +114,11 @@ class NativeCaptureScreenController(
         when (action) {
             is PresentationCaptureAction -> {
                 val before = state.value
-                update { CaptureReducer.reduce(it, action) }
+                update { current ->
+                    val next = CaptureReducer.reduce(current, action)
+                    if (next.captureMode != current.captureMode) next.copy(
+                        compositionGeometryRevision = 0L, compositionEvfAspect = 0f, faceDetections = emptyList()) else next
+                }
                 if (action is CycleCompositionPreset && before.compositionSelections != state.value.compositionSelections) {
                     onCompositionSelectionsChanged(state.value.compositionSelections)
                 }
@@ -238,14 +244,14 @@ class NativeCaptureScreenController(
 
             // Native snapshots are the only production capability authority.
             is FocusAt -> {
-                focusAt(action.point)
+                focusAt(action.point, action.geometryRevision)
             }
 
             is PickWhiteBalanceAt -> {
                 update { it.copy(whiteBalancePickArmed = false) }
                 if (state.value.capabilities.manualWhiteBalanceSupported) {
                     val p = action.point.clamped(0f)
-                    coordinator.pickWhiteBalance(p.x, p.y)
+                    coordinator.pickWhiteBalance(p.x, p.y, action.geometryRevision ?: state.value.compositionGeometryRevision)
                 }
             }
 
@@ -268,17 +274,19 @@ class NativeCaptureScreenController(
 
             is ActivateSpotAe -> {
                 if (state.value.exposureControl.mode == ExposureMode.Auto) {
+                    val geometryRevision = action.geometryRevision ?: state.value.compositionGeometryRevision
                     val requestId = spotAeRequestIds.incrementAndGet()
                     update { CaptureTransitions.beginSpotAe(it, action.point) }
-                    coordinator.setSpotAeTarget(true, action.point.x, action.point.y, requestId)
+                    coordinator.setSpotAeTarget(true, action.point.x, action.point.y, requestId, geometryRevision)
                 }
             }
 
             is MoveSpotAe -> {
                 if (state.value.exposureControl.mode == ExposureMode.Auto && state.value.spotAe.active) {
+                    val geometryRevision = action.geometryRevision ?: state.value.compositionGeometryRevision
                     val requestId = spotAeRequestIds.incrementAndGet()
                     update { CaptureTransitions.moveSpotAe(it, action.point) }
-                    coordinator.setSpotAeTarget(true, action.point.x, action.point.y, requestId)
+                    coordinator.setSpotAeTarget(true, action.point.x, action.point.y, requestId, geometryRevision)
                 }
             }
 
@@ -289,7 +297,7 @@ class NativeCaptureScreenController(
             CancelSpotAe -> {
                 val requestId = spotAeRequestIds.incrementAndGet()
                 update(CaptureTransitions::cancelSpotAe)
-                coordinator.setSpotAeTarget(false, 0.5f, 0.5f, requestId)
+                coordinator.setSpotAeTarget(false, 0.5f, 0.5f, requestId, 0L)
             }
 
             TriggerCapture -> {
@@ -422,6 +430,7 @@ class NativeCaptureScreenController(
                 compositionPreviewWidth = 0,
                 compositionPreviewHeight = 0,
                 compositionEvfAspect = 0f,
+                compositionGeometryRevision = 0L,
                 sensitivityBoost = null,
                 rawFps = null,
                 viewfinderFps = null,
@@ -438,13 +447,14 @@ class NativeCaptureScreenController(
         onLensSelected(lensId)
     }
 
-    private fun focusAt(point: NormalizedPoint) {
-        if (!state.value.capabilities.tapAfSupported) return
+    private fun focusAt(point: NormalizedPoint, geometryRevision: Long?) {
+        val current = state.value
+        if (!current.capabilities.tapAfSupported) return
         val p = point.clamped(0f)
         val requestId = focusRequestIds.incrementAndGet()
         update { CaptureTransitions.beginAutofocus(it, p) }
         overlayTriggers.autofocusStart()
-        coordinator.focusAt(p.x, p.y, requestId)
+        coordinator.focusAt(p.x, p.y, requestId, geometryRevision ?: current.compositionGeometryRevision)
     }
 
     /**
@@ -460,9 +470,11 @@ class NativeCaptureScreenController(
     }
 
     /** Face boxes are ephemeral display data: replace when changed, never accumulate. */
-    private fun updateFaces(faces: List<FaceDetection>) {
-        if (state.value.faceDetections != faces) {
-            update { it.copy(faceDetections = faces) }
+    private fun updateFaces(faces: List<FaceDetection>, projectedFor: CaptureUiState) {
+        update { current ->
+            if (current.compositionGeometryRevision != projectedFor.compositionGeometryRevision ||
+                current.selectedLensId != projectedFor.selectedLensId || current.captureMode != projectedFor.captureMode ||
+                current.faceDetections == faces) current else current.copy(faceDetections = faces)
         }
     }
 
@@ -478,7 +490,7 @@ class NativeCaptureScreenController(
                 FocusMode.Mf -> 2
             }
         val target = state.focus.target.clamped(0f)
-        coordinator.setFocusMode(nativeMode, target.x, target.y, requestId)
+        coordinator.setFocusMode(nativeMode, target.x, target.y, requestId, state.compositionGeometryRevision)
         if (mode == FocusMode.AfLock) overlayTriggers.autofocusStart()
         update { NativeFocusPresentation.requestMode(it, mode) }
     }

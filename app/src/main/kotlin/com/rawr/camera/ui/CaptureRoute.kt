@@ -71,13 +71,15 @@ fun CaptureRoute(
             nativeContent = true,
             deviceRotationDegrees = deviceRotationDegrees,
             content = { RawPreviewSurface(previewCoordinator, it) },
-            faceOverlay = {
+            faceOverlay = { revision ->
                 val faceFlow = androidx.compose.runtime.remember(controller) {
-                    controller.state.map { it.faceDetections }.distinctUntilChanged()
+                    controller.state.map { it.compositionGeometryRevision to it.faceDetections }.distinctUntilChanged()
                 }
-                val initialFaces = androidx.compose.runtime.remember(controller) { controller.state.value.faceDetections }
+                val initialFaces = androidx.compose.runtime.remember(controller) {
+                    controller.state.value.let { it.compositionGeometryRevision to it.faceDetections }
+                }
                 val faces by faceFlow.collectAsStateWithLifecycle(initialFaces)
-                FaceBoxes(faces)
+                if (faces.first == revision) FaceBoxes(faces.second)
             },
             onScopePresentation = { scopes ->
                 val types = IntArray(3)

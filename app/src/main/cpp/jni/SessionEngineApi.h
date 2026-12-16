@@ -91,7 +91,7 @@ uint64_t recoverStill(EngineHandle handle, const std::string& name, bool multifr
 std::string runHighlightReplay(EngineHandle handle, const std::string& inputPath);
 std::string cameraControlSnapshot(EngineHandle handle);
 int videoRotationDegrees(EngineHandle handle, int deviceRotationDegrees);
-std::string faceDetectionsSnapshot(EngineHandle handle);
+std::string faceDetectionsSnapshot(EngineHandle handle, uint64_t geometryRevision);
 void setExposureMode(EngineHandle handle, int mode) noexcept;
 void setWhiteBalanceMode(EngineHandle handle, int mode, int64_t requestId) noexcept;
 void setWhiteBalanceTempTint(EngineHandle handle, int32_t temperatureK, int32_t tint, int32_t editedAxes,
@@ -100,10 +100,10 @@ void setWhiteBalanceLocked(EngineHandle handle, int32_t temperatureK, int32_t ti
 void setManualExposureTimeNs(EngineHandle handle, int64_t value) noexcept;
 void setManualSensitivity(EngineHandle handle, int32_t value) noexcept;
 void setExposureCompensationSteps(EngineHandle handle, int32_t value) noexcept;
-void setSpotAeTarget(EngineHandle handle, bool active, float x, float y, uint64_t requestId) noexcept;
-void pickWhiteBalance(EngineHandle handle, float x, float y) noexcept;
-void setFocusMode(EngineHandle handle, int mode, float x, float y, uint64_t requestId) noexcept;
-void focusAt(EngineHandle handle, float x, float y, uint64_t requestId) noexcept;
+void setSpotAeTarget(EngineHandle handle, bool active, float x, float y, uint64_t requestId, uint64_t geometryRevision) noexcept;
+void pickWhiteBalance(EngineHandle handle, float x, float y, uint64_t geometryRevision) noexcept;
+void setFocusMode(EngineHandle handle, int mode, float x, float y, uint64_t requestId, uint64_t geometryRevision) noexcept;
+void focusAt(EngineHandle handle, float x, float y, uint64_t requestId, uint64_t geometryRevision) noexcept;
 void refocusAtAnchor(EngineHandle handle, uint64_t requestId) noexcept;
 void clearTapAf(EngineHandle handle, uint64_t requestId) noexcept;
 void setManualFocusNormalized(EngineHandle handle, float value, uint64_t requestId) noexcept;

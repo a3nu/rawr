@@ -911,8 +911,8 @@ Java_com_rawr_camera_integration_NativePreviewEngine_videoRotationDegrees(JNIEnv
     return rawrcam::session::videoRotationDegrees(handle(h), degrees);
 }
 extern "C" JNIEXPORT jstring JNICALL
-Java_com_rawr_camera_integration_NativePreviewEngine_faceDetectionsSnapshot(JNIEnv* env, jobject, jlong h) {
-    auto s = rawrcam::session::faceDetectionsSnapshot(handle(h));
+Java_com_rawr_camera_integration_NativePreviewEngine_faceDetectionsSnapshot(JNIEnv* env, jobject, jlong h, jlong geometryRevision) {
+    auto s = rawrcam::session::faceDetectionsSnapshot(handle(h), static_cast<uint64_t>(geometryRevision));
     return env->NewStringUTF(s.c_str());
 }
 extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setExposureMode(JNIEnv*, jobject,
@@ -951,25 +951,25 @@ extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreview
     rawrcam::session::setWhiteBalanceLocked(handle(h), temperatureK, tint, requestId);
 }
 extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_pickWhiteBalance(
-    JNIEnv*, jobject, jlong h, jfloat x, jfloat y) {
-    rawrcam::session::pickWhiteBalance(handle(h), static_cast<float>(x), static_cast<float>(y));
+    JNIEnv*, jobject, jlong h, jfloat x, jfloat y, jlong geometryRevision) {
+    rawrcam::session::pickWhiteBalance(handle(h), static_cast<float>(x), static_cast<float>(y), static_cast<uint64_t>(geometryRevision));
 }
 extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setSpotAeTarget(
-    JNIEnv*, jobject, jlong h, jboolean active, jfloat x, jfloat y, jlong requestId) {
+    JNIEnv*, jobject, jlong h, jboolean active, jfloat x, jfloat y, jlong requestId, jlong geometryRevision) {
     rawrcam::session::setSpotAeTarget(handle(h), active == JNI_TRUE, static_cast<float>(x), static_cast<float>(y),
-                                   static_cast<uint64_t>(requestId));
+                                   static_cast<uint64_t>(requestId), static_cast<uint64_t>(geometryRevision));
 }
 extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setFocusMode(JNIEnv*, jobject,
                                                                                                     jlong h, jint v,
                                                                                                     jfloat x, jfloat y,
-                                                                                                    jlong requestId) {
-    rawrcam::session::setFocusMode(handle(h), v, x, y, static_cast<uint64_t>(requestId));
+                                                                                                    jlong requestId, jlong geometryRevision) {
+    rawrcam::session::setFocusMode(handle(h), v, x, y, static_cast<uint64_t>(requestId), static_cast<uint64_t>(geometryRevision));
 }
 extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_focusAt(JNIEnv*, jobject,
                                                                                                jlong h, jfloat x,
                                                                                                jfloat y,
-                                                                                               jlong requestId) {
-    rawrcam::session::focusAt(handle(h), x, y, static_cast<uint64_t>(requestId));
+                                                                                               jlong requestId, jlong geometryRevision) {
+    rawrcam::session::focusAt(handle(h), x, y, static_cast<uint64_t>(requestId), static_cast<uint64_t>(geometryRevision));
 }
 extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_refocusAtAnchor(
     JNIEnv*, jobject, jlong h, jlong requestId) {

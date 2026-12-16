@@ -201,6 +201,7 @@ void flushDiagnostics(EngineHandle h) noexcept {
 bool canRecoverStills(EngineHandle h) noexcept { return h && engine(h)->cameraControls().canRecoverStills(); }
 void setVideoMode(EngineHandle h, bool video, int fps) noexcept {
     if (!h) return;
+    engine(h)->setCompositionPreviewVideoMode(video);
     engine(h)->cameraControls().setVideoMode(video, fps);
     engine(h)->setVideoHighFps(video && fps > 30);
 }
@@ -265,7 +266,7 @@ std::string cameraControlSnapshot(EngineHandle h) {
 int videoRotationDegrees(EngineHandle h, int deviceRotationDegrees) {
     return h ? engine(h)->cameraControls().videoRotationDegrees(deviceRotationDegrees) : -1;
 }
-std::string faceDetectionsSnapshot(EngineHandle h) { return h ? engine(h)->faceDetectionsDisplaySnapshot() : "[]"; }
+std::string faceDetectionsSnapshot(EngineHandle h, uint64_t geometryRevision) { return h ? engine(h)->faceDetectionsDisplaySnapshot(geometryRevision) : "[]"; }
 void setExposureMode(EngineHandle h, int v) noexcept {
     if (h) engine(h)->setExposureMode(v);
 }
@@ -288,17 +289,17 @@ void setManualSensitivity(EngineHandle h, int32_t v) noexcept {
 void setExposureCompensationSteps(EngineHandle h, int32_t v) noexcept {
     if (h) engine(h)->setExposureCompensationSteps(v);
 }
-void setSpotAeTarget(EngineHandle h, bool active, float x, float y, uint64_t requestId) noexcept {
-    if (h) engine(h)->setSpotAeDisplay(active, x, y, requestId);
+void setSpotAeTarget(EngineHandle h, bool active, float x, float y, uint64_t requestId, uint64_t geometryRevision) noexcept {
+    if (h) engine(h)->setSpotAeDisplay(active, x, y, requestId, geometryRevision);
 }
-void pickWhiteBalance(EngineHandle h, float x, float y) noexcept {
-    if (h) engine(h)->pickWhiteBalanceDisplay(x, y);
+void pickWhiteBalance(EngineHandle h, float x, float y, uint64_t geometryRevision) noexcept {
+    if (h) engine(h)->pickWhiteBalanceDisplay(x, y, geometryRevision);
 }
-void setFocusMode(EngineHandle h, int v, float x, float y, uint64_t requestId) noexcept {
-    if (h) engine(h)->setFocusMode(v, x, y, requestId);
+void setFocusMode(EngineHandle h, int v, float x, float y, uint64_t requestId, uint64_t geometryRevision) noexcept {
+    if (h) engine(h)->setFocusMode(v, x, y, requestId, geometryRevision);
 }
-void focusAt(EngineHandle h, float x, float y, uint64_t requestId) noexcept {
-    if (h) engine(h)->focusAtDisplay(x, y, requestId);
+void focusAt(EngineHandle h, float x, float y, uint64_t requestId, uint64_t geometryRevision) noexcept {
+    if (h) engine(h)->focusAtDisplay(x, y, requestId, geometryRevision);
 }
 void refocusAtAnchor(EngineHandle h, uint64_t requestId) noexcept {
     if (h) engine(h)->refocusAtAnchor(requestId);

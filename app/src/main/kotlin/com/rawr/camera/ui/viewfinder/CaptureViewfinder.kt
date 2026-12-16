@@ -118,13 +118,15 @@ internal fun CaptureViewfinder(
                 .onSizeChanged { viewfinderSize = it }
                 .then(
                     if (!popupOpen) {
-                        Modifier.pointerInput(state.orientation, state.exposureControl.mode, state.whiteBalancePickArmed) {
+                        Modifier.pointerInput(state.orientation, state.exposureControl.mode, state.whiteBalancePickArmed,
+                            state.compositionGeometryRevision) {
                             detectTapGestures(
                                 onTap = { offset ->
                                     if (viewfinderSize.width > 0 && viewfinderSize.height > 0) {
                                         haptics.selection()
                                         val point = offset.toNormalized(viewfinderSize)
-                                        dispatch(if (state.whiteBalancePickArmed) PickWhiteBalanceAt(point) else FocusAt(point))
+                                        dispatch(if (state.whiteBalancePickArmed) PickWhiteBalanceAt(point, state.compositionGeometryRevision)
+                                            else FocusAt(point, state.compositionGeometryRevision))
                                     }
                                 },
                                 onLongPress = { offset ->
@@ -132,7 +134,7 @@ internal fun CaptureViewfinder(
                                         viewfinderSize.width > 0 && viewfinderSize.height > 0
                                     ) {
                                         haptics.longPress()
-                                        dispatch(ActivateSpotAe(offset.toNormalized(viewfinderSize)))
+                                        dispatch(ActivateSpotAe(offset.toNormalized(viewfinderSize), state.compositionGeometryRevision))
                                     }
                                 }
                             )
@@ -160,7 +162,7 @@ internal fun CaptureViewfinder(
             }
         }
         Box(Modifier.matchParentSize().then(if (popupOpen) Modifier else Modifier.zIndex(2f))) {
-            if (preview.nativeContent) preview.faceOverlay() else FaceBoxes(state.faceDetections)
+            if (preview.nativeContent) preview.faceOverlay(state.compositionGeometryRevision) else FaceBoxes(state.faceDetections)
             AfTarget(state, dispatch)
             SpotAeTarget(state, dispatch)
         }

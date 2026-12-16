@@ -691,7 +691,7 @@ class RawPreviewCoordinator(application: Application) : AutoCloseable {
         if (synchronized(this) { closed }) -1 else native.videoRotationDegrees(nativeHandle, deviceRotationDegrees)
     }.get()
 
-    fun faceDetectionsSnapshot(): String = native.faceDetectionsSnapshot(nativeHandle)
+    fun faceDetectionsSnapshot(geometryRevision: Long): String = native.faceDetectionsSnapshot(nativeHandle, geometryRevision)
 
     fun setExposureMode(mode: Int) = postNative { native.setExposureMode(nativeHandle, mode) }
 
@@ -718,18 +718,18 @@ class RawPreviewCoordinator(application: Application) : AutoCloseable {
     fun setWhiteBalanceLocked(temperatureK: Int, tint: Int, requestId: Long) =
         postNative { native.setWhiteBalanceLocked(nativeHandle, temperatureK, tint, requestId) }
 
-    fun setSpotAeTarget(active: Boolean, x: Float, y: Float, requestId: Long) =
-        postNative { native.setSpotAeTarget(nativeHandle, active, x, y, requestId) }
+    fun setSpotAeTarget(active: Boolean, x: Float, y: Float, requestId: Long, geometryRevision: Long) =
+        postNative { native.setSpotAeTarget(nativeHandle, active, x, y, requestId, geometryRevision) }
 
-    fun setFocusMode(mode: Int, x: Float, y: Float, requestId: Long) =
-        postNative { native.setFocusMode(nativeHandle, mode, x, y, requestId) }
+    fun setFocusMode(mode: Int, x: Float, y: Float, requestId: Long, geometryRevision: Long) =
+        postNative { native.setFocusMode(nativeHandle, mode, x, y, requestId, geometryRevision) }
 
-    fun focusAt(x: Float, y: Float, requestId: Long) = postNative { native.focusAt(nativeHandle, x, y, requestId) }
+    fun focusAt(x: Float, y: Float, requestId: Long, geometryRevision: Long) = postNative { native.focusAt(nativeHandle, x, y, requestId, geometryRevision) }
 
     fun refocusAtAnchor(requestId: Long) = postNative { native.refocusAtAnchor(nativeHandle, requestId) }
 
     /** WB sampler at a viewfinder point (display-normalized); native measures it and sets Manual WB. */
-    fun pickWhiteBalance(x: Float, y: Float) = postNative { native.pickWhiteBalance(nativeHandle, x, y) }
+    fun pickWhiteBalance(x: Float, y: Float, geometryRevision: Long) = postNative { native.pickWhiteBalance(nativeHandle, x, y, geometryRevision) }
 
     /** Back to full auto: drops the tap-AF region/trigger so continuous AF resumes. */
     fun clearFocus(requestId: Long) = postNative { native.clearTapAf(nativeHandle, requestId) }

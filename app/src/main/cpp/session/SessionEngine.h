@@ -66,6 +66,7 @@ class SessionEngine {
     void setVideoPreviewCropOut(uint32_t width, uint32_t height, uint32_t aspectNum = 0, uint32_t aspectDen = 0);
     // Photo viewfinder only. The caller must clear this on leaving photo mode.
     void setCompositionPreviewCrop(rawrcam::geometry::CompositionPreviewRequest request);
+    void setCompositionPreviewVideoMode(bool video);
     // Video mode above 30 fps: frame inside the high-fps sensor mode's image area (image.cropEdgesHighFps).
     void setVideoHighFps(bool high);
     // Keeps the recording processing for this size (0x0 = full RAW, Open
@@ -84,7 +85,7 @@ class SessionEngine {
     void setWhiteBalanceMode(int mode, int64_t requestId);
     void setWhiteBalanceTempTint(int32_t temperatureK, int32_t tint, int32_t editedAxes, int64_t requestId);
     void setWhiteBalanceLocked(int32_t temperatureK, int32_t tint, int64_t requestId);
-    void setFocusMode(int mode, float x, float y, uint64_t requestId);
+    void setFocusMode(int mode, float x, float y, uint64_t requestId, uint64_t geometryRevision);
     void setManualFocusNormalized(float value, uint64_t requestId);
     void setQuickToneNativeValue(int target, float value);
     void setTonemapParameters(float exposureEV, float blackPointEV, float shadowLiftEV, float midtoneLiftEV,
@@ -98,13 +99,13 @@ class SessionEngine {
     void setColorRenderProfile(uint32_t profileId, std::string importedProfileId);
     void setMonitoringOverlay(uint32_t mode, float focusSensitivity);
     void setScopePresentationState(const rawrcam::monitoring::ScopePresentationState& state);
-    void focusAtDisplay(float x, float y, uint64_t requestId);
+    void focusAtDisplay(float x, float y, uint64_t requestId, uint64_t geometryRevision);
     void refocusAtAnchor(uint64_t requestId);
     std::string cameraControlSnapshot();
     void clearTapAf(uint64_t requestId);
     // Face detections in display-normalized coordinates for the viewfinder
     // overlay, as a JSON array [[x,y,w,h,score],...]. Empty array when none.
-    std::string faceDetectionsDisplaySnapshot();
+    std::string faceDetectionsDisplaySnapshot(uint64_t geometryRevision);
     [[nodiscard]] bool rawCpuIngressActive() const noexcept { return realtime_.coordinator().cpuIngressActive(); }
     [[nodiscard]] capture::multiframe::MultiframeCaptureCoordinator::BracketHold bracketHold() const noexcept {
         return capture_.multiframe().bracketHold();
@@ -114,10 +115,10 @@ class SessionEngine {
     std::pair<uint64_t, int64_t> livePreviewState() const {
         return swapchainRenderer_.livePresentation();
     }
-    void setSpotAeDisplay(bool active, float x, float y, uint64_t requestId);
+    void setSpotAeDisplay(bool active, float x, float y, uint64_t requestId, uint64_t geometryRevision);
     // WB sampler: measure the viewfinder area around (x, y)
     // in the next metered frames and set Manual WB that neutralises it.
-    void pickWhiteBalanceDisplay(float x, float y);
+    void pickWhiteBalanceDisplay(float x, float y, uint64_t geometryRevision);
     void setColorMode(const std::string& mode);
     void setCpuRawCopyProbeFrames(uint32_t frames);
     uint64_t requestRawStillCapture(rawrcam::encoding::dng::DngCaptureContext dngContext,
@@ -227,9 +228,9 @@ class SessionEngine {
     rawrcam::geometry::SourceCropRect previewVideoCropRectLocked() const;
     // Read one accepted frame geometry; never combine a requested crop with
     // a warp or dimensions from a different presentation.
-    std::optional<rawrcam::geometry::CompositionPreviewGeometry> photoControlGeometryLocked(uint64_t generation) const;
+    std::optional<rawrcam::geometry::PublishedCompositionGeometry> photoControlGeometry(uint64_t generation) const;
     std::optional<rawrcam::geometry::NormalizedPoint> controlPointAtDisplay(
-        float x, float y, const rawrcam::camera::CameraControlState& controls);
+        float x, float y, const rawrcam::camera::CameraControlState& controls, uint64_t geometryRevision);
     void shutdown();
     bool setPresentationSurface(JNIEnv* env, jobject surfaceObj, int displayRotationDegrees);
     std::atomic<uint64_t> spotAeRequestId_{0};

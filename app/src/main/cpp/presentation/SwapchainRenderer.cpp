@@ -127,7 +127,7 @@ void SwapchainRenderer::clearFrameSources() noexcept {
     {
         std::lock_guard<std::mutex> lock(lensWarpMutex_);
         recordedPreviewGeometry_.reset();
-        acceptedPreviewGeometry_.reset();
+        acceptedPreviewGeometry_.invalidate();
     }
     tonemappedViews_.fill(VK_NULL_HANDLE);
     linearViews_.fill(VK_NULL_HANDLE);
@@ -235,7 +235,7 @@ void SwapchainRenderer::record(VkCommandBuffer command, uint32_t frameSlot, uint
             if (geometry.valid()) recordedPreviewGeometry_ = geometry;
         } else {
             // Review/diagnostic/video-source images are not live photo geometry.
-            acceptedPreviewGeometry_.reset();
+            acceptedPreviewGeometry_.invalidate();
         }
     }
     swapInitialized_[imageIndex] = true;
@@ -465,7 +465,7 @@ void SwapchainRenderer::destroySwapchain() {
     {
         std::lock_guard<std::mutex> lock(lensWarpMutex_);
         recordedPreviewGeometry_.reset();
-        acceptedPreviewGeometry_.reset();
+        acceptedPreviewGeometry_.invalidate();
     }
     if (device_ == VK_NULL_HANDLE) return;
     for (VkFramebuffer framebuffer : framebuffers_)

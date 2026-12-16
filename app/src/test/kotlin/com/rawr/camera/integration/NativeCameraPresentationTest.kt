@@ -403,6 +403,38 @@ class NativeCameraPresentationTest {
     }
 
     @Test
+    fun geometryRevisionHidesOnlyStaleOptimisticTargetsAndRestoresAcknowledgedAnchors() {
+        val presenter = NativeCaptureSnapshotPresentation()
+        val initial = CaptureUiState(NativeCapabilityProjection.pending(), selectedLensId = "main")
+        val native = snapshot().copy(compositionTargetProjection = true, compositionGeometryRevision = 21,
+            focusMode = 1, tapAfActive = true, focusRequestId = 2, afState = 4,
+            tapAfDisplayTarget = NormalizedPoint(.6f, .4f), spotAeActive = true, spotAeRequestId = 2,
+            spotAeDisplayTarget = NormalizedPoint(.4f, .6f))
+        val first = presenter.prepare(initial, native)!!.project(initial, 2, 0, 2)
+        assertEquals(21L, first.compositionGeometryRevision)
+        assertTrue(first.focus.targetVisible)
+        assertTrue(first.spotAe.targetVisible)
+        val withFace = first.copy(faceDetections = listOf(FaceDetection(.2f,.2f,.1f,.1f,80)))
+        val changed = native.copy(compositionGeometryRevision = 22,
+            tapAfDisplayTarget = NormalizedPoint(.7f,.3f), spotAeDisplayTarget = NormalizedPoint(.3f,.7f))
+        val pending = presenter.prepare(withFace, changed)!!.project(withFace, 3, 0, 3)
+        assertEquals(22L, pending.compositionGeometryRevision)
+        assertFalse(pending.focus.targetVisible)
+        assertFalse(pending.spotAe.targetVisible)
+        assertTrue(pending.spotAe.active)
+        assertEquals(FocusMode.AfLock, pending.focus.mode)
+        assertTrue(pending.faceDetections.isEmpty())
+        val ack = changed.copy(focusRequestId = 3, spotAeRequestId = 3)
+        val restored = presenter.prepare(pending, ack)!!.project(pending, 3, 0, 3)
+        assertEquals(22L, restored.compositionGeometryRevision)
+        assertTrue(restored.focus.targetVisible)
+        assertTrue(restored.spotAe.targetVisible)
+        assertEquals(ack.tapAfDisplayTarget, restored.focus.target)
+        assertEquals(ack.spotAeDisplayTarget, restored.spotAe.target)
+        assertEquals(FocusMode.AfLock, restored.focus.mode)
+    }
+
+    @Test
     fun compositionProjectionMovesAfWithoutChangingLockOrStatus() {
         val original = FocusUiState(mode = FocusMode.AfLock, target = NormalizedPoint(.6f,.4f), status = TargetStatus.Settled)
         val native = snapshot().copy(focusRequestId = 2, focusMode = 1, tapAfActive = true,

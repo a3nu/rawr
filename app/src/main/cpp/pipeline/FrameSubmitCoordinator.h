@@ -139,6 +139,12 @@ class FrameSubmitCoordinator final {
         videoCropOutHeight_.store(height, std::memory_order_relaxed);
     }
     // Pass the entire request under one lock, not three independently updated values.
+    bool setCompositionPreviewVideoMode(bool video) {
+        std::lock_guard<std::mutex> lock(compositionPreviewMutex_);
+        if (compositionPreviewVideoMode_ == video) return false;
+        compositionPreviewVideoMode_ = video;
+        return true;
+    }
     void setCompositionPreviewCrop(rawrcam::geometry::CompositionPreviewRequest request) {
         std::lock_guard<std::mutex> lock(compositionPreviewMutex_);
         compositionPreview_ = request;
@@ -337,6 +343,7 @@ class FrameSubmitCoordinator final {
     std::atomic<uint32_t> videoCropOutHeight_{0};
     std::mutex compositionPreviewMutex_;
     rawrcam::geometry::CompositionPreviewRequest compositionPreview_{};
+    bool compositionPreviewVideoMode_ = false;
     spektrafilm_native::FilmLook filmLook_{};
     uint32_t viewfinderDivisor_ = 2;
     std::string colorMode_ = "auto";

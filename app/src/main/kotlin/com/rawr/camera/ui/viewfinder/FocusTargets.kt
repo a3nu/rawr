@@ -224,7 +224,7 @@ internal fun SpotAeTarget(state: CaptureUiState, dispatch: CaptureDispatch) {
                             dispatch(CancelSpotAe)
                         }
                     )
-                }.pointerInput(surfaceSize) {
+                }.pointerInput(surfaceSize, state.compositionGeometryRevision) {
                     detectDragGestures(
                         onDragStart = {
                             haptics.selection()
@@ -239,7 +239,7 @@ internal fun SpotAeTarget(state: CaptureUiState, dispatch: CaptureDispatch) {
                                         x = dragTarget.x + drag.x / surfaceSize.width,
                                         y = dragTarget.y + drag.y / surfaceSize.height
                                     ).clamped(0f)
-                                dispatch(MoveSpotAe(dragTarget))
+                                dispatch(MoveSpotAe(dragTarget, state.compositionGeometryRevision))
                             }
                         },
                         onDragEnd = { dragging = false; dispatch(FinishSpotAeMove) },

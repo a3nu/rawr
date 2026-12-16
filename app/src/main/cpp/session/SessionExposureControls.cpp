@@ -57,7 +57,7 @@ void SessionEngine::setExposureCompensationSteps(int32_t value) {
     }
     cameraControls_.controller()->setExposureCompensationSteps(value);
 }
-void SessionEngine::setFocusMode(int mode, float x, float y, uint64_t requestId) {
+void SessionEngine::setFocusMode(int mode, float x, float y, uint64_t requestId, uint64_t geometryRevision) {
     if (!cameraControls_.controller()) return;
     rawrcam::camera::FocusControlMode m = rawrcam::camera::FocusControlMode::Continuous;
     if (mode == 1)
@@ -74,8 +74,8 @@ void SessionEngine::setFocusMode(int mode, float x, float y, uint64_t requestId)
     const auto controls = controller->controlState();
     auto point = controls.tapAfActive && controls.tapAfSensorTarget ?
         std::optional<rawrcam::geometry::NormalizedPoint>{{(*controls.tapAfSensorTarget)[0], (*controls.tapAfSensorTarget)[1]}} :
-        controlPointAtDisplay(x, y, controls);
-    if (!point) point = controlPointAtDisplay(.5f, .5f, controls);
+        controlPointAtDisplay(x, y, controls, geometryRevision);
+    if (!point) point = controlPointAtDisplay(.5f, .5f, controls, geometryRevision);
     if (!point) {
         controller->acknowledgeFocusRequest(requestId);
         return;
@@ -99,24 +99,28 @@ std::optional<rawrcam::geometry::NormalizedPoint> throughLensWarp(
     return rawrcam::geometry::NormalizedPoint{float(s[0]), float(s[1])};
 }
 }  // namespace
-std::optional<rawrcam::geometry::CompositionPreviewGeometry> SessionEngine::photoControlGeometryLocked(
+std::optional<rawrcam::geometry::PublishedCompositionGeometry> SessionEngine::photoControlGeometry(
     uint64_t generation) const {
-    if (!realtime_.configured() || !swapchainRenderer_.ready() || generation != realtime_.generation())
-        return std::nullopt;
+    // Renderer owns and invalidates the value on surface/stream changes.
+    // No session mutex or mutable realtime fields are needed for telemetry.
     const auto accepted = swapchainRenderer_.acceptedPreviewGeometry();
-    if (!accepted) return std::nullopt;
-    return rawrcam::geometry::currentCompositionGeometry(accepted->geometry, accepted->generation, generation);
+    if (!accepted || !generation || accepted->generation != generation || !accepted->geometry.valid())
+        return std::nullopt;
+    return accepted;
 }
 
 std::optional<rawrcam::geometry::NormalizedPoint> SessionEngine::controlPointAtDisplay(
-    float x, float y, const rawrcam::camera::CameraControlState& controls) {
+    float x, float y, const rawrcam::camera::CameraControlState& controls, uint64_t geometryRevision) {
     std::lock_guard<std::mutex> lock(mu_);
     if (!realtime_.configured() || !swapchainRenderer_.ready() ||
         controls.capabilities.generation != realtime_.generation()) return std::nullopt;
     if (!controls.videoMode) {
-        const auto geometry = photoControlGeometryLocked(controls.capabilities.generation);
-        return geometry ? geometry->displayToSensor({x, y}) : std::nullopt;
+        const auto accepted = photoControlGeometry(controls.capabilities.generation);
+        if (!rawrcam::geometry::matchesCompositionRevision(accepted, controls.capabilities.generation, geometryRevision))
+            return std::nullopt;
+        return accepted->geometry.displayToSensor({x, y});
     }
+    if (geometryRevision != rawrcam::geometry::kVideoGeometryRevision) return std::nullopt;
     // Preserve the existing video-source mapping (including active recording).
     const int rotation = (realtime_.sensorOrientationDegrees() - realtime_.displayRotationDegrees() + 360) % 360;
     const auto point = rawrcam::geometry::displayToSource(x, y, realtime_.previewWidth(), realtime_.previewHeight(),
@@ -140,13 +144,11 @@ std::string SessionEngine::cameraControlSnapshot() {
     // Projection is read-only. Off-frame targets are null, while native sensor
     // anchors and active flags remain intact. Video retains its existing UI.
     if (!controls.videoMode) {
-        std::optional<rawrcam::geometry::CompositionPreviewGeometry> geometry;
-        {
-            std::lock_guard<std::mutex> lock(mu_);
-            geometry = photoControlGeometryLocked(controls.capabilities.generation);
-        }
+        const auto accepted = photoControlGeometry(controls.capabilities.generation);
+        const auto geometry = accepted ? std::optional{accepted->geometry} : std::nullopt;
         std::ostringstream out;
         out << std::setprecision(9) << ",\"compositionTargetProjection\":true"
+            << ",\"compositionGeometryRevision\":" << (accepted ? accepted->revision : 0)
             << ",\"compositionEvfAspect\":" << (geometry && geometry->compositionEvf ? geometry->fittedImageAspect() : 0.f);
         auto appendPoint = [&](const char* key, const std::optional<rawrcam::geometry::NormalizedPoint>& point) {
             out << ",\"" << key << "\":";
@@ -163,10 +165,10 @@ std::string SessionEngine::cameraControlSnapshot() {
     return json + '}';
 }
 
-void SessionEngine::focusAtDisplay(float x, float y, uint64_t requestId) {
+void SessionEngine::focusAtDisplay(float x, float y, uint64_t requestId, uint64_t geometryRevision) {
     auto* controller = cameraControls_.controller();
     if (!controller) return;
-    const auto point = controlPointAtDisplay(x, y, controller->controlState());
+    const auto point = controlPointAtDisplay(x, y, controller->controlState(), geometryRevision);
     if (point) controller->focusAtSensorNormalized(point->x, point->y, requestId);
     else controller->acknowledgeFocusRequest(requestId);
 }
@@ -185,17 +187,17 @@ void SessionEngine::clearTapAf(uint64_t requestId) {
     if (!cameraControls_.controller()) return;
     cameraControls_.controller()->clearTapAf(requestId);
 }
-std::string SessionEngine::faceDetectionsDisplaySnapshot() {
+std::string SessionEngine::faceDetectionsDisplaySnapshot(uint64_t geometryRevision) {
     if (!cameraControls_.controller()) return "[]";
     const auto controls = cameraControls_.controller()->controlState();
     const auto& faces = controls.faceDetections;
     const bool faceAf = controls.focusMode == camera::FocusControlMode::Continuous && !controls.tapAfActive;
     if (faces.empty()) return "[]";
-    std::lock_guard<std::mutex> lock(mu_);
-    if (!realtime_.configured() || !swapchainRenderer_.ready()) return "[]";
     if (!controls.videoMode) {
-        const auto geometry = photoControlGeometryLocked(controls.capabilities.generation);
-        if (!geometry) return "[]";
+        const auto accepted = photoControlGeometry(controls.capabilities.generation);
+        if (!rawrcam::geometry::matchesCompositionRevision(accepted, controls.capabilities.generation, geometryRevision))
+            return "[]";
+        const auto* geometry = &accepted->geometry;
         std::ostringstream out;
         out << std::fixed << std::setprecision(4) << '[';
         bool first = true;
@@ -212,6 +214,10 @@ std::string SessionEngine::faceDetectionsDisplaySnapshot() {
         out << ']';
         return out.str();
     }
+    if (geometryRevision != rawrcam::geometry::kVideoGeometryRevision) return "[]";
+    std::lock_guard<std::mutex> lock(mu_);
+    if (!realtime_.configured() || !swapchainRenderer_.ready() ||
+        controls.capabilities.generation != realtime_.generation()) return "[]";
     const int presentationRotation =
         (realtime_.sensorOrientationDegrees() - realtime_.displayRotationDegrees() + 360) % 360;
     const uint32_t srcW = realtime_.previewWidth();
@@ -254,10 +260,10 @@ std::string SessionEngine::faceDetectionsDisplaySnapshot() {
     s << ']';
     return s.str();
 }
-void SessionEngine::pickWhiteBalanceDisplay(float x, float y) {
+void SessionEngine::pickWhiteBalanceDisplay(float x, float y, uint64_t geometryRevision) {
     const auto* controller = cameraControls_.controller();
     if (!controller) return;
-    const auto point = controlPointAtDisplay(x, y, controller->controlState());
+    const auto point = controlPointAtDisplay(x, y, controller->controlState(), geometryRevision);
     if (!point) return;
     std::lock_guard<std::mutex> lock(wbPickMutex_);
     wbPickPending_ = true;
@@ -266,13 +272,13 @@ void SessionEngine::pickWhiteBalanceDisplay(float x, float y) {
     wbPickFramesLeft_ = 30;  // ~1 s of metered frames to find enough unclipped samples
 }
 
-void SessionEngine::setSpotAeDisplay(bool active, float x, float y, uint64_t requestId) {
+void SessionEngine::setSpotAeDisplay(bool active, float x, float y, uint64_t requestId, uint64_t geometryRevision) {
     auto* controller = cameraControls_.controller();
     if (controller) {
         if (!active) {
             controller->setSpotMeteringTargetSensorNormalized(false, .5f, .5f);
         } else {
-            const auto point = controlPointAtDisplay(x, y, controller->controlState());
+            const auto point = controlPointAtDisplay(x, y, controller->controlState(), geometryRevision);
             if (point) controller->setSpotMeteringTargetSensorNormalized(true, point->x, point->y);
         }
     }

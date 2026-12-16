@@ -48,6 +48,14 @@ struct CompositionPreviewRequest {
     int factor100 = 100;
 };
 
+// A zero-sized Open Gate preview can still be Video. Mode is an explicit
+// requirement, separate from recording activity and output dimensions.
+inline bool compositionPreviewIsLivePhoto(bool videoMode, uint32_t diagnosticMode,
+    bool recording, uint32_t videoCropWidth, uint32_t videoCropHeight, bool highFps) noexcept {
+    return !videoMode && diagnosticMode == 0u && !recording &&
+        !videoCropWidth && !videoCropHeight && !highFps;
+}
+
 // Called after the ordinary preview crop and its lens warp have been resolved.
 // Invalid requests, diagnostics and video leave the original window untouched.
 inline SourceCropRect resolveCompositionPreviewCrop(
@@ -129,6 +137,61 @@ private:
         return std::isfinite(x) && std::isfinite(y) && x >= 0 && x <= 1 && y >= 0 && y <= 1;
     }
 };
+
+// Exact equality of the effective transform, not of the frame timestamp.
+inline bool sameCompositionTransform(const CompositionPreviewGeometry& a,
+                                     const CompositionPreviewGeometry& b) noexcept {
+    if (a.sourceWidth != b.sourceWidth || a.sourceHeight != b.sourceHeight ||
+        a.surfaceWidth != b.surfaceWidth || a.surfaceHeight != b.surfaceHeight ||
+        a.rotationDegrees != b.rotationDegrees || a.mirror != b.mirror ||
+        a.compositionEvf != b.compositionEvf || a.crop.enabled != b.crop.enabled ||
+        bool(a.warp) != bool(b.warp)) return false;
+    if (a.crop.enabled && (a.crop.x != b.crop.x || a.crop.y != b.crop.y ||
+                           a.crop.w != b.crop.w || a.crop.h != b.crop.h)) return false;
+    if (!a.warp) return true;
+    const auto& x = *a.warp;
+    const auto& y = *b.warp;
+    return x.width == y.width && x.height == y.height && x.fx == y.fx && x.fy == y.fy &&
+           x.cx == y.cx && x.cy == y.cy && x.k == y.k && x.outputScale == y.outputScale;
+}
+
+struct PublishedCompositionGeometry {
+    CompositionPreviewGeometry geometry;
+    uint64_t generation;
+    int64_t timestamp;
+    uint64_t revision;
+};
+
+// Owned by the renderer under its existing geometry mutex. Zero is reserved
+// for no accepted photo geometry, UINT64_MAX for the legacy video path.
+inline constexpr uint64_t kVideoGeometryRevision = UINT64_MAX;
+class CompositionGeometryPublication {
+public:
+    void publish(const CompositionPreviewGeometry& g, uint64_t generation, int64_t timestamp) noexcept {
+        if (!generation || !g.valid()) { invalidate(); return; }
+        if (!available_ || accepted_.generation != generation ||
+            !sameCompositionTransform(accepted_.geometry, g)) {
+            if (++revision_ == kVideoGeometryRevision) revision_ = 1;
+        }
+        accepted_ = PublishedCompositionGeometry{g, generation, timestamp, revision_};
+        available_ = true;
+    }
+    void invalidate() noexcept { available_ = false; }
+    [[nodiscard]] std::optional<PublishedCompositionGeometry> snapshot() const noexcept {
+        if (!available_) return std::nullopt;
+        return accepted_;
+    }
+private:
+    uint64_t revision_ = 0;
+    PublishedCompositionGeometry accepted_{};
+    bool available_ = false;
+};
+
+inline bool matchesCompositionRevision(const std::optional<PublishedCompositionGeometry>& accepted,
+                                       uint64_t generation, uint64_t revision) noexcept {
+    return accepted && generation && accepted->generation == generation &&
+           revision && revision != kVideoGeometryRevision && accepted->revision == revision;
+}
 
 // The camera generation is part of the presentation contract. A retained
 // frame from the previous lens must never be used to place a new AF/AE region.

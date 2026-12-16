@@ -177,10 +177,10 @@ data class SetManualFocus(val normalized: Float) : ApplicationCaptureAction
 /** Backend/application capability snapshot replacement, e.g. after physical-camera switch. */
 data class ApplyCameraCapabilities(val capabilities: CameraCapabilities) : ApplicationCaptureAction
 
-data class FocusAt(val point: NormalizedPoint) : ApplicationCaptureAction
+data class FocusAt(val point: NormalizedPoint, val geometryRevision: Long? = null) : ApplicationCaptureAction
 
 /** WB sampler: neutralise the area around this viewfinder point and switch to Manual WB. */
-data class PickWhiteBalanceAt(val point: NormalizedPoint) : ApplicationCaptureAction
+data class PickWhiteBalanceAt(val point: NormalizedPoint, val geometryRevision: Long? = null) : ApplicationCaptureAction
 
 data object Refocus : ApplicationCaptureAction
 
@@ -189,9 +189,9 @@ data object ClearAutofocus : ApplicationCaptureAction
 
 data class SetFocusMode(val mode: FocusMode) : ApplicationCaptureAction
 
-data class ActivateSpotAe(val point: NormalizedPoint) : ApplicationCaptureAction
+data class ActivateSpotAe(val point: NormalizedPoint, val geometryRevision: Long? = null) : ApplicationCaptureAction
 
-data class MoveSpotAe(val point: NormalizedPoint) : ApplicationCaptureAction
+data class MoveSpotAe(val point: NormalizedPoint, val geometryRevision: Long? = null) : ApplicationCaptureAction
 
 data object FinishSpotAeMove : ApplicationCaptureAction
 

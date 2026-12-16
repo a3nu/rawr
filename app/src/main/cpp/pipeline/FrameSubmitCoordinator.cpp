@@ -814,9 +814,10 @@ FrameSubmitCoordinator::RecordedSubmit FrameSubmitCoordinator::recordSubmitComma
     {
         std::lock_guard<std::mutex> lock(compositionPreviewMutex_);
         recordInput.compositionPreview = compositionPreview_;
+        recordInput.compositionPreviewLivePhoto = rawrcam::geometry::compositionPreviewIsLivePhoto(
+            compositionPreviewVideoMode_, config_.diagnosticMode, videoActive(),
+            recordInput.videoCropOutWidth, recordInput.videoCropOutHeight, recordInput.videoHighFps);
     }
-    recordInput.compositionPreviewLivePhoto = config_.diagnosticMode == 0u && !videoActive() &&
-        !recordInput.videoCropOutWidth && !recordInput.videoCropOutHeight && !recordInput.videoHighFps;
     recordInput.filmEnabled = filmSimEnabled_;
     recordInput.filmLook = filmLook_;
     recordInput.viewfinderDivisor = viewfinderDivisor_;

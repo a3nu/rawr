@@ -243,6 +243,8 @@ data class CaptureUiState(
     val compositionPreviewHeight: Int = 0,
     /** Aspect of last accepted EVF image in display orientation; zero means ordinary preview. */
     val compositionEvfAspect: Float = 0f,
+    /** Revision of the photo geometry used for the projected targets; -1 is native video. */
+    val compositionGeometryRevision: Long = 0L,
     val globalCompositionAspects: com.rawr.camera.settings.model.GlobalCompositionAspects =
         com.rawr.camera.settings.model.GlobalCompositionAspects()
 ) {

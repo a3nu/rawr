@@ -296,7 +296,7 @@ class NativePreviewEngine {
     external fun videoRotationDegrees(handle: Long, deviceRotationDegrees: Int): Int
 
     /** Face detections in display-normalized coords as JSON [[x,y,w,h,score],...]. */
-    external fun faceDetectionsSnapshot(handle: Long): String
+    external fun faceDetectionsSnapshot(handle: Long, geometryRevision: Long): String
 
     external fun setExposureMode(handle: Long, mode: Int)
 
@@ -310,15 +310,15 @@ class NativePreviewEngine {
     external fun setWhiteBalanceMode(handle: Long, mode: Int, requestId: Long)
 
     external fun setWhiteBalanceTempTint(handle: Long, temperatureK: Int, tint: Int, editedAxes: Int, requestId: Long)
-    external fun pickWhiteBalance(handle: Long, x: Float, y: Float)
+    external fun pickWhiteBalance(handle: Long, x: Float, y: Float, geometryRevision: Long)
 
     external fun setWhiteBalanceLocked(handle: Long, temperatureK: Int, tint: Int, requestId: Long)
 
-    external fun setSpotAeTarget(handle: Long, active: Boolean, x: Float, y: Float, requestId: Long)
+    external fun setSpotAeTarget(handle: Long, active: Boolean, x: Float, y: Float, requestId: Long, geometryRevision: Long)
 
-    external fun setFocusMode(handle: Long, mode: Int, x: Float, y: Float, requestId: Long)
+    external fun setFocusMode(handle: Long, mode: Int, x: Float, y: Float, requestId: Long, geometryRevision: Long)
 
-    external fun focusAt(handle: Long, x: Float, y: Float, requestId: Long)
+    external fun focusAt(handle: Long, x: Float, y: Float, requestId: Long, geometryRevision: Long)
     external fun refocusAtAnchor(handle: Long, requestId: Long)
 
     external fun clearTapAf(handle: Long, requestId: Long)

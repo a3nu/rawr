@@ -339,6 +339,12 @@ void SessionEngine::setVideoPreviewCropOut(uint32_t width, uint32_t height, uint
     applyVideoCropLocked();
 }
 
+void SessionEngine::setCompositionPreviewVideoMode(bool video) {
+    std::lock_guard<std::mutex> lock(mu_);
+    if (realtime_.coordinator().setCompositionPreviewVideoMode(video))
+        swapchainRenderer_.invalidateCompositionGeometry();
+}
+
 void SessionEngine::setCompositionPreviewCrop(rawrcam::geometry::CompositionPreviewRequest request) {
     std::lock_guard<std::mutex> lock(mu_);
     realtime_.coordinator().setCompositionPreviewCrop(request);

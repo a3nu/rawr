@@ -96,13 +96,21 @@ internal class PreparedCaptureSnapshot(
         } else current
         val exposure = NativeExposurePresentation.project(reconciled, snapshot, projection, videoFpsChanged)
         val whiteBalance = NativeWhiteBalancePresentation.project(exposure, snapshot, latestWhiteBalanceRequestId)
+        val revision = if (snapshot.videoMode) -1L else snapshot.compositionGeometryRevision
+        val geometryChanged = current.compositionGeometryRevision != revision
+        // An unacknowledged target is in the old display space. Do not move
+        // the native region or flash the old optimistic target over a new crop.
+        val pendingSpot = if (geometryChanged) whiteBalance.spotAe.copy(targetVisible = false) else whiteBalance.spotAe
+        val pendingFocus = if (geometryChanged) whiteBalance.focus.copy(targetVisible = false) else whiteBalance.focus
         return whiteBalance.copy(
             compositionPreviewWidth = snapshot.compositionPreviewWidth,
             compositionPreviewHeight = snapshot.compositionPreviewHeight,
             compositionEvfAspect = snapshot.compositionEvfAspect,
-            spotAe = NativeSpotAePresentation.project(whiteBalance.spotAe, snapshot, latestSpotAeRequestId),
+            compositionGeometryRevision = revision,
+            faceDetections = if (geometryChanged) emptyList() else whiteBalance.faceDetections,
+            spotAe = NativeSpotAePresentation.project(pendingSpot, snapshot, latestSpotAeRequestId),
             focus = NativeFocusPresentation.project(
-                whiteBalance.focus, snapshot, latestFocusRequestId,
+                pendingFocus, snapshot, latestFocusRequestId,
                 projection.capabilities.manualFocus.distanceReadoutTrustworthy
             )
         )
