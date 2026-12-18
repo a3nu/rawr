@@ -274,6 +274,7 @@ internal fun RendererControls(stage: RendererStage, v: SettingsValues, dispatch:
                         EditorChoice("Strength",v.photoCaptureSharpeningLevel.label,CaptureSharpeningLevel.entries.map{it.label}){
                             send(SetPhotoCaptureSharpeningLevel(CaptureSharpeningLevel.entries[it]))
                         }
+                        EditorToggle("Fine detail (experimental)",v.photoCaptureSharpeningFineDetail){send(SetPhotoCaptureSharpeningFineDetail(it))}
                     }
                 }
             }
@@ -360,13 +361,8 @@ internal fun RendererControls(stage: RendererStage, v: SettingsValues, dispatch:
                 }
                 EditorSection("Noise reduction") {
                 val denoise=v.photoDenoise
+                // Chroma denoise: the noise level is measured from the image, so on/off is the only control.
                 EditorToggle("Denoise",denoise is DenoiseConfig.Wavelet){send(SetPhotoDenoiseEnabled(it))}
-                if(denoise is DenoiseConfig.Wavelet) EditorNested {
-                    EditorNumber("Strength",denoise.config.strength,0f,8f,.05f,1f){send(SetPhotoDenoiseStrength(it))}
-                    EditorNumber("Detail",denoise.config.detail,0f,1.8f,.05f,1f){send(SetPhotoDenoiseDetail(it))}
-                    EditorNumber("Luma",denoise.config.luma,0f,1f,.01f,.25f){send(SetPhotoDenoiseLuma(it))}
-                    EditorNumber("Scales",denoise.config.scales.toFloat(),1f,7f,1f,7f){send(SetPhotoDenoiseScales(it.toInt()))}
-                }
                 }
             }
             RendererStage.RENDER -> {
@@ -380,7 +376,7 @@ internal fun RendererControls(stage: RendererStage, v: SettingsValues, dispatch:
                 key(mode) {
                 modeState.SaveableStateProvider(mode) {
                 if(v.filmSimEnabled) {
-                    val presets = (FilmFactoryPresets.all + v.filmPresets).distinctBy { it.id }
+                    val presets = (v.filmPresets + FilmFactoryPresets.all).distinctBy { it.id }
                     val presetLabel = v.selectedFilmPreset()?.name?.let {
                         if (v.isFilmPresetModified()) "$it · Modified" else it
                     } ?: "Custom"
@@ -398,7 +394,7 @@ internal fun RendererControls(stage: RendererStage, v: SettingsValues, dispatch:
                           EditorGroup(title) {
                             controls.forEach { control -> when(control) {
                                 is FilmControl.Numeric -> { val s=FilmSimSpecs.forParameter(control.parameter)
-                                    EditorNumber(s.label,v.filmSimLook.numericValue(s.parameter),s.minimum,s.maximum,s.step,s.defaultValue){send(SetFilmSimNumericValue(s.parameter,it))} }
+                                    EditorNumber(s.label,v.filmSimLook.numericValue(s.parameter),s.minimum,s.maximum,s.step,v.filmNumericBase(s.parameter)){send(SetFilmSimNumericValue(s.parameter,it))} }
                                 is FilmControl.Discrete -> { val options=control.field.options()
                                     EditorChoice(editorDisplayName(control.field.name),options.getOrElse(v.filmSimLook.discretePosition(control.field)){"Custom"},options){send(SetFilmSimDiscreteValue(control.field,control.field.storedValue(it)))} }
                                 is FilmControl.Flag -> EditorToggle(editorDisplayName(control.flag.name),v.filmSimLook.flagValue(control.flag)){send(SetFilmSimFlag(control.flag,it))}

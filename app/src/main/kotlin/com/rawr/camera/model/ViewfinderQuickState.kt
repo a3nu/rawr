@@ -52,6 +52,8 @@ data class ViewfinderQuickState(
     val dynamicRange: com.rawr.camera.settings.model.AutoKeyExposure = com.rawr.camera.settings.model.AutoKeyExposure.Off,
     /** Photo only; null is off. */
     val captureSharpening: com.rawr.camera.settings.model.CaptureSharpeningLevel? = null,
+    /** Photo or video denoise, whichever the current capture mode renders with. */
+    val denoise: Boolean = false,
     val dcps: List<DcpQuickState> = emptyList(),
     val screenBrightnessBoost: ScreenBrightnessBoost = ScreenBrightnessBoost(),
     val compositionViewfinderMode: CompositionViewfinderMode = CompositionViewfinderMode.OVF,
@@ -63,7 +65,9 @@ data class ViewfinderQuickState(
     val arrangement: ControlArrangement = ControlArrangement.Default,
     val compositionProfiles: Map<String, com.rawr.camera.settings.model.LensProfile> = emptyMap(),
     val compositionGridInside: Boolean = false,
-    val compositionAppearance: CompositionAppearance = CompositionAppearance()
+    val compositionAppearance: CompositionAppearance = CompositionAppearance(),
+    /** The saved MEM places. */
+    val memSlots: List<com.rawr.camera.mem.MemSlot?> = emptyList()
 ) {
     val rawrAeEnabled: Boolean get() = rawrAe.enabled
     val metering: RawrMetering get() = rawrAe.metering
@@ -86,6 +90,7 @@ internal fun SettingsValues.toViewfinderQuickState(
         compositionProfiles = (lensProfiles ?: deviceDefaults).filter { it.enabled && it.image.compositionCrop.enabled }.associateBy { it.name },
         compositionGridInside = compositionGridInside,
         compositionAppearance = compositionAppearance,
+        memSlots = memSlots,
         dcps = (lensProfiles ?: deviceDefaults).map { DcpQuickState(it.name, it.image.availableDcps, it.image.dcp?.file) },
         screenBrightnessBoost = screenBrightnessBoost,
         compositionViewfinderMode = compositionViewfinderMode,
@@ -96,6 +101,7 @@ internal fun SettingsValues.toViewfinderQuickState(
         antiFlicker = antiFlicker,
         dynamicRange = if (isVideo) videoAutoKeyExposure else autoKeyExposure,
         captureSharpening = photoCaptureSharpeningLevel.takeIf { photoCaptureSharpeningEnabled },
+        denoise = if (isVideo) videoDenoiseEnabled else photoDenoise is com.rawr.camera.settings.model.DenoiseConfig.Wavelet,
         highlight = HighlightQuickState(
             mode = when {
                 !enabled -> HighlightQuickMode.Off

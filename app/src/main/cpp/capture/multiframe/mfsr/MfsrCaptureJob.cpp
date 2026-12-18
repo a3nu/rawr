@@ -32,6 +32,7 @@
 #include "capture/multiframe/StripMerge.h"
 #include "capture/multiframe/mfsr/MergeProcessor.h"
 #include "capture/persistence/CaptureJob.h"
+#include "tonemap/ColorRenderProfile.h"
 #include "capture/persistence/FrameRecipe.h"
 #include "capture/persistence/ProcessingRecipe.h"
 #include "capture/single/SingleFrameCaptureContextBuilder.h"
@@ -259,6 +260,11 @@ void MfsrCaptureJob::runStages(Published& published) {
     const bool quadMerge = tuning.quadMerge != 0;
     std::shared_ptr<std::vector<std::uint8_t>> quadBase;
     auto frozenTonemap = work->frozenTonemap;
+    mergedJpeg.output.outputGamut = rawrcam::tonemap_integration::applyDisplayP3Output(
+                                        mergedJpeg.output.outputGamut == rawrcam::encoding::jpeg::OutputGamut::DisplayP3,
+                                        work->filmEnabled, frozenTonemap)
+                                        ? rawrcam::encoding::jpeg::OutputGamut::DisplayP3
+                                        : rawrcam::encoding::jpeg::OutputGamut::SRgb;
     const auto baseFrameMode = work->baseFrameMode;
     const auto sharpnessScores = work->sharpnessScores;
     const double sharpnessMs = work->sharpnessMs;
@@ -278,6 +284,7 @@ void MfsrCaptureJob::runStages(Published& published) {
     outputInfo.dualLabel = "n/a";
     outputInfo.fccSteps = mergedJpeg.develop.fccSteps;
     outputInfo.captureSharpenIterations = mergedJpeg.develop.captureSharpenIterations;
+    outputInfo.captureSharpenFineDetail = mergedJpeg.develop.captureSharpenFineDetail;
     outputInfo.lscEnabled = mergedJpeg.develop.lensShadingCorrectionEnabled;
     outputInfo.highlightReconstructionEnabled = mergedJpeg.develop.highlightReconstructionEnabled;
     outputInfo.highlightMethodLabel =
@@ -557,6 +564,9 @@ void MfsrCaptureJob::runStages(Published& published) {
         rawrcam::capture::applySingleFrameDevelopTimings(jpegContext.output, *result);
         outputInfo.demosaicLabel = "single-frame demosaic on the stitched merge";
         outputInfo.jpegInput = "stitched strip merge CFA";
+        outputInfo.chromaDenoiseLabel = result->context && result->context->chromaDenoise
+                                            ? "chroma (measured per image, merged)"
+                                            : "off";
         {
             const bool filmActual = completed.filmRendered && !jpegContext.output.filmDescription.empty();
             jpegContext.output.imageDescription =
@@ -1240,6 +1250,7 @@ void MfsrCaptureJob::runStages(Published& published) {
                 renderedContext.filmLook = work->filmLook;
                 renderedContext.sensorToLinearSrgb = job->referenceColor.cameraToLinearSrgbRowMajor;
                 develop::applyDevelopSettings(renderedContext, mergedJpeg.develop);
+                renderedContext.mergedInput = true;
                 // The single-frame denoisers (Image > Denoise: wavelet) never
                 // runs here; Kotlin resolves them off and native
                 // enforces it. The multiframe Chroma Denoise toggle instead runs
@@ -1250,7 +1261,12 @@ void MfsrCaptureJob::runStages(Published& published) {
                 // texture, so the single-frame profile is never used.
                 renderedContext.denoiseStrength = 0.0f;
                 outputInfo.chromaDenoiseLabel = "off";
-                if (mergedJpeg.develop.multiframeChromaDenoise) {
+                if (mergedJpeg.develop.multiframeChromaDenoise && !develop::rendered::legacyDenoiseRequested()) {
+                    // Chroma denoise measures the merged image's noise level itself (burst-fit model not needed).
+                    renderedContext.chromaDenoise = true;
+                    renderedContext.chromaMerged = true;
+                    outputInfo.chromaDenoiseLabel = "chroma (measured per image, merged)";
+                } else if (mergedJpeg.develop.multiframeChromaDenoise) {
                     const auto& n = mergeResult->estimatedNoise;
                     // HDR+ Quality reports the frames' worth of averaging the merged image got: frames gated out of moving
                     // tiles do not lower the noise there. Rexture divides by the burst, but at most by

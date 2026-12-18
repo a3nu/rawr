@@ -91,7 +91,9 @@ internal class ElementContext(
     val onOpenFilmSimSettings: () -> Unit,
     /** Opens [edge]'s drawer; with a page, at that page. */
     val onOpenDrawer: (DrawerEdge, DrawerPage?) -> Unit,
-    val onOpenDisplayControls: (com.rawr.camera.settings.model.SettingsScrollTarget) -> Unit = {}
+    val onOpenDisplayControls: (com.rawr.camera.settings.model.SettingsScrollTarget) -> Unit = {},
+    /** What the MEM key shows and does. */
+    val mem: MemKey = MemKey()
 ) {
     val mutedLabel: Color get() = if (overPreview) PreviewLabelMuted else MutedLabelColor
 
@@ -99,13 +101,24 @@ internal class ElementContext(
     fun overImage(): ElementContext = if (overPreview) this else ElementContext(
         state, dispatch, quick, onQuickEvent, videoLocked, true, showViewfinderControls, onToggleViewfinderControls,
         onSelectRulers, onOpenWhiteBalance, onOpenMonitoring, onOpenMultiframeSettings, onOpenFilmSimSettings, onOpenDrawer,
-        onOpenDisplayControls
+        onOpenDisplayControls, mem
     )
 
     /** Hold on an element whose details live on a drawer page opens that page, wherever the user put it. */
     fun openPage(page: DrawerPage): (() -> Unit)? =
         quick.arrangement.drawerOf(page)?.let { edge -> { onOpenDrawer(edge, page) } }
 }
+
+/**
+ * The MEM key: [value] is the active slot name or OFF. Tap cycles through occupied places; hold manages slots.
+ */
+internal class MemKey(
+    val value: String = "OFF",
+    val active: Boolean = false,
+    val enabled: Boolean = false,
+    val onCycle: () -> Unit = {},
+    val onManage: () -> Unit = {}
+)
 
 private val ExposureCycle = listOf(
     ExposureMode.Auto,
@@ -376,6 +389,15 @@ internal fun ElementButton(element: CaptureElement, context: ElementContext, mod
                 description = "Capture sharpening ${current?.label ?: "Off"}. Tap for ${next?.label ?: "Off"}.",
                 onHold = context.openPage(DrawerPage.Image), holdLabel = "Image controls"
             ) { context.onQuickEvent(CaptureQuickEvent.SetCaptureSharpening(next)) }
+        }
+        CaptureElement.Mem -> {
+            SettingElement(
+                context, element, modifier,
+                caption = "MEM", value = context.mem.value,
+                active = context.mem.active, enabled = !quick.locked && context.mem.enabled,
+                description = "MEM ${context.mem.value}. Tap to cycle, hold to manage memory slots.",
+                onHold = context.mem.onManage, holdLabel = "Manage memory slots"
+            ) { context.mem.onCycle() }
         }
         CaptureElement.DcpProfile -> DcpElement(context, modifier)
         CaptureElement.Grid -> {

@@ -35,6 +35,7 @@ enum class SettingsSection(val title: String) {
     Monitoring("Monitoring"),
     ControlStyle("Control Style"),
     Storage("Storage"),
+    Backup("Backup"),
     VideoEncoder("Video Encoder"),
     Experimental("Experimental"),
     GpuDriver("GPU Driver"),
@@ -621,6 +622,8 @@ data class SettingsValues(
     val lensVariants: Map<String, String> = emptyMap(),
     /** What the user placed in each capture-screen slot and drawer. */
     val controlArrangement: com.rawr.camera.model.ControlArrangement = com.rawr.camera.model.ControlArrangement.Default,
+    /** The saved MEM places, in order; empty (or shorter than the five places) means the rest are empty. */
+    val memSlots: List<com.rawr.camera.mem.MemSlot?> = emptyList(),
     val antiFlicker: AntiFlicker = AntiFlicker.Auto,
     val exposureStep: ExposureStep = ExposureStep.Third,
     val highlightProtection: HighlightProtection = HighlightProtection.High,
@@ -683,6 +686,8 @@ data class SettingsValues(
     val agxValues: Map<AgxPreset, AgxValues> = emptyMap(),
     /** User-saved AgX looks; applying one writes its values into its base look. */
     val agxLooks: List<AgxLook> = emptyList(),
+    /** Unsaved AgX edits of the looks that are not active, by [agxLookKey]; the active look's live in [agxValues]. */
+    val agxDrafts: Map<String, AgxValues> = emptyMap(),
     val videoColorRenderProfile: ColorRenderProfile = ColorRenderProfile.RawrBase,
     val videoUserLutProfileId: String? = null,
     val videoLogEnabled: Boolean = false,
@@ -698,10 +703,9 @@ data class SettingsValues(
     val filmSimLook: FilmSimLook = FilmFactoryPresets.baseLook,
     val selectedFilmPresetId: String? = null,
     val filmPresets: List<FilmPreset> = emptyList(),
+    /** Unsaved edits of the film presets that are not selected, by preset id; the selected one's live in [filmSimLook]. */
+    val filmDrafts: Map<String, FilmSimLook> = emptyMap(),
     val multiframeBaseFrameMode: MultiframeBaseFrameMode = MultiframeBaseFrameMode.Sharpest,
-    // Chroma-only profiled wavelet on the merged image, fed the burst-fitted
-    // noise / frame count. Independent of Image > Denoise (single frame only). Off by default.
-    val multiframeChromaDenoise: Boolean = false,
     // Rexture only: render the JPEG from the merged RGB (no re-mosaic, no demosaic setting). The DNG is unaffected. Off by
     // default (the Demosaic setting renders the JPEG); on, it is as clean and sharp as re-mosaic + AMaZE and ~210 ms faster
     // per 12 MP capture.
@@ -734,6 +738,9 @@ data class SettingsValues(
     // Photo capture sharpening (render only: JPEG and Renderer, never the DNG).
     val photoCaptureSharpeningEnabled: Boolean = true,
     val photoCaptureSharpeningLevel: CaptureSharpeningLevel = CaptureSharpeningLevel.Low,
+    // Experimental: capture sharpening runs the fine-detail stage (noise-gated fine-band boost) instead of
+    // Richardson-Lucy, at the strength of the level above (Low 0.5, Medium 0.75, Sharp 1.0, Sharpest 1.3).
+    val photoCaptureSharpeningFineDetail: Boolean = false,
     // Photo-pipeline denoise, single source of truth (see DenoiseConfig).
     // Off by default; Wavelet is profiled (sensor noise model).
     val photoDenoise: DenoiseConfig = DenoiseConfig.Off(),

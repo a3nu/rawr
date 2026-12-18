@@ -76,8 +76,11 @@ constexpr uint64_t acquisitionMagicV22 = 0x524157524a4f4216ull;
 constexpr uint64_t magicV23 = 0x524157524a4f4217ull;
 constexpr uint64_t acquisitionMagicV24 = 0x524157524a4f4218ull;
 // v25/v26 append independent shutter-time output aspects.
-constexpr uint64_t magic = 0x524157524a4f4219ull;
-constexpr uint64_t acquisitionMagic = 0x524157524a4f421aull;
+constexpr uint64_t magicV25 = 0x524157524a4f4219ull;
+constexpr uint64_t acquisitionMagicV26 = 0x524157524a4f421aull;
+// v27/v28 retain the shutter-time JPEG gamut across recovery.
+constexpr uint64_t magic = 0x524157524a4f421bull;
+constexpr uint64_t acquisitionMagic = 0x524157524a4f421cull;
 constexpr uint64_t acquisitionPrefixBytes = 2 * (sizeof(uint32_t) + sizeof(uint64_t));
 std::mutex acquisitionMutex;
 constexpr uint64_t footer = 0x434f4d4d49545445ull;
@@ -496,7 +499,10 @@ void writeHeader(Writer& w, CaptureJob& job) {
       job.jpeg.develop.highlightCompression, job.jpeg.develop.multiframeChromaDenoise, job.dng.compression,
       job.mergedDng.compression);
     w(job.dng.deviceDisplayModel, job.mergedDng.deviceDisplayModel);
-    w(job.jpeg.develop.captureSharpenIterations);
+    // One word: the iterations, bit 31 = fine detail (older journals read as Richardson-Lucy).
+    std::uint32_t sharpening = job.jpeg.develop.captureSharpenIterations |
+                               (job.jpeg.develop.captureSharpenFineDetail ? develop::kCaptureSharpenFineDetailBit : 0u);
+    w(sharpening);
     const auto& context = job.frame.metadata.cameraContext
                               ? job.frame.metadata.cameraContext
                               : (job.metadata.empty() ? nullptr : job.metadata.front().cameraContext);
@@ -513,6 +519,8 @@ void writeHeader(Writer& w, CaptureJob& job) {
     w(job.jpeg.output.compositionFactor100);
     w(job.dng.aspectNum, job.dng.aspectDen, job.mergedDng.aspectNum, job.mergedDng.aspectDen,
       job.jpeg.output.aspectNum, job.jpeg.output.aspectDen);
+    uint32_t outputGamut = static_cast<uint32_t>(job.jpeg.output.outputGamut);
+    w(outputGamut);
 }
 // The context fields predate the lens profile ones; put the job's back on every frame.
 void attachLensProfile(CaptureJob& job, const std::optional<geometry::LensDistortionModel>& distortion,
@@ -826,10 +834,11 @@ CaptureJob loadImpl(const std::string& path,
     RetiredDenoise retired{};
     uint64_t version = 0;
     r(version);
-    const bool acquisition = version == acquisitionMagic || version == acquisitionMagicV24 || version == acquisitionMagicV22 || version == acquisitionMagicV20 || version == acquisitionMagicV18 || version == acquisitionMagicV16 ||
+    const bool acquisition = version == acquisitionMagic || version == acquisitionMagicV26 || version == acquisitionMagicV24 || version == acquisitionMagicV22 || version == acquisitionMagicV20 || version == acquisitionMagicV18 || version == acquisitionMagicV16 ||
                              version == acquisitionMagicV14 || version == acquisitionMagicV12 ||
                              version == acquisitionMagicV10;
-    const bool hasCompositionAspect = version == magic || version == acquisitionMagic;
+    const bool hasOutputGamut = version == magic || version == acquisitionMagic;
+    const bool hasCompositionAspect = hasOutputGamut || version == magicV25 || version == acquisitionMagicV26;
     const bool hasJpegComposition = hasCompositionAspect || version == magicV23 || version == acquisitionMagicV24;
     const bool hasComposition = hasJpegComposition || version == magicV21 || version == acquisitionMagicV22;
     const bool hasGps = hasComposition || version == magicV19 || version == acquisitionMagicV20;
@@ -872,8 +881,12 @@ CaptureJob loadImpl(const std::string& path,
             r(job.dng.compression, job.mergedDng.compression);
         if (hasDisplayModel)
             r(job.dng.deviceDisplayModel, job.mergedDng.deviceDisplayModel);
-        if (hasSharpening)
-            r(job.jpeg.develop.captureSharpenIterations);
+        if (hasSharpening) {
+            std::uint32_t sharpening = 0;
+            r(sharpening);
+            job.jpeg.develop.captureSharpenFineDetail = (sharpening & develop::kCaptureSharpenFineDetailBit) != 0;
+            job.jpeg.develop.captureSharpenIterations = sharpening & ~develop::kCaptureSharpenFineDetailBit;
+        }
         if (hasDistortion) {
             std::optional<geometry::LensDistortionModel> distortion;
             r(distortion);
@@ -903,6 +916,12 @@ CaptureJob loadImpl(const std::string& path,
         if (hasCompositionAspect) {
             r(job.dng.aspectNum, job.dng.aspectDen, job.mergedDng.aspectNum, job.mergedDng.aspectDen,
               job.jpeg.output.aspectNum, job.jpeg.output.aspectDen);
+        }
+        if (hasOutputGamut) {
+            uint32_t gamut = 0;
+            r(gamut);
+            job.jpeg.output.outputGamut = gamut == static_cast<uint32_t>(encoding::jpeg::OutputGamut::DisplayP3)
+                ? encoding::jpeg::OutputGamut::DisplayP3 : encoding::jpeg::OutputGamut::SRgb;
         }
     } else {
         readLegacyJob(r, job);

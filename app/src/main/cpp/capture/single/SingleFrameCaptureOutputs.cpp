@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "capture/persistence/FrameRecipe.h"
+#include "tonemap/ColorRenderProfile.h"
 #include "develop/render/DenoiseProfile.h"
 #include "encoding/jpeg/JpegPublicDescription.h"
 
@@ -51,6 +52,12 @@ void SingleFrameCaptureOutputs::accept(encoding::dng::DngCaptureContext dng, Jpe
     dng_ = std::move(dng);
     if (jpegRequested) jpeg_ = std::move(jpeg);
 }
+void SingleFrameCaptureOutputs::resolveOutputGamut(tonemap::TonemapParams& tone, bool filmEnabled) {
+    if (!jpeg_) return;
+    const bool p3 = tonemap_integration::applyDisplayP3Output(
+        jpeg_->output.outputGamut == encoding::jpeg::OutputGamut::DisplayP3, filmEnabled, tone);
+    jpeg_->output.outputGamut = p3 ? encoding::jpeg::OutputGamut::DisplayP3 : encoding::jpeg::OutputGamut::SRgb;
+}
 void SingleFrameCaptureOutputs::prepare(const imaging::RawSnapshot& captured, const tonemap::TonemapParams& tone,
                                         float gain, bool filmEnabled) {
     std::string description = encoding::kCapturedWith;
@@ -66,7 +73,8 @@ void SingleFrameCaptureOutputs::prepare(const imaging::RawSnapshot& captured, co
                 : 0.0f;
         description = encoding::jpeg::buildPublicDescription(
             settings, frozen, jpeg_->output.rendererDisplayName, jpeg_->output.quality, jpeg_->output.subsampling,
-            filmEnabled, jpeg_->output.filmDescription, strength, a, b);
+            filmEnabled, jpeg_->output.filmDescription, strength, a, b, /*rendererExport=*/false,
+            settings.denoiseStrength > 0 && !develop::rendered::legacyDenoiseRequested());
         jpeg_->output.imageDescription = description;
     }
     // Flash: a line when the flash fired (or the torch lit) this frame. ASCII only: EXIF
@@ -124,7 +132,8 @@ bool SingleFrameCaptureOutputs::startJpeg(const SingleFrameDevelopResult& result
         jpeg_->output.imageDescription = encoding::jpeg::buildPublicDescription(
             jpeg_->develop, result.context->tonemapParams, jpeg_->output.rendererDisplayName, jpeg_->output.quality,
             jpeg_->output.subsampling, /*filmRendered=*/false, jpeg_->output.filmDescription,
-            result.context->denoiseStrength, result.context->denoiseNoiseA, result.context->denoiseNoiseB);
+            result.context->denoiseStrength, result.context->denoiseNoiseA, result.context->denoiseNoiseB,
+            /*rendererExport=*/false, result.context->chromaDenoise);
         emit("JPEG_FILM_FALLBACK_DESCRIPTION requestId=" + std::to_string(completed.requestId));
     }
 

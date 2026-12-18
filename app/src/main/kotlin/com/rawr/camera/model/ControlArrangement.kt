@@ -17,6 +17,7 @@ enum class CaptureElement(val id: String, val label: String, val photo: Boolean 
     FilmSim("film_sim", "Film simulation", video = false),
     CompositionAspect("composition_aspect", "Aspect ratio", video = false),
     CompositionViewfinder("composition_viewfinder", "Viewfinder mode", video = false),
+    Mem("mem", "MEM", video = false),
     VideoResolution("video_resolution", "Video resolution", photo = false),
     VideoFps("video_fps", "Frame rate", photo = false),
     AeMode("ae_mode", "Auto exposure"),
@@ -67,6 +68,8 @@ enum class DrawerPage(val id: String, val label: String) {
     Exposure("exposure", "Exposure"),
     Image("image", "Image"),
     Tools("tools", "Tools"),
+    /** Saved sets of photo settings (MEM). Photo only; in no drawer until the user places it. */
+    Mem("mem", "MEM"),
     Look("look", "Look"),
     Customize("customize", "Customize");
 

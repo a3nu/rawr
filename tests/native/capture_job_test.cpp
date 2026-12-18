@@ -501,6 +501,20 @@ int main(int argc, char** argv) {
     // including the header-only path used by lazy multiframe loading.
     for (uint32_t iterations : {0u, 2u, 3u, 4u, 5u, 6u, 7u}) {
         j.jpeg.develop.captureSharpenIterations = iterations;
+        // The fine-detail flag shares the word (bit 31) and comes back with the level.
+        for (bool fineDetail : {false, true}) {
+            if (!iterations && fineDetail) continue;
+            j.jpeg.develop.captureSharpenFineDetail = fineDetail;
+            const auto path = jobPath(root, "sharp-fine.dng");
+            save(path, j, [&](size_t) { return j.frame.raw16; });
+            uint64_t offset = 0;
+            const auto header = loadHeader(path, offset);
+            assert(header.jpeg.develop.captureSharpenIterations == iterations);
+            assert(header.jpeg.develop.captureSharpenFineDetail == fineDetail);
+        }
+        j.jpeg.develop.captureSharpenFineDetail = iterations != 0 && iterations % 2 == 1;
+        j.jpeg.output.outputGamut = iterations % 2 ? rawrcam::encoding::jpeg::OutputGamut::DisplayP3
+                                                   : rawrcam::encoding::jpeg::OutputGamut::SRgb;
         j.jpeg.output.aspectNum = iterations % 2 ? 65 : 0;
         j.jpeg.output.aspectDen = iterations % 2 ? 24 : 0;
         for (bool acquisition : {false, true}) {
@@ -514,7 +528,10 @@ int main(int argc, char** argv) {
                 save(sharpeningPath, j, [&](size_t) { return j.frame.raw16; });
             }
             uint64_t offset = 0;
-            assert(loadHeader(sharpeningPath, offset).jpeg.develop.captureSharpenIterations == iterations);
+            const auto journalHeader = loadHeader(sharpeningPath, offset);
+            assert(journalHeader.jpeg.develop.captureSharpenIterations == iterations);
+            assert(journalHeader.jpeg.develop.captureSharpenFineDetail == j.jpeg.develop.captureSharpenFineDetail);
+            assert(journalHeader.jpeg.output.outputGamut == j.jpeg.output.outputGamut);
             size_t consumed = 0;
             const auto loaded = load(sharpeningPath, [&](CaptureJob& header, size_t, const std::vector<uint8_t>& pixels) {
                 assert(header.jpeg.develop.captureSharpenIterations == iterations);
@@ -522,6 +539,8 @@ int main(int argc, char** argv) {
                 ++consumed;
             });
             assert(consumed == 2 && loaded.jpeg.develop.captureSharpenIterations == iterations);
+            assert(loaded.jpeg.develop.captureSharpenFineDetail == j.jpeg.develop.captureSharpenFineDetail);
+            assert(loaded.jpeg.output.outputGamut == j.jpeg.output.outputGamut);
             assert(loaded.jpeg.output.aspectNum == j.jpeg.output.aspectNum && loaded.jpeg.output.aspectDen == j.jpeg.output.aspectDen);
             assert(loaded.dng.aspectNum == 65 && loaded.dng.aspectDen == 24);
             assert(loaded.mergedDng.aspectNum == 65 && loaded.mergedDng.aspectDen == 24);
@@ -537,6 +556,20 @@ int main(int argc, char** argv) {
             constexpr size_t distortionBytes = sizeof(uint32_t) + sizeof(bool);  // absent optional
             constexpr size_t dcpBytes = sizeof(uint32_t) + sizeof(uint64_t);     // empty string
             size_t fieldEnd = acquisition ? bytes.size() - footerBytes : offset;
+            constexpr size_t gamutBytes = 2 * sizeof(uint32_t);
+            bytes.erase(fieldEnd - gamutBytes, gamutBytes);
+            fieldEnd -= gamutBytes;
+            {
+                auto v25 = bytes;
+                const uint64_t version = acquisition ? 0x524157524a4f421aull : 0x524157524a4f4219ull;
+                std::memcpy(v25.data() + sizeof(uint32_t), &version, sizeof(version));
+                const auto legacyPath = jobPath(root, "v25-no-gamut.dng");
+                { std::ofstream output(legacyPath, std::ios::binary); output.write(v25.data(), v25.size()); }
+                const auto legacy = loadHeader(legacyPath, offset);
+                assert(legacy.jpeg.output.outputGamut == rawrcam::encoding::jpeg::OutputGamut::SRgb);
+                assert(legacy.jpeg.output.aspectNum == j.jpeg.output.aspectNum);
+                assert(legacy.dng.compositionFactor100 == 127);
+            }
             constexpr size_t aspectBytes = 6 * (sizeof(uint32_t) + sizeof(uint32_t));
             bytes.erase(fieldEnd - aspectBytes, aspectBytes);
             fieldEnd -= aspectBytes;

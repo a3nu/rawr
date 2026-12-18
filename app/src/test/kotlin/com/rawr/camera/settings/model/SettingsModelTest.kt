@@ -44,6 +44,7 @@ class SettingsModelTest {
                     "Monitoring",
                     "Control Style",
                     "Storage",
+                    "Backup",
                     "Debug",
                     "About"
                 )
@@ -114,6 +115,17 @@ class SettingsModelTest {
             assertFalse(look.grainEnabled || look.halationEnabled, preset.id)
             assertFalse(look.cameraDiffusionEnabled || look.printDiffusionEnabled, preset.id)
             assertFalse(look.cameraUvFilterEnabled || look.cameraIrFilterEnabled, preset.id)
+        }
+    }
+
+    @Test fun factoryPresetsAreUniqueAndKnownStocks() {
+        val all = FilmFactoryPresets.all
+        assertEquals(all.size, all.map { it.id }.toSet().size)
+        assertEquals(all.size, all.map { it.look }.toSet().size)
+        for (preset in all) {
+            assertTrue(preset.look.film in FilmStocks.films.indices, preset.id)
+            assertTrue(preset.look.paper in FilmStocks.papers.indices, preset.id)
+            assertEquals(preset.look.film in FilmStocks.positiveFilmIndices, preset.look.process == 1, preset.id)
         }
     }
 
@@ -442,6 +454,16 @@ class SettingsModelTest {
         assertTrue(controller.state.value.values.toViewfinderQuickState().levelMeterEnabled)
     }
 
+    @Test fun quickDenoiseFollowsTheCaptureModesOwnSwitch() {
+        val controller = PersistentSettingsController()
+        controller.dispatch(SetPhotoDenoiseEnabled(true))
+        val photo = controller.state.value.values
+        assertTrue(photo.toViewfinderQuickState().denoise)
+        val video = photo.copy(captureModeId = "video")
+        assertFalse(video.toViewfinderQuickState().denoise)
+        assertTrue(video.copy(videoDenoiseEnabled = true).toViewfinderQuickState().denoise)
+    }
+
     @Test fun viewfinderDivisorIsDisplaySettingClampedToOneThroughFour() {
         val controller = PersistentSettingsController()
         controller.dispatch(SetViewfinderDivisor(3))
@@ -549,6 +571,21 @@ class SettingsModelTest {
         assertEquals(3f, video.waveletDenoiseStrength)
         assertEquals(0.6f, video.waveletDenoiseLuma)
         assertEquals(5, video.waveletDenoiseScales)
+    }
+
+    @Test fun denoiseSwitchAloneTurnsItOnEvenWithAStoredZeroStrength() {
+        val controller = PersistentSettingsController()
+        controller.dispatch(SetPhotoDenoiseStrength(0f))
+        controller.dispatch(SetPhotoDenoiseEnabled(true))
+        controller.dispatch(SetVideoDenoiseStrength(0f))
+        controller.dispatch(SetVideoDenoiseEnabled(true))
+        val values = controller.state.value.values
+        val resolved = values.photoDenoise.resolve(StillPath.SINGLE)
+        assertTrue(resolved.waveletStrength > 0f)
+        assertEquals(1, resolved.toModesArray()[0])
+        assertTrue(values.toVideoImageSettings().waveletDenoiseStrength > 0f)
+        controller.dispatch(SetVideoDenoiseEnabled(false))
+        assertEquals(0f, controller.state.value.values.toVideoImageSettings().waveletDenoiseStrength)
     }
 
     @Test fun waveletLumaAndScalesClampAndReachNativeSpec() {

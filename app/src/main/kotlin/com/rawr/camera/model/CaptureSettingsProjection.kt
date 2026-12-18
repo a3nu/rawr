@@ -34,18 +34,19 @@ internal fun SettingsValues.toFilmSimQuickState(): FilmSimQuickState {
     fun param(control: FilmControl.Numeric): FilmSimQuickParam {
         val spec = FilmSimSpecs.forParameter(control.parameter)
         val clamped = look.numericValue(control.parameter).coerceIn(spec.minimum, spec.maximum)
+        val base = filmNumericBase(control.parameter)
         val epsilon = 0.5f / Math.pow(10.0, spec.decimals.coerceIn(0, 3).toDouble()).toFloat()
         return FilmSimQuickParam(
             key = control.parameter.name,
             shortLabel = FilmSimCatalog.shortLabel(control),
             value = clamped,
-            defaultValue = spec.defaultValue,
+            defaultValue = base,
             minimum = spec.minimum,
             maximum = spec.maximum,
             step = spec.step,
             decimals = spec.decimals,
             displayValue = formatFilmStripValue(clamped, spec.minimum, spec.decimals),
-            isDefault = kotlin.math.abs(clamped - spec.defaultValue) <= epsilon
+            isDefault = kotlin.math.abs(clamped - base) <= epsilon
         )
     }
     fun discrete(control: FilmControl.Discrete): FilmSimQuickDiscrete? {
@@ -68,7 +69,7 @@ internal fun SettingsValues.toFilmSimQuickState(): FilmSimQuickState {
         activePresetName = base?.name ?: "Custom",
         selectedPresetId = selectedFilmPresetId,
         modified = isFilmPresetModified(),
-        presets = (FilmFactoryPresets.all + filmPresets).map { FilmSimQuickOption(it.id, it.name) },
+        presets = (filmPresets + FilmFactoryPresets.all).map { FilmSimQuickOption(it.id, it.name) },
         sections = CaptureFilmCatalog.sections,
         params = CaptureFilmCatalog.controls.filterIsInstance<FilmControl.Numeric>().associate { control ->
             control.parameter.name to param(control)

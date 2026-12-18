@@ -5,11 +5,13 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <stdexcept>
 
 #include "color/FilmExposure.h"
 #include "color/UltraHdrParams.h"
+#include "develop/DevelopSettings.h"
 #include "develop/render/FilmRenderStage.h"
 #include "develop/render/RenderReadback.h"
 
@@ -42,6 +44,8 @@ void recordPostDemosaic(RenderResources& resources, RenderCommandSession& comman
     denoiseRequest.shadingAwareNoise = rendered.denoiseShadingAware;
     denoiseRequest.noiseA = rendered.denoiseNoiseA;
     denoiseRequest.noiseB = rendered.denoiseNoiseB;
+    denoiseRequest.chroma = rendered.chromaDenoise;
+    denoiseRequest.merged = rendered.chromaMerged;
     // One submission per wavelet tile: the whole-frame denoise is
     // ~400 ms of GPU work and stalled the viewfinder as one submit.
     resources.postDemosaic().setDenoiseTileBoundary([&] { commands.submitAndRestart("denoise-tile"); });
@@ -84,6 +88,15 @@ void recordPostDemosaic(RenderResources& resources, RenderCommandSession& comman
     // Bound each submission (post-demosaic, tone/film, gainmap+readback)
     // so the preview queue can run between them.
     commands.submitAndRestart("post-demosaic");
+    if (rendered.chromaDenoise) {
+        // The noise model the chroma denoise measured from this image (on the GPU: readable once the submission above has finished).
+        const auto noise = resources.postDemosaic().lastMeasuredNoise();
+        __android_log_print(ANDROID_LOG_INFO, "RawrCamNative",
+                            "DENOISE_CHROMA_MEASURED requestId=%llu merged=%d valid=%d a=%.4g b=%.4g level=%.3f shading=%d dims=%ux%u",
+                            static_cast<unsigned long long>(rendered.requestId), rendered.chromaMerged ? 1 : 0,
+                            noise.valid ? 1 : 0, noise.a, noise.b, noise.levelScale, rendered.lensShading.valid() ? 1 : 0,
+                            rendered.width, rendered.height);
+    }
 }
 // RawTherapee capture sharpening on the demosaiced pre-WB image, in place,
 // before post-demosaic (RT's order: before denoise and white balance). The
@@ -91,6 +104,58 @@ void recordPostDemosaic(RenderResources& resources, RenderCommandSession& comman
 // the viewfinder keeps the GPU; a last submission bounds the stage and makes
 // the GPU-chosen radius/contrast readable for the log.
 constexpr uint32_t kCaptureSharpenBandRows = 16;
+// Experimental fine-detail stage in the same slot (capture_sharpening/FineDetail.h). Its noise gate needs this image's
+// noise before anything changes it: the chroma denoise's tile statistics are recorded and fitted first (one short
+// submission), with the lens-shading map the image carries. Without a usable model the stage is skipped (the noise
+// gate is what keeps it off flat areas). The image barrier is the caller's.
+void recordFineDetail(RenderResources& resources, RenderCommandSession& commands, const RenderedStillContext& rendered,
+                      VkImage sourceImage, VkImageView sourceView, const RenderResources::Diagnostic& emit) {
+    const auto begin = std::chrono::steady_clock::now();
+    resources.ensureFineDetail();
+    const auto shading = rendered.lensShading.view();
+    const bool merged = rendered.mergedInput || rendered.chromaMerged;
+    resources.noiseProbe().record(commands.command(), sourceView, rendered.width, rendered.height);
+    commands.submitAndRestart("fine-detail-noise");
+    const raw_denoise::NoiseEstimate noise = resources.noiseProbe().fit(shading, merged);
+    const float strength = develop::captureSharpenFineDetailStrength(rendered.captureSharpenIterations);
+    bool recorded = false;
+    auto& fine = resources.fineDetail();
+    if (noise.valid) {
+        rawr::capsharp::FineDetailInfo info{};
+        info.commandBuffer = commands.command();
+        info.width = rendered.width;
+        info.height = rendered.height;
+        info.image = sourceImage;
+        info.view = sourceView;
+        for (int c = 0; c < 3; ++c) info.whiteBalance[c] = rendered.whiteBalanceRgb[c];
+        info.strength = strength;
+        info.noiseA = noise.a;
+        info.noiseB = noise.b;
+        if (shading.valid()) {
+            info.shading.gains = shading.gains;
+            info.shading.width = shading.width;
+            info.shading.height = shading.height;
+        }
+        recorded = fine.record(info);
+        if (recorded) commands.submitAndRestart("capture-sharpen");
+    }
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
+    const auto g4 = [](float v) {
+        char text[32];
+        std::snprintf(text, sizeof text, "%.4g", double(v));
+        return std::string(text);
+    };
+    // Logged directly: capture-side renderers run without a diagnostic sink.
+    const std::string line = "CAPTURE_SHARPENING requestId=" + std::to_string(rendered.requestId) +
+         " method=fine_detail strength=" + g4(strength) + " recorded=" + (recorded ? "1" : "0") +
+         " noiseValid=" + (noise.valid ? "1" : "0") + " noiseA=" + g4(noise.a) +
+         " noiseB=" + g4(noise.b) + " merged=" + (merged ? "1" : "0") +
+         " shading=" + (shading.valid() ? "1" : "0") + " strips=" + std::to_string(fine.lastStripCount()) +
+         " dims=" + std::to_string(rendered.width) + "x" + std::to_string(rendered.height) +
+         " scratchBytes=" + std::to_string(fine.scratchBytes()) + " wallMs=" + std::to_string(ms);
+    __android_log_print(ANDROID_LOG_INFO, "RawrCamNative", "%s", line.c_str());
+    emit(line);
+}
 void recordCaptureSharpening(RenderResources& resources, RenderCommandSession& commands,
                              const RenderedStillContext& rendered, VkImage sourceImage, VkImageView sourceView,
                              VkImageView clipStateView, const RenderResources::Diagnostic& emit) {
@@ -113,6 +178,10 @@ void recordCaptureSharpening(RenderResources& resources, RenderCommandSession& c
     written.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
     vkCmdPipelineBarrier(commands.command(), VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                          0, 0, nullptr, 0, nullptr, 1, &written);
+    if (rendered.captureSharpenFineDetail) {
+        recordFineDetail(resources, commands, rendered, sourceImage, sourceView, emit);
+        return;
+    }
     rawr::capsharp::RecordInfo info{};
     info.commandBuffer = commands.command();
     info.width = rendered.width;
@@ -328,11 +397,22 @@ GainmapRecording recordGainmapAndReadback(RenderResources& resources, RenderComm
                         inputToBase[r * 3 + c] += toBase[r * 3 + k] * gri.params.hdrToLinearSrgbRowMajor[k * 3 + c];
             const auto block =
                 tonemap::packAgxGpuBlock(tonemap::agxForHeadroom(rendered.tonemapParams.agx, headroom), inputToBase,
-                                         headroom);
+                                         headroom, rendered.tonemapParams.outputSpace.gamut);
             static_assert(sizeof(block) == sizeof(gri.params.agxTapBlock));
             std::memcpy(gri.params.agxTapBlock.data(), &block, sizeof(block));
             gri.params.agxTap = true;
             emit("STILL_GAINMAP_HDR_TAP tap=agx headroom=" + std::to_string(headroom));
+        }
+        // Display P3 base: the SDR luminance is read in P3 coordinates, so bring the non-AgX HDR tap there too (the
+        // AgX tap already renders into P3 through its block).
+        if (rendered.tonemapParams.outputSpace.gamut == tonemap::color::Gamut::DisplayP3 && !gri.params.agxTap) {
+            const auto toP3 = tonemap::color::linearGamutMatrix(tonemap::color::Gamut::SRgbRec709,
+                                                                tonemap::color::Gamut::DisplayP3);
+            float composed[9]{};
+            for (int r = 0; r < 3; ++r)
+                for (int c = 0; c < 3; ++c)
+                    for (int k = 0; k < 3; ++k) composed[r * 3 + c] += toP3[r * 3 + k] * gri.params.hdrToLinearSrgbRowMajor[k * 3 + c];
+            std::memcpy(gri.params.hdrToLinearSrgbRowMajor, composed, sizeof(composed));
         }
         if (filmUsedGlow) {
             emit("STILL_GAINMAP_HDR_TAP tap=film_glow_gain");

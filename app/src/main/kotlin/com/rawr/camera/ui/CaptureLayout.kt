@@ -10,6 +10,13 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import com.rawr.camera.ui.drawers.MemPage
+import com.rawr.camera.mem.MemStore
 import androidx.compose.foundation.layout.*
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
@@ -68,6 +75,7 @@ import androidx.compose.ui.zIndex
 import androidx.compose.foundation.border
 import com.rawr.camera.ui.drawers.CaptureDrawer
 import com.rawr.camera.ui.drawers.DrawerContext
+import com.rawr.camera.ui.drawers.MemSession
 import com.rawr.camera.ui.drawers.BottomDrawerHeight
 import com.rawr.camera.ui.drawers.BottomDrawerMinHeight
 import com.rawr.camera.ui.drawers.DrawerResize
@@ -128,6 +136,8 @@ internal fun PhysicalCaptureLayout(
     val minimal = arrangement.minimal
     var rulers by rememberSaveable { mutableStateOf(RulerPanel.Exposure) }
     var openEdge by remember { mutableStateOf<DrawerEdge?>(null) }
+    var memManagementOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(isVideo) { if (isVideo) memManagementOpen = false }
     // Variants swap in for the lens rail; they are not a panel, so no scrim and the top bar stays live.
     var lensPickerOpen by remember { mutableStateOf(false) }
     var topPageId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -192,6 +202,26 @@ internal fun PhysicalCaptureLayout(
     }
 
     val lookHistory = remember { LookHistory() }
+    val appContext = androidx.compose.ui.platform.LocalContext.current
+    val latestDispatch by rememberUpdatedState(dispatch)
+    val latestSelectLook by rememberUpdatedState(onSelectRenderProfile)
+    val latestQuick by rememberUpdatedState(quick)
+    val latestOnQuickEvent by rememberUpdatedState(onQuickEvent)
+    val mem = remember(appContext) {
+        val store = com.rawr.camera.mem.MemStore(
+            source = { latestQuick.memSlots },
+            commit = { latestOnQuickEvent(CaptureQuickEvent.SetMemSlots(it)) },
+            storage = com.rawr.camera.mem.PrefsMemStorage(appContext)
+        )
+        MemSession(store, com.rawr.camera.mem.MemApplier(
+            store,
+            dispatch = { latestDispatch(it) },
+            selectLook = { latestSelectLook(it) },
+            setRawrAe = { on ->
+                latestOnQuickEvent(CaptureQuickEvent.SetRawrAe(latestQuick.rawrAe.copy(enabled = on)))
+            }
+        ))
+    }
     val drawers = DrawerContext(
         state = state,
         dispatch = dispatch,
@@ -213,10 +243,33 @@ internal fun PhysicalCaptureLayout(
         editSlot = editSlotId?.let(ControlSlot::fromId),
         onEditSlot = { editSlotId = it?.id },
         onClose = { closeDrawers() },
-        lookHistory = lookHistory
+        lookHistory = lookHistory,
+        mem = mem
     )
     val canOpenTop = drawers.usable(arrangement.pages(DrawerEdge.Top))
     val canOpenBottom = drawers.usable(arrangement.bottomDrawer)
+    val memInUse = com.rawr.camera.mem.MemApplier.inUse(mem.store.slots, mem.store.mode, state, renderProfiles, quick.rawrAeEnabled, mem.store.settling)
+    // After a slot is tapped, the camera takes a moment to show it: until then the slot must not read as modified.
+    val memShown = (mem.store.mode as? com.rawr.camera.mem.MemMode.Slot)?.index?.let { mem.store.slots[it] }
+        ?.let { com.rawr.camera.mem.MemApplier.matches(it, state, renderProfiles, quick.rawrAeEnabled) } == true
+    LaunchedEffect(mem.store.settling, memShown) {
+        if (mem.store.settling) {
+            if (!memShown) kotlinx.coroutines.delay(1_500)
+            mem.store.settled()
+        }
+    }
+    if (memManagementOpen && !isVideo) {
+        AlertDialog(
+            onDismissRequest = { memManagementOpen = false },
+            title = { Text("Memory Recall") },
+            text = {
+                Column(Modifier.fillMaxWidth().heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
+                    MemPage(drawers)
+                }
+            },
+            confirmButton = { TextButton(onClick = { memManagementOpen = false }) { Text("Done") } }
+        )
+    }
     val elements = ElementContext(
         state = state,
         dispatch = dispatch,
@@ -238,7 +291,41 @@ internal fun PhysicalCaptureLayout(
         onOpenFilmSimSettings = onOpenFilmSimSettings,
         onOpenDrawer = { edge, page ->
             if (if (edge == DrawerEdge.Top) canOpenTop else canOpenBottom) openDrawer(edge, page)
-        }
+        },
+        mem = com.rawr.camera.ui.controls.MemKey(
+            value = (memInUse.index?.let { i -> mem.store.slots[i]?.name?.takeIf { it.isNotBlank() } ?: "M${i + 1}" } ?: "OFF") +
+                if (memInUse.modified) "*" else "",
+            active = memInUse.index != null,
+            enabled = !isVideo && !videoLocked,
+            onCycle = cycle@{
+                if (mem.store.settling || quick.locked || isVideo) return@cycle
+                if (mem.store.slots.none { it != null } && mem.store.before.value == null) {
+                    closeDrawers()
+                    dispatch(CloseTopBarPanels)
+                    dispatch(CloseFocusSelector)
+                    memManagementOpen = true
+                    return@cycle
+                }
+                val next = MemStore.nextSlot(mem.store.slots, memInUse.index)
+                val slot = next?.let { mem.store.slots[it] }
+                if (slot != null) {
+                    mem.applier.apply(slot, state, renderProfiles, quick.rawrAeEnabled)?.let { result ->
+                        mem.store.use(next, settling = true)
+                        if (result.notes.isNotEmpty()) android.widget.Toast.makeText(
+                            appContext, result.notes.joinToString(" · "), android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                } else if (!mem.applier.off(state, renderProfiles, quick.rawrAeEnabled)) {
+                    mem.store.setOff()
+                }
+            },
+            onManage = {
+                closeDrawers()
+                dispatch(CloseTopBarPanels)
+                dispatch(CloseFocusSelector)
+                memManagementOpen = true
+            }
+        )
     )
 
     val rowDrag = remember { TrayDrag() }

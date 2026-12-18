@@ -14,7 +14,8 @@ private val FnOptions = listOf<CaptureElement?>(
     CaptureElement.CompositionViewfinder,
     CaptureElement.LevelMeter,
     CaptureElement.ScreenBrightnessBoost,
-    CaptureElement.FilmSim
+    CaptureElement.FilmSim,
+    CaptureElement.Mem
 )
 
 private fun fnLabel(element: CaptureElement?): String = when (element) {
@@ -25,6 +26,7 @@ private fun fnLabel(element: CaptureElement?): String = when (element) {
     CaptureElement.LevelMeter -> "Level"
     CaptureElement.ScreenBrightnessBoost -> "Screen brightness boost"
     CaptureElement.FilmSim -> "Film"
+    CaptureElement.Mem -> "Memory Recall (MEM)"
     else -> element.label
 }
 

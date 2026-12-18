@@ -128,6 +128,7 @@ class CaptureLayoutTest {
                                 quickState = quickState.copy(highlight = quickState.highlight.copy(mode = event.mode))
                             is CaptureQuickEvent.SetMetering -> quickState = quickState.copy(rawrAe = quickState.rawrAe.copy(metering = event.metering))
                             is CaptureQuickEvent.SetRawrAe -> quickState = quickState.copy(rawrAe = event.value)
+                            is CaptureQuickEvent.SetMemSlots -> quickState = quickState.copy(memSlots = event.slots)
                             is CaptureQuickEvent.SetAntiFlicker -> quickState = quickState.copy(antiFlicker = event.value)
                             is CaptureQuickEvent.SetAutoMinFps ->
                                 quickState = quickState.copy(deviceAe = quickState.deviceAe.copy(autoMinFpsId = event.id))
@@ -1455,5 +1456,192 @@ class CaptureLayoutTest {
         compose.waitForIdle()
         val customize = compose.onNodeWithTag(CaptureTestTags.TOP_DRAWER).fetchSemanticsNode().boundsInRoot.height
         assertTrue(customize > other + compose.density.density * 40, "customize $customize other $other")
+    }
+
+    private fun openMemInTheBottomDrawer() {
+        androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+            .getSharedPreferences("rawr_mem_slots", android.content.Context.MODE_PRIVATE).edit().clear().commit()
+        quickState = quickState.copy(
+            arrangement = ControlArrangement.Default.copy(bottomDrawer = listOf(DrawerPage.Look, DrawerPage.Mem))
+        )
+        showCapture()
+        compose.onNodeWithTag(CaptureTestTags.VIEWFINDER).performTouchInput { swipeUp() }
+        compose.mainClock.advanceTimeBy(400)
+        compose.waitForIdle()
+        compose.onNodeWithTag(CaptureTestTags.panelItem("page_mem")).performClick()
+        compose.waitForIdle()
+    }
+
+    @Test fun memSavesIntoAnEmptyPlaceAndAppliesItAgain() {
+        openMemInTheBottomDrawer()
+        fun item(id: String) = compose.onNodeWithTag(CaptureTestTags.panelItem(id))
+        item("mem_slot_1").assertIsDisplayed()
+        item("mem_off").assertIsNotEnabled()
+        item("mem_save_1").performClick() // empty: saves the settings in use (auto exposure)
+        compose.waitForIdle()
+        controller.dispatch(com.rawr.camera.architecture.SetExposureMode(com.rawr.camera.model.ExposureMode.Manual))
+        compose.waitForIdle()
+        assertEquals(com.rawr.camera.model.ExposureMode.Manual, controller.state.value.exposureControl.mode)
+        item("mem_slot_1").performClick() // used: applies
+        compose.waitForIdle()
+        assertEquals(com.rawr.camera.model.ExposureMode.Auto, controller.state.value.exposureControl.mode)
+        item("mem_off").assertIsEnabled()
+        item("mem_off").performClick()
+        compose.waitForIdle()
+        assertEquals(com.rawr.camera.model.ExposureMode.Manual, controller.state.value.exposureControl.mode)
+        item("mem_off").assertIsNotEnabled()
+    }
+
+    @Test fun holdingAUsedMemPlaceOffersSaveRenameAndDeleteAndAsksBeforeLosingOne() {
+        openMemInTheBottomDrawer()
+        fun item(id: String) = compose.onNodeWithTag(CaptureTestTags.panelItem(id))
+        item("mem_save_1").performClick()
+        compose.waitForIdle()
+        item("mem_rename").assertDoesNotExist()
+        item("mem_slot_1").performTouchInput { longClick() }
+        compose.waitForIdle()
+        item("mem_save_here").assertIsDisplayed()
+        item("mem_rename").assertIsDisplayed()
+        // Delete asks first; Cancel keeps the place.
+        item("mem_delete").performClick()
+        compose.waitForIdle()
+        item("mem_confirm_yes").assertIsDisplayed()
+        item("mem_confirm_cancel").performClick()
+        compose.waitForIdle()
+        item("mem_delete").assertIsDisplayed()
+        // Confirmed, it is gone.
+        item("mem_delete").performClick()
+        compose.waitForIdle()
+        item("mem_confirm_yes").performClick()
+        compose.waitForIdle()
+        item("mem_rename").assertDoesNotExist()
+        item("mem_off").assertIsNotEnabled()
+        item("mem_save_1").assertIsDisplayed()
+    }
+
+    @Test fun theInfoButtonOnAUsedMemSlotShowsEverySettingAndTheActionsAreSeparate() {
+        openMemInTheBottomDrawer()
+        fun item(id: String) = compose.onNodeWithTag(CaptureTestTags.panelItem(id))
+        item("mem_save_1").performClick()
+        compose.waitForIdle()
+        item("mem_details_1").assertDoesNotExist()
+        item("mem_info_1").performClick()
+        compose.waitForIdle()
+        item("mem_details_1").assertIsDisplayed()
+        item("mem_rename").assertDoesNotExist()
+        item("mem_edit_1").performClick() // the actions replace the details
+        compose.waitForIdle()
+        item("mem_rename").assertIsDisplayed()
+        item("mem_details_1").assertDoesNotExist()
+    }
+
+    @Test fun thePencilOnAUsedMemPlaceOpensItsActionsWithoutAHold() {
+        openMemInTheBottomDrawer()
+        fun item(id: String) = compose.onNodeWithTag(CaptureTestTags.panelItem(id))
+        item("mem_save_1").performClick() // saves
+        compose.waitForIdle()
+        item("mem_edit_1").performClick()
+        compose.waitForIdle()
+        item("mem_rename").assertIsDisplayed()
+        item("mem_edit_1").performClick() // again closes them
+        compose.waitForIdle()
+        item("mem_rename").assertDoesNotExist()
+    }
+
+    @Test fun savingOverAUsedMemPlaceAsksFirstAndNothingIsAddedToThePage() {
+        openMemInTheBottomDrawer()
+        fun item(id: String) = compose.onNodeWithTag(CaptureTestTags.panelItem(id), useUnmergedTree = true)
+        item("mem_save_1").performClick()
+        compose.waitForIdle()
+        item("mem_status").assertDoesNotExist() // nothing is added to the page, so nothing moves
+        item("mem_slot_1").performClick() // applies: the highlighted place says so
+        compose.waitForIdle()
+        item("mem_status").assertDoesNotExist()
+        item("mem_slot_1").performTouchInput { longClick() }
+        compose.waitForIdle()
+        item("mem_save_here").performClick()
+        compose.waitForIdle()
+        item("mem_confirm_yes").assertIsDisplayed()
+        item("mem_confirm_yes").performClick()
+        compose.waitForIdle()
+        item("mem_confirm_yes").assertDoesNotExist()
+    }
+
+    @Test fun frameMemKeyManagesSlotsWithoutADrawer() {
+        androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+            .getSharedPreferences("rawr_mem_slots", android.content.Context.MODE_PRIVATE)
+            .edit().clear().commit()
+
+        val key = CaptureTestTags.element(com.rawr.camera.model.CaptureElement.Mem)
+        quickState = quickState.copy(
+            arrangement = ControlArrangement.Default
+                .assign(com.rawr.camera.model.CaptureMode.Photo,
+                    com.rawr.camera.model.ControlSlot.ShutterRightBottom,
+                    com.rawr.camera.model.CaptureElement.Mem)
+        )
+        showCapture()
+
+        compose.onNodeWithTag(key).assertIsEnabled()
+        compose.onNodeWithTag(key).assertContentDescriptionContains("MEM OFF", substring = true)
+
+        compose.onNodeWithTag(key).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag(CaptureTestTags.panelItem("mem_save_1")).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Done").performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithTag(key).assertContentDescriptionContains("MEM M1", substring = true)
+
+        compose.onNodeWithTag(key).performTouchInput { longClick() }
+        compose.waitForIdle()
+        compose.onNodeWithTag(CaptureTestTags.panelItem("mem_edit_1")).performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithTag(CaptureTestTags.panelItem("mem_save_here")).assertExists()
+        compose.onNodeWithTag(CaptureTestTags.panelItem("mem_rename")).assertExists()
+        compose.onNodeWithTag(CaptureTestTags.panelItem("mem_delete")).assertExists()
+    }
+
+    @Test fun frameMemKeyCyclesOccupiedSlotsAndRestoresPreviousSettings() {
+        androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+            .getSharedPreferences("rawr_mem_slots", android.content.Context.MODE_PRIVATE)
+            .edit().clear().commit()
+
+        val saved = com.rawr.camera.mem.MemSlot.capture(
+            com.rawr.camera.model.CaptureUiState(CaptureFixtures.baseline()),
+            com.rawr.camera.model.RenderProfileQuickState(), false, ""
+        ).copy(exposureMode = com.rawr.camera.model.ExposureMode.Manual)
+
+        quickState = quickState.copy(
+            arrangement = ControlArrangement.Default
+                .assign(com.rawr.camera.model.CaptureMode.Photo,
+                    com.rawr.camera.model.ControlSlot.ShutterRightBottom,
+                    com.rawr.camera.model.CaptureElement.Mem),
+            memSlots = listOf(saved.copy(name = "FIRST"), null, saved.copy(name = "THIRD"))
+        )
+
+        showCapture()
+        val key = CaptureTestTags.element(com.rawr.camera.model.CaptureElement.Mem)
+        val previousMode = controller.state.value.exposureControl.mode
+
+        compose.onNodeWithTag(key).assertIsEnabled()
+
+        compose.onNodeWithTag(key).performClick()
+        compose.mainClock.advanceTimeBy(2000)
+        compose.waitForIdle()
+        compose.onNodeWithTag(key).assertContentDescriptionContains("MEM FIRST", substring = true)
+        assertEquals(com.rawr.camera.model.ExposureMode.Manual,
+            controller.state.value.exposureControl.mode)
+
+        compose.onNodeWithTag(key).performClick()
+        compose.mainClock.advanceTimeBy(2000)
+        compose.waitForIdle()
+        compose.onNodeWithTag(key).assertContentDescriptionContains("MEM THIRD", substring = true)
+
+        compose.onNodeWithTag(key).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag(key).assertContentDescriptionContains("MEM OFF", substring = true)
+        assertEquals(previousMode, controller.state.value.exposureControl.mode)
     }
 }

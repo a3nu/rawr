@@ -23,6 +23,8 @@ sealed interface CaptureQuickEvent {
     ) : CaptureQuickEvent
     data object ToggleScreenBrightnessBoost : CaptureQuickEvent
     data object ToggleCompositionViewfinder : CaptureQuickEvent
+    /** The MEM places were saved, renamed or deleted. */
+    data class SetMemSlots(val slots: List<com.rawr.camera.mem.MemSlot?>) : CaptureQuickEvent
     data object ToggleRawrAe : CaptureQuickEvent
     data class SetMetering(val metering: RawrMetering) : CaptureQuickEvent
     /** Any rawr AE setting; the drawer sends the whole value with one field changed. */
@@ -42,4 +44,6 @@ sealed interface CaptureQuickEvent {
     data class CompareLook(val active: Boolean) : CaptureQuickEvent
     /** Photo only; null turns capture sharpening off. */
     data class SetCaptureSharpening(val level: CaptureSharpeningLevel?) : CaptureQuickEvent
+    /** Photo or video denoise, whichever the current capture mode renders with. */
+    data class SetDenoise(val enabled: Boolean) : CaptureQuickEvent
 }

@@ -10,6 +10,7 @@ import com.rawr.camera.architecture.SyncToneControls
 import com.rawr.camera.integration.DeviceLensDefaults
 import com.rawr.camera.settings.model.effectiveLensProfiles
 import com.rawr.camera.settings.model.validCompositionSelections
+import com.rawr.camera.settings.model.filmNumericBase
 import com.rawr.camera.integration.NativeCaptureScreenController
 import com.rawr.camera.integration.RawPreviewCoordinator
 import com.rawr.camera.integration.StillCaptureCoordinator
@@ -38,6 +39,7 @@ import com.rawr.camera.settings.model.FilmSimSpecs
 import com.rawr.camera.settings.model.SettingsCatalog
 import com.rawr.camera.settings.model.withRenderProfile
 import com.rawr.camera.settings.model.SettingsValues
+import com.rawr.camera.settings.model.withMaster
 import com.rawr.camera.settings.model.options
 import com.rawr.camera.settings.model.persistedId
 import com.rawr.camera.settings.model.storedValue
@@ -285,7 +287,7 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
                     SetFilmSimNumericValue(event.parameter, event.value), quantize = true, enableGrain = true
                 )
                 is com.rawr.camera.architecture.CaptureFilmEvent.ResetNumeric -> current.withFilmNumeric(
-                    SetFilmSimNumericValue(event.parameter, FilmSimSpecs.forParameter(event.parameter).defaultValue)
+                    SetFilmSimNumericValue(event.parameter, current.filmNumericBase(event.parameter))
                 )
                 is com.rawr.camera.architecture.CaptureFilmEvent.ScrubDiscrete -> {
                     if (event.index !in event.field.options().indices) current else current.withFilmDiscrete(
@@ -333,6 +335,7 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
                     levelMeterEnabled = event.enabled,
                     levelMeterStyle = event.style ?: c.levelMeterStyle
                 )
+                is CaptureQuickEvent.SetMemSlots -> c.copy(memSlots = event.slots)
                 CaptureQuickEvent.ToggleRawrAe -> c.copy(rawrAe = c.rawrAe.copy(enabled = !c.rawrAe.enabled))
                 is CaptureQuickEvent.SetMetering -> c.copy(rawrAe = c.rawrAe.copy(metering = event.metering))
                 is CaptureQuickEvent.SetRawrAe -> c.copy(rawrAe = event.value)
@@ -367,6 +370,10 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
                         photoCaptureSharpeningEnabled = event.level != null,
                         photoCaptureSharpeningLevel = event.level ?: c.photoCaptureSharpeningLevel
                     )
+                // Same fields the Denoise settings page writes (Off keeps the parked values).
+                is CaptureQuickEvent.SetDenoise ->
+                    if (video) c.copy(videoDenoiseEnabled = event.enabled)
+                    else c.copy(photoDenoise = c.photoDenoise.withMaster(event.enabled))
             }
         }
     }

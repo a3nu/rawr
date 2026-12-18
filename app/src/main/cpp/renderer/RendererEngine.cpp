@@ -1,6 +1,9 @@
 #include "color/FilmExposure.h"
 #include "RendererEngine.h"
 #include "capture_sharpening/CaptureSharpening.h"
+#include "capture_sharpening/FineDetail.h"
+#include "develop/DevelopSettings.h"
+#include "post_demosaic/StillNoiseProbe.h"
 #include "develop/demosaic/AmazeFastPolicy.h"
 #include <android/log.h>
 #include <sstream>
@@ -223,6 +226,8 @@ RendererEngine::RendererEngine(const std::string& dir, const std::string& lib, A
 }
 RendererEngine::~RendererEngine() {
     captureSharpening_.reset();
+    fineDetail_.reset();
+    noiseProbe_.reset();
     scopeEngine_.reset();
     vulkan::destroyOwnedImage(vulkan_.device(), scopeImage_);
     processor_.reset();
@@ -629,17 +634,23 @@ void RendererEngine::prepareProxy(DngSource& source, const std::string& path, bo
     }
 }
 std::string RendererEngine::captureSharpened(const DngSource& source, const std::string& path, uint32_t w,
-                                             uint32_t h, uint32_t iterations) {
-    const std::string sharpened = path + "-cs" + std::to_string(iterations) + "-v1";
+                                             uint32_t h, uint32_t iterations, bool fineDetail, bool shading) {
+    const std::string sharpened = fineDetail ? path + "-fd" + std::to_string(iterations) + (shading ? "s" : "") + "-v1"
+                                             : path + "-cs" + std::to_string(iterations) + "-v1";
     const size_t bytes = size_t(w) * h * 8;
     lastCaptureSharpenMs_ = 0.0;
     lastCaptureSharpenCached_ = std::filesystem::exists(sharpened) && std::filesystem::file_size(sharpened) == bytes;
     if (lastCaptureSharpenCached_) return sharpened;
     check();
     const auto begin = std::chrono::steady_clock::now();
-    if (!captureSharpening_)
+    if (!fineDetail && !captureSharpening_)
         captureSharpening_ = std::make_unique<rawr::capsharp::CaptureSharpening>(
             rawr::vk::GpuContext{vulkan_.physicalDevice(), vulkan_.device(), vulkan_.queueFamily()});
+    if (fineDetail && !fineDetail_) {
+        fineDetail_ = std::make_unique<rawr::capsharp::FineDetail>(
+            rawr::vk::GpuContext{vulkan_.physicalDevice(), vulkan_.device(), vulkan_.queueFamily()});
+        noiseProbe_ = std::make_unique<rawr::post::StillNoiseProbe>(vulkan_.physicalDevice(), vulkan_.device());
+    }
     Buffer staging(vulkan_, bytes);
     {
         MappedFile input(path, bytes, false);
@@ -655,39 +666,80 @@ std::string RendererEngine::captureSharpened(const DngSource& source, const std:
     vkCmdCopyBufferToImage(commands.command, staging.buffer, image.value.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
                            &region);
     barrier(commands.command, image.value.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_GENERAL);
-    rawr::capsharp::RecordInfo info{};
-    info.commandBuffer = commands.command;
-    info.width = w;
-    info.height = h;
-    info.image = image.value.image;
-    info.view = image.value.view;
-    // No sensor clip state here: sites at >= 0.95 of white count as clipped.
-    info.cfaPattern = source.cfa;
-    for (int c = 0; c < 3; ++c) info.whiteBalance[c] = source.wb[c];
-    info.params.iterations = iterations;
-    // Bands keep each submission short; the Renderer shares the GPU with the UI.
-    info.deconvBandRows = 16;
-    captureSharpening_->setTileBoundary([&] {
+    float fineStrength = 0.0f;
+    raw_denoise::NoiseEstimate noise{};
+    std::vector<float> grid;
+    if (fineDetail) {
+        // The noise of this cache before anything changes it; the same measurement the chroma denoise makes.
+        constexpr uint32_t kGridW = 33, kGridH = 25;
+        if (shading) grid = source.shadingGrid(kGridW, kGridH);
+        const rawr::shading::LensShadingMapView view{kGridW, kGridH, grid.data(), grid.size()};
+        const bool merged = source.provenance.find("\"com.rawrcam.processing.source_role\":\"merged\"") != std::string::npos;
+        noiseProbe_->record(commands.command, image.value.view, w, h);
         commands.submit();
         check();
         commands.begin();
-    });
-    bool recorded = false;
-    try {
-        recorded = captureSharpening_->record(info);
-    } catch (...) {
+        noise = noiseProbe_->fit(view, merged);
+        fineStrength = develop::captureSharpenFineDetailStrength(iterations);
+        if (!noise.valid) throw std::runtime_error("Fine detail: the renderer cache noise could not be measured");
+        rawr::capsharp::FineDetailInfo info{};
+        info.commandBuffer = commands.command;
+        info.width = w;
+        info.height = h;
+        info.image = image.value.image;
+        info.view = image.value.view;
+        for (int c = 0; c < 3; ++c) info.whiteBalance[c] = source.wb[c];
+        info.strength = fineStrength;
+        info.noiseA = noise.a;
+        info.noiseB = noise.b;
+        if (view.valid()) {
+            info.shading.gains = view.gains;
+            info.shading.width = view.width;
+            info.shading.height = view.height;
+        }
+        if (!fineDetail_->record(info)) throw std::runtime_error("Fine detail rejected the renderer cache");
+    } else {
+        rawr::capsharp::RecordInfo info{};
+        info.commandBuffer = commands.command;
+        info.width = w;
+        info.height = h;
+        info.image = image.value.image;
+        info.view = image.value.view;
+        // No sensor clip state here: sites at >= 0.95 of white count as clipped.
+        info.cfaPattern = source.cfa;
+        for (int c = 0; c < 3; ++c) info.whiteBalance[c] = source.wb[c];
+        info.params.iterations = iterations;
+        // Bands keep each submission short; the Renderer shares the GPU with the UI.
+        info.deconvBandRows = 16;
+        captureSharpening_->setTileBoundary([&] {
+            commands.submit();
+            check();
+            commands.begin();
+        });
+        bool recorded = false;
+        try {
+            recorded = captureSharpening_->record(info);
+        } catch (...) {
+            captureSharpening_->setTileBoundary({});
+            throw;
+        }
         captureSharpening_->setTileBoundary({});
-        throw;
+        if (!recorded) throw std::runtime_error("Capture sharpening rejected the renderer cache");
     }
-    captureSharpening_->setTileBoundary({});
-    if (!recorded) throw std::runtime_error("Capture sharpening rejected the renderer cache");
     barrier(commands.command, image.value.image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     vkCmdCopyImageToBuffer(commands.command, image.value.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, staging.buffer, 1,
                            &region);
     commands.submit();
-    const auto result = captureSharpening_->lastResult();
-    const auto strips = captureSharpening_->lastStripCount();
-    captureSharpening_->releaseScratch();
+    rawr::capsharp::Result result{};
+    uint32_t strips = 0;
+    if (fineDetail) {
+        strips = fineDetail_->lastStripCount();
+        fineDetail_->releaseScratch();
+    } else {
+        result = captureSharpening_->lastResult();
+        strips = captureSharpening_->lastStripCount();
+        captureSharpening_->releaseScratch();
+    }
     const auto temporary = sharpened + ".tmp";
     try {
         MappedFile output(temporary, bytes, true);
@@ -699,6 +751,15 @@ std::string RendererEngine::captureSharpened(const DngSource& source, const std:
         std::filesystem::remove(temporary);
         throw;
     }
+    if (fineDetail)
+        __android_log_print(ANDROID_LOG_INFO, "RawrRenderer",
+                            "CAPTURE_SHARPENING renderer method=fine_detail strength=%.2f noiseA=%.4g noiseB=%.4g shading=%d "
+                            "strips=%u dims=%ux%u wallMs=%lld",
+                            fineStrength, noise.a, noise.b, shading ? 1 : 0, strips, w, h,
+                            static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                                       std::chrono::steady_clock::now() - begin)
+                                                       .count()));
+    else
     __android_log_print(ANDROID_LOG_INFO, "RawrRenderer",
                         "CAPTURE_SHARPENING renderer iterations=%u radius=%.4f contrast=%.1f strips=%u dims=%ux%u "
                         "wallMs=%lld",
@@ -854,12 +915,24 @@ std::vector<uint8_t> RendererEngine::render(DngSource& source, const std::string
     context.height = h;
     context.whiteBalanceRgb = source.wb;
     context.cfaPattern = source.cfa;
+    // The file's gain maps were applied while reading it (normalized() with shading on). Like a capture's lens-shading map, the
+    // grid tells highlight recovery where the clip ceiling sits (clip level x gain) and the chroma denoise how the noise scales.
+    context.lensShading = {};
+    if (options.shading) {
+        constexpr uint32_t kGridW = 33, kGridH = 25;
+        context.lensShading = {kGridW, kGridH, source.shadingGrid(kGridW, kGridH)};
+        if (!context.lensShading.valid()) context.lensShading = {};
+    }
     // Profiled denoise model from the source DNG NoiseProfile (green S,O,
     // CFA-aware pick) with the renderer normalization (black[site]/white).
     // Absent or invalid profiles force strength 0 (never hallucinate).
     context.denoiseNoiseA = 0.0f;
     context.denoiseNoiseB = 0.0f;
-    if (context.denoiseStrength > 0.0f) {
+    if (context.denoiseStrength > 0.0f && !develop::rendered::legacyDenoiseRequested()) {
+        context.chromaDenoise = true;  // noise level measured from the image: no DNG noise profile needed
+        // A merged DNG gets the same merged noise model and level step as the direct multiframe JPEG (which marks its input as merged).
+        context.chromaMerged = source.provenance.find("\"com.rawrcam.processing.source_role\":\"merged\"") != std::string::npos;
+    } else if (context.denoiseStrength > 0.0f) {
         const int g0 = (source.cfa == 1u || source.cfa == 2u) ? 0 : 1;
         const int g1 = (source.cfa == 1u || source.cfa == 2u) ? 3 : 2;
         double white = source.whiteLevel;
@@ -912,7 +985,7 @@ std::vector<uint8_t> RendererEngine::render(DngSource& source, const std::string
         << context.denoiseStrength << ',' << context.denoiseDetail << ',' << context.denoiseForceY << ','
         << context.denoiseMaxScale << ',' << context.denoiseNoiseA << ',' << context.denoiseNoiseB << ',' << context.denoiseEdgeK
         << ',' << context.denoiseWbColourAxes << ',' << context.denoiseNoiseThresholdUv << ','
-        << context.denoiseGarrote << ',' << context.denoiseShadingAware;
+        << context.denoiseGarrote << ',' << context.denoiseShadingAware << ',' << context.chromaMerged;
     if (context.highlightReconstructionEnabled && context.highlightReconstructionMethod == 1u)
         linearKey << ',' << (context.filmEnabled ? color::filmExposureEv(context.filmLook, context.tonemapParams.aePostGain,
                                                                 context.tonemapParams.exposureEV)
