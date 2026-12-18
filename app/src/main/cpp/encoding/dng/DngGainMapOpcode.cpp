@@ -1,5 +1,6 @@
 #include "encoding/dng/DngGainMapOpcode.h"
 
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <vector>
@@ -29,6 +30,52 @@ void beDouble(std::vector<uint8_t>& out, double v) {
     uint64_t u;
     std::memcpy(&u, &v, 8);
     be64(out, u);
+}
+
+// Experimental OPPO X9U 0.6x factory-calibration fit. Restrict this to the
+// rational profile revision (within serialization tolerance); other lenses
+// and recalibrations keep the legacy path. The normalized fit is invariant under
+// same-aspect scaling (scaledTo preserves the continuous optical centre).
+bool matchesOppoUwCalibration(const rawrcam::geometry::LensDistortionModel& m) {
+    constexpr std::array<double, 8> k{
+        -1.523303199, 0.898303035, -0.000230226, -0.000239175,
+        -0.139561295, -1.505052822, 0.867703991, -0.126302408};
+    const auto near = [](double a, double b, double tol) {
+        return std::abs(a - b) <= tol;
+    };
+    if (m.width != 4096 || m.height != 3072 ||
+        !near(m.fx, 1653.182373, 1e-3) || !near(m.fy, 1651.603638, 1e-3) ||
+        !near(m.cx, 2072.093506, 1e-3) || !near(m.cy, 1555.526367, 1e-3) ||
+        !near(m.outputScale, 1.0, 1e-12))
+        return false;
+    for (size_t i = 0; i < k.size(); ++i)
+        if (!near(m.k[i], k[i], 1e-6)) return false;
+    return true;
+}
+
+// DNG 1.6 WarpRectilinear2 (id 14). Fit offline to sourcePixel() using
+// least squares on the same 65 x 49 continuous-coordinate grid as the old
+// fit, with kr0=1, kr1=0, and an L2 regularization multiplier of 0.01 on the remaining radial
+// coefficients in pixel-error units. This keeps the high-order coefficients
+// small enough to avoid severe cancellation even in float implementations.
+// One coefficient set, radius [0,1], ordinary (not reciprocal) radial.
+void appendOppoUwWarp2(std::vector<uint8_t>& params,
+                       const rawrcam::geometry::LensDistortionModel& scaled) {
+    constexpr std::array<double, 15> kr{
+        1.0, 0.0, 0.34683923899668195, -4.895417050027339,
+        20.401719714752705, -23.02816741922891, -52.73939360910571,
+        132.86825891301498, 2.220097927308937, -157.8718511064727,
+        -35.28041885766229, 171.04407074078966, 87.31353925803705,
+        -226.59108599551539, 86.12676914376544};
+    be32(params, 1);
+    for (double v : kr) beDouble(params, v);
+    beDouble(params, -0.0003601921248923189);
+    beDouble(params, -0.0003754972915047538);
+    beDouble(params, 0.0);  // min_valid_radius
+    beDouble(params, 1.0);  // max_valid_radius
+    beDouble(params, (scaled.cx + 0.5) / scaled.width);
+    beDouble(params, (scaled.cy + 0.5) / scaled.height);
+    be32(params, 0);  // reciprocalRadial
 }
 
 // GainMap params for one channel; returns false on invalid input.
@@ -131,23 +178,36 @@ bool appendLensShadingGainMaps(TinyDngWriteParams& p, const rawrcam::metadata::F
 
 bool appendLensDistortionWarp(TinyDngWriteParams& p, const rawrcam::geometry::LensDistortionModel& model,
                               uint32_t width, uint32_t height, std::string* error) {
-    const auto fit = rawrcam::geometry::fitWarpRectilinear(model, width, height);
-    if (!fit) {
-        if (error) *error = "lens distortion: calibration does not fit " + std::to_string(width) + "x" +
-                            std::to_string(height);
-        return false;
-    }
+    const bool extended = matchesOppoUwCalibration(model);
     std::vector<uint8_t> params;
-    be32(params, 1);  // planes: one set for all
-    for (double k : fit->kr) beDouble(params, k);
-    for (double k : fit->kt) beDouble(params, k);
-    beDouble(params, fit->center[0]);
-    beDouble(params, fit->center[1]);
+    if (extended) {
+        const auto scaled = rawrcam::geometry::scaledTo(model, width, height);
+        if (!scaled) {
+            if (error) *error = "lens distortion: calibration does not fit " + std::to_string(width) + "x" +
+                                std::to_string(height);
+            return false;
+        }
+        appendOppoUwWarp2(params, *scaled);
+    } else {
+        const auto fit = rawrcam::geometry::fitWarpRectilinear(model, width, height);
+        if (!fit) {
+            if (error) *error = "lens distortion: calibration does not fit " + std::to_string(width) + "x" +
+                                std::to_string(height);
+            return false;
+        }
+        be32(params, 1);  // planes: one set for all
+        for (double k : fit->kr) beDouble(params, k);
+        for (double k : fit->kt) beDouble(params, k);
+        beDouble(params, fit->center[0]);
+        beDouble(params, fit->center[1]);
+    }
     p.opcodeParams.push_back(std::move(params));
     tinydng_opcode op{};
     op.list = 3;
-    op.id = 1;
-    op.version = 0x01030000u;
+    // Exactly one warp: an old reader may skip opcode 14, but must not apply
+    // the known-bad legacy approximation as a second correction.
+    op.id = extended ? 14u : 1u;
+    op.version = extended ? 0x01060000u : 0x01030000u;
     op.flags = 1;  // optional: readers without it still render, uncorrected
     op.params = p.opcodeParams.back().data();
     op.params_size = p.opcodeParams.back().size();

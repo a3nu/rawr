@@ -5,6 +5,7 @@
 #include <charconv>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 #include <optional>
 #include <tuple>
 #include <utility>
@@ -1327,6 +1328,15 @@ std::optional<BuiltInProfile> parseBuiltInProfile(const std::string& json, std::
         return std::nullopt;
     }
     out.isDefault = root.flag("default", false);
+    if (const auto* value = root.get("pickerOrder")) {
+        if (value->kind != Json::Kind::Number ||
+            !(value->number >= 0 && value->number <= std::numeric_limits<int>::max()) ||
+            std::trunc(value->number) != value->number) {
+            if (error) *error = "profile pickerOrder must be a non-negative integer";
+            return std::nullopt;
+        }
+        out.pickerOrder = static_cast<int>(value->number);
+    }
     out.description = root.str("description");
     if (root.get("quirks") || root.get("workarounds")) {
         if (error) *error = "profile " + out.profile.id + ": workarounds belong to lenses (session.workarounds)";

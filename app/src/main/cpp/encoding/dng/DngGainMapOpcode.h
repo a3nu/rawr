@@ -21,8 +21,8 @@ struct DngGainMapArea {
 bool appendLensShadingGainMaps(TinyDngWriteParams& params, const rawrcam::metadata::FrameMetadataSnapshot& metadata,
                                const DngGainMapArea& area, std::string* error);
 
-// Appends a WarpRectilinear opcode (OpcodeList3, id 1, one plane) fitted to
-// the lens profile calibration on a width x height active area. Returns
+// Appends one lens warp (OpcodeList3; id 1 normally, id 14 for the experimental
+// OPPO UW calibration) on a width x height active area. Returns
 // false with *error when the calibration doesn't fit the area.
 bool appendLensDistortionWarp(TinyDngWriteParams& params, const rawrcam::geometry::LensDistortionModel& model,
                               uint32_t width, uint32_t height, std::string* error);

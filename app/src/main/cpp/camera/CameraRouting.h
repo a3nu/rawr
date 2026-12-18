@@ -361,6 +361,7 @@ struct BuiltInProfile {
     bool isDefault = false;  // Required on exactly one variant when several match.
     std::string description;  // Requirements and differences shown in the profile picker.
     ProfileMatchRules match;
+    int pickerOrder = 0;  // Lower appears first; equal values retain filename order.
 };
 
 // The built-in profile chosen for a device, and why.
@@ -378,7 +379,8 @@ using PropertyReader = std::function<std::string(const std::string& name)>;
 // stream, no vendor keys) for "generic" or an unknown id.
 [[nodiscard]] const CameraProfile& builtInCameraProfile(const std::string& profileId);
 [[nodiscard]] bool isBuiltInProfileId(const std::string& profileId);
-// Picks the device's profile from system properties (ro.product.model first).
+// Matches device profiles by system properties (ro.product.model first), sorted by pickerOrder.
+// Automatic selection independently uses the single explicit default.
 [[nodiscard]] std::vector<const BuiltInProfile*> matchingBuiltInProfiles(const PropertyReader& property);
 [[nodiscard]] ProfileMatch matchBuiltInProfile(const PropertyReader& property);
 

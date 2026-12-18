@@ -1,5 +1,7 @@
 #include "camera/CameraRouting.h"
 
+#include <algorithm>
+
 #include "camera/CameraProfileJson.h"
 
 namespace rawrcam::camera {
@@ -68,7 +70,12 @@ std::vector<const BuiltInProfile*> matchingBuiltInProfiles(const PropertyReader&
             }
         }
     }
-    return exact.empty() ? fallback : exact;
+    auto candidates = exact.empty() ? std::move(fallback) : std::move(exact);
+    // Presentation order is independent of the automatic default. Preserve filename order for ties.
+    std::stable_sort(candidates.begin(), candidates.end(), [](const auto* a, const auto* b) {
+        return a->pickerOrder < b->pickerOrder;
+    });
+    return candidates;
 }
 
 ProfileMatch matchBuiltInProfile(const PropertyReader& property) {

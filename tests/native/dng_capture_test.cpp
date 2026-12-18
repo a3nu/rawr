@@ -9,6 +9,7 @@
 #include <tinydng.h>
 #include <tiny_dng_ljpeg92_v2.h>
 
+#include <algorithm>
 #include <cmath>
 #include <array>
 #include <cstdint>
@@ -285,6 +286,99 @@ int main() {
         if (out) tinydng_buffer_free(tctx, out);
         if (tctx) tinydng_context_destroy(tctx);
         if (!ok) return 43;
+    }
+
+    // The experimental OPPO 0.6x calibration uses a single optional
+    // WarpRectilinear2; no legacy fallback warp is written. Check generic
+    // opcode round-trip (the typed reader only decodes legacy id 1).
+    for (const bool app : {false, true}) {
+        auto frame = makeFrame(true);
+        auto ctx = std::make_shared<rawrcam::metadata::CameraContextMetadata>(*frame.metadata.cameraContext);
+        rawrcam::geometry::LensDistortionModel lens;
+        lens.width = 4096;
+        lens.height = 3072;
+        lens.fx = 1653.182373;
+        lens.fy = 1651.603638;
+        lens.cx = 2072.093506;
+        lens.cy = 1555.526367;
+        lens.k = {-1.523303199, 0.898303035, -0.000230226, -0.000239175,
+                  -0.139561295, -1.505052822, 0.867703991, -0.126302408};
+        lens.outputScale = 1.0;
+        ctx->lensId = "0.6x";
+        ctx->profileDistortion = lens;
+        frame.metadata.cameraContext = ctx;
+        auto warp = capture;
+        warp.deviceMake = "OPPO";
+        warp.deviceModel = "CPH2841";
+        warp.deviceDisplayModel = "Find X9 Ultra";
+        warp.appDistortionCorrection = app;
+        auto params = rawrcam::encoding::dng::makeTinyDngWriteParams(frame, warp, &error);
+        if (!params || params->raw.opcode_count != (app ? 5u : 4u)) return 85;
+        if (frame.raw16 != good.raw16) return 86;
+        if (!app) continue;
+        // Verify the actual byte layout, including complete radius/centre fields.
+        const auto validWarp = [&](const tinydng_opcode& op) {
+            if (op.list != 3 || op.id != 14 || op.version != 0x01060000u ||
+                op.flags != 1 || op.params_size != 176 || !op.params) return false;
+            const auto read32 = [&](size_t off) {
+                uint32_t v = 0;
+                for (size_t i = 0; i < 4; ++i) v = (v << 8) | op.params[off + i];
+                return v;
+            };
+            const auto readDouble = [&](size_t off) {
+                uint64_t v = 0;
+                for (size_t i = 0; i < 8; ++i) v = (v << 8) | op.params[off + i];
+                double d;
+                std::memcpy(&d, &v, sizeof(d));
+                return d;
+            };
+            if (read32(0) != 1 || readDouble(4) != 1.0 ||
+                readDouble(140) != 0.0 || readDouble(148) != 1.0 ||
+                std::abs(readDouble(156) - (lens.cx + 0.5) / lens.width) > 1e-12 ||
+                std::abs(readDouble(164) - (lens.cy + 0.5) / lens.height) > 1e-12 ||
+                read32(172) != 0) return false;
+            // Compare serialized warp with the actual preview/JPEG rational
+            // mapping at full resolution, independent of tiny test payload.
+            const double cx = lens.cx + 0.5, cy = lens.cy + 0.5;
+            const double norm = std::hypot(std::max(cx, lens.width - cx), std::max(cy, lens.height - cy));
+            for (int j = 0; j <= 96; ++j)
+                for (int i = 0; i <= 128; ++i) {
+                    const double x = double(lens.width - 1) * i / 128;
+                    const double y = double(lens.height - 1) * j / 96;
+                    const double u = (x + 0.5 - cx) / norm, v = (y + 0.5 - cy) / norm;
+                    const double r = std::hypot(u, v);
+                    double radial = readDouble(4 + 14 * 8);
+                    for (int k = 13; k >= 0; --k) radial = radial * r + readDouble(4 + k * 8);
+                    const double p1 = readDouble(124), p2 = readDouble(132);
+                    const double sx = cx - 0.5 + norm * (u * radial + 2*p1*u*v + p2*(r*r + 2*u*u));
+                    const double sy = cy - 0.5 + norm * (v * radial + p1*(r*r + 2*v*v) + 2*p2*u*v);
+                    const auto expected = rawrcam::geometry::sourcePixel(lens, x, y);
+                    if (!std::isfinite(sx) || !std::isfinite(sy) ||
+                        sx < 0 || sx > lens.width - 1 || sy < 0 || sy > lens.height - 1 ||
+                        std::hypot(sx - expected[0], sy - expected[1]) > 1.5) return false;
+                }
+            return true;
+        };
+        params->rebind();
+        if (!validWarp(params->opcodes.back())) return 87;
+        tinydng_config cfg{};
+        tinydng_error err{};
+        tinydng_context* tctx = tinydng_context_create(&cfg, &err);
+        uint8_t* out = nullptr;
+        size_t outSize = 0;
+        tinydng_document* doc = nullptr;
+        tinydng_open_options oopts{};
+        bool ok = tctx &&
+                  tinydng_write_memory(tctx, &params->image, &params->options, &out, &outSize, &err) == TINYDNG_OK &&
+                  tinydng_open_memory(tctx, out, outSize, &oopts, &doc, &err) == TINYDNG_OK;
+        const tinydng_image_info* img = ok ? tinydng_image_get(doc, 0) : nullptr;
+        ok = img && img->raw.opcode_count == 5 && img->raw.gainmap_count == 4 &&
+             img->raw.warp_count == 0 && img->raw.dng_version[0] == 1 &&
+             img->raw.dng_version[1] >= 6 && validWarp(img->raw.opcodes[4]);
+        if (doc) tinydng_document_destroy(tctx, doc);
+        if (out) tinydng_buffer_free(tctx, out);
+        if (tctx) tinydng_context_destroy(tctx);
+        if (!ok) return 88;
     }
 
     // A lens camera profile replaces the camera calibration in the DNG: its

@@ -2,7 +2,8 @@
   "id": "oppo_x9u_50mp_native_raw",
   "schema": 2,
   "name": "OPPO X9U - 50 MP native RAW",
-  "version": 1,
+  "version": 3,
+  "pickerOrder": 20,
   "match": {
     "models": [
       "CPH2841",
@@ -31,6 +32,30 @@
       },
       "request": {
         "defaults": "minimal"
+      },
+      "image": {
+        "distortion": {
+          "model": "rational",
+          "width": 4096,
+          "height": 3072,
+          "intrinsic": [
+            1653.182373,
+            1651.603638,
+            2072.093506,
+            1555.526367
+          ],
+          "coefficients": [
+            -1.523303199,
+            0.898303035,
+            -0.000230226,
+            -0.000239175,
+            -0.139561295,
+            -1.505052822,
+            0.867703991,
+            -0.126302408
+          ],
+          "outputScale": 1.0
+        }
       }
     },
     {
@@ -100,6 +125,28 @@
           "block": 1,
           "photoBlock": 2,
           "photoRemosaic": "detail"
+        },
+        "distortion": {
+          "model": "rational",
+          "width": 4096,
+          "height": 3072,
+          "intrinsic": [
+            1653.182373,
+            1651.603638,
+            2072.093506,
+            1555.526367
+          ],
+          "coefficients": [
+            -1.523303199,
+            0.898303035,
+            -0.000230226,
+            -0.000239175,
+            -0.139561295,
+            -1.505052822,
+            0.867703991,
+            -0.126302408
+          ],
+          "outputScale": 1.0
         }
       }
     },
@@ -482,6 +529,6 @@
       }
     }
   ],
-  "default": true,
+  "default": false,
   "description": "Standard lenses, 2x / 6x / 20x in-sensor crops and 50 MP native Quad RAW, remosaiced by RAWR. No root required."
 }

@@ -1,16 +1,17 @@
 # OPPO Find X9 Ultra: 50 MP and 200 MP RAW
 
-Three built-in profiles match CPH2841, PMA110 and PMA120. Select one in
+Four built-in profiles match CPH2841, PMA110 and PMA120. Select one in
 **Settings → Lens → Load device profile** and confirm replacement of the lens list:
 
 | Profile | Full-resolution lenses | Default |
 |---|---|---|
-| [50 MP native RAW](../app/src/main/cpp/camera/profiles/oppo_x9u_50mp_native_raw.json) | H0.6, H1x, H3x, H10x; Quad RAW remosaiced by RAWR. Also 2x, 6x and 20x in-sensor crops | Yes |
+| [50 MP RAW (Recommended)](../app/src/main/cpp/camera/profiles/oppo_x9u_50mp_hybrid.json) | H0.6, H1x, H3x: Quad RAW remosaiced by RAWR; H10x: Bayer RAW remosaiced by the camera. Also 2x, 6x and 20x in-sensor crops | Yes |
+| [50 MP native RAW](../app/src/main/cpp/camera/profiles/oppo_x9u_50mp_native_raw.json) | H0.6, H1x, H3x, H10x; Quad RAW remosaiced by RAWR. Also 2x, 6x and 20x in-sensor crops | No |
 | [50 MP remosaiced](../app/src/main/cpp/camera/profiles/oppo_x9u_50mp_remosaiced.json) | H0.6, H1x, H10x; Bayer RAW remosaiced by the camera | No |
 | [200 MP (requires root + patched lib)](../app/src/main/cpp/camera/profiles/oppo_x9u_200mp.json) | 1xF and 3xF; no H lenses | No |
 
-All three retain the same standard 0.6x, 1x, 3x and 10x lenses. The default
-also has 2x, 6x and 20x: in-sensor crops of the 1x, 3x and 10x cameras
+All four retain the same standard 0.6x, 1x, 3x and 10x lenses. The Recommended
+and native RAW variants also have 2x, 6x and 20x: in-sensor crops of the 1x, 3x and 10x cameras
 (`com.oplus.engineercamera.agingtest.mode.select` 15, 45 and 9 on every request),
 delivered as Quad RAW on the native API with the companion off. With the
 companion the HAL reports a device error on these modes. The default
@@ -50,7 +51,13 @@ The 50 MP remosaiced variant uses the same streams, but sets Photo CFA to
 Bayer and still-only agingtest modes to `0`, `5`, `0` for H0.6, H1x
 and H10x respectively. The 3x telephoto has no working remosaiced sensor mode:
 mode 7 does not work, so H3x is omitted from this variant. The standard 3x
-lens remains available. The table above describes the default native RAW variant.
+lens remains available. The table above describes the native RAW variant.
+The Recommended profile uses the native routes above for H0.6, H1x and H3x,
+and camera-remosaiced Bayer (mode 0) for H10x, based on comparison testing
+on CPH2841. The other model identifiers match the same profiles, but have
+not been device-tested here. All profiles include ultrawide distortion
+correction for 0.6x and, where present, H0.6; the viewfinder and rendered JPEG
+use the calibrated mapping and DNGs carry the corresponding distortion opcode.
 
 For **200 MP, the agingtest key is omitted entirely**. The large RAW stream
 makes the HAL select mode 0 automatically. Preview can remain active during

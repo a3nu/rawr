@@ -273,6 +273,13 @@ void testProfileMatching() {
     assert(ok && !ok->isDefault);
     assert(!parseBuiltInProfile(R"({"id":"bad","default":"true","match":{"models":["X"]},)" + lens + "}"));
     assert(ok && ok->version == 3 && ok->name == "x" && ok->match.propertyPrefixes.size() == 1);
+    assert(ok->pickerOrder == 0);
+    const auto ordered = parseBuiltInProfile(R"({"id":"x","pickerOrder":20,"match":{"models":["X"]},)" + lens + "}");
+    assert(ordered && ordered->pickerOrder == 20 && !ordered->isDefault);
+    for (const char* value : {"-1", "1.5", "\"10\"", "true", "2147483648"}) {
+        assert(!parseBuiltInProfile(std::string(R"({"id":"x","pickerOrder":)") + value +
+                                   R"(,"match":{"models":["X"]},)" + lens + "}"));
+    }
 }
 
 // The X300 Ultra defaults, as exported from the dev phone's release build:
@@ -620,7 +627,7 @@ void testOppoPhotoStreams() {
         }
         assert(stillKeys == 1 && sessionKeys == 2);
     }
-    // Root-only 200 MP modes must not ship in the default profile.
+    // Root-only 200 MP modes must not ship in the native RAW profile.
     assert(!routeForLens(*roundTrip, "1xF"));
     assert(!routeForLens(*roundTrip, "3xF"));
     for (const auto& lens : roundTrip->lenses) assert(!lens.stopViewfinderForPhotos);
@@ -655,10 +662,75 @@ void testOppoPhotoStreams() {
         assert(serializeCameraProfile({"", {*standard}}) == serializeCameraProfile({"", {*routeForLens(*full, name)}}));
         assert(serializeCameraProfile({"", {*standard}}) == serializeCameraProfile({"", {*routeForLens(*remosaiced, name)}}));
     }
+    // Recommended: camera-remosaiced ultratele, native UW/main/3x and the sensor crops.
+    const auto hybrid = parseCameraProfile(serializeCameraProfile(builtInCameraProfile("oppo_x9u_50mp_hybrid")));
+    assert(hybrid && hybrid->lenses.size() == 11);
+    {
+        const auto a = routeForLens(*hybrid, "H10x");
+        const auto b = routeForLens(*remosaiced, "H10x");
+        assert(a && b && a->photoSensorLayoutBlock == 1);
+        assert(serializeCameraProfile({"", {*a}}) == serializeCameraProfile({"", {*b}}));
+    }
+    for (const char* name : {"0.6x", "H0.6", "1x", "H1x", "2x", "3x", "H3x", "6x", "10x", "20x"}) {
+        const auto a = routeForLens(*hybrid, name);
+        const auto b = routeForLens(*roundTrip, name);
+        assert(a && b);
+        assert(serializeCameraProfile({"", {*a}}) == serializeCameraProfile({"", {*b}}));
+    }
+
+    // All three regional model identifiers expose the same four profiles in the requested order.
+    const std::vector<std::string> pickerOrder{
+        "oppo_x9u_50mp_hybrid", "oppo_x9u_50mp_native_raw",
+        "oppo_x9u_50mp_remosaiced", "oppo_x9u_200mp"
+    };
+    assert(!isBuiltInProfileId("oppo_x9u_50mp_hybrid_uw"));
     for (const char* model : {"CPH2841", "PMA110", "PMA120"}) {
         const auto property = props({{"ro.product.model", model}});
-        assert(matchingBuiltInProfiles(property).size() == 3);
-        assert(matchBuiltInProfile(property).profileId == "oppo_x9u_50mp_native_raw");
+        const auto candidates = matchingBuiltInProfiles(property);
+        assert(candidates.size() == pickerOrder.size());
+        for (size_t i = 0; i < pickerOrder.size(); ++i) {
+            assert(candidates[i]->profile.id == pickerOrder[i]);
+            assert(candidates[i]->isDefault == (i == 0));
+        }
+        assert(candidates.front()->name == "OPPO X9U - 50 MP RAW (Recommended)");
+        assert(matchBuiltInProfile(property).profileId == "oppo_x9u_50mp_hybrid");
+    }
+
+    // The exact same 14 mm calibration drives viewfinder/JPEG and the DNG warp2 path,
+    // at both binned and full resolution. Preserve every non-UW route and the root-only lens count.
+    constexpr std::array<double, 8> coefficients{
+        -1.523303199, 0.898303035, -0.000230226, -0.000239175,
+        -0.139561295, -1.505052822, 0.867703991, -0.126302408
+    };
+    for (const auto& id : pickerOrder) {
+        const auto profile = parseCameraProfile(serializeCameraProfile(builtInCameraProfile(id)));
+        assert(profile && profile->id == id);
+        assert(routeForLens(*profile, "0.6x"));
+        const auto high = routeForLens(*profile, "H0.6");
+        assert(high.has_value() == (id != "oppo_x9u_200mp"));
+        for (const auto& route : profile->lenses) {
+            const bool uw = route.lensId == "0.6x" || route.lensId == "H0.6";
+            assert(route.distortion.has_value() == uw);
+            if (!uw) continue;
+            assert(route.cameraId == "3");
+            const auto& d = *route.distortion;
+            assert(d.width == 4096 && d.height == 3072 && d.outputScale == 1.0);
+            assert(std::abs(d.fx - 1653.182373) < 1e-3);
+            assert(std::abs(d.fy - 1651.603638) < 1e-3);
+            assert(std::abs(d.cx - 2072.093506) < 1e-3);
+            assert(std::abs(d.cy - 1555.526367) < 1e-3);
+            for (size_t j = 0; j < coefficients.size(); ++j) {
+                assert(std::abs(d.k[j] - coefficients[j]) < 1e-6);
+            }
+            assert(rawrcam::geometry::isValid(d));
+            const auto scaled = rawrcam::geometry::scaledTo(d, 8192, 6144);
+            assert(scaled && scaled->width == 8192 && scaled->height == 6144);
+            assert(std::abs(scaled->cx - ((d.cx + 0.5) * 2 - 0.5)) < 1e-9);
+            if (route.lensId == "H0.6") {
+                assert(route.photoStream && route.photoStream->width == 8192 && route.photoStream->height == 6144);
+                assert(route.photoSensorLayoutBlock == (id == "oppo_x9u_50mp_remosaiced" ? 1u : 2u));
+            }
+        }
     }
     const auto vivo = routeForLens(builtInCameraProfile("vivo_x300_ultra"), "H85");
     assert(vivo && vivo->photoIncludePreview && vivo->photoBufferCount == 0 && vivo->photoSensorLayoutBlock == 1);
