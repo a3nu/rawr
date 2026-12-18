@@ -15,12 +15,23 @@ Requires RAW camera access and compatible Vulkan hardware.
 RAWR Frame has diverged from upstream's photo aspect-ratio implementation. It maintains
 its own unified aspect-ratio, focal-length crop and frameline engine, while selectively
 integrating upstream imaging, processing, performance, compatibility and stability improvements.
-The imaging baseline for v0.3.2 is upstream [22cbde26](https://github.com/adityawarmanfw/rawr/commit/22cbde26811045c5001f379c4889e93fe59d6142),
-including Quad Merge and its dotted-edge fix.
+The imaging baseline for v0.3.3 is upstream [2acf16ab](https://github.com/adityawarmanfw/rawr/commit/2acf16ab),
+incorporating 13 additional upstream commits while retaining RAWR Frame's composition engine.
 
 This fork focuses on still photography only. Upstream video code and changes are retained
 when integrated, but video recording and related workflows are not tested or actively supported
 by RAWR Frame. For video use, prefer the original RAWR project.
+
+## Oppo Find X9 Ultra
+
+- Calibrated 14mm ultrawide distortion correction for both 12.5 MP and 50 MP
+  captures, applied to the viewfinder, JPEG and DNG.
+- New default Recommended RAW device profile:
+  RAWR remosaicing for H0.6, H1x and H3x, with camera HAL remosaicing for H10x.
+- Native RAW, remosaiced RAW and the existing root-dependent 200 MP profiles
+  remain available with the updated ultrawide correction.
+- All four profiles support model identifiers CPH2841, PMA110 and PMA120.
+  Device testing was performed on CPH2841.
 
 ## Composition features
 
@@ -50,7 +61,7 @@ by RAWR Frame. For video use, prefer the original RAWR project.
 ## Capture controls
 
 - Configurable Fn1 and Fn2 shortcuts beside the shutter button, assignable to Multi,
-  Aspect Ratio, Level, Film, Brightness Boost, Viewfinder Mode or None.
+  Aspect Ratio, Level, Film, Brightness Boost, Viewfinder Mode, Memory Recall or None.
 - Long-press shortcuts to navigate directly to their relevant settings.
 - Two electronic level styles: the original RAWR level and a compact Horizon level
   with independent roll and pitch alignment indicators.
@@ -62,6 +73,16 @@ by RAWR Frame. For video use, prefer the original RAWR project.
   state can optionally be remembered across relaunches. System brightness is
   restored when leaving the capture screen.
 - Double-tap composition cycling works with both individual and grouped lenses.
+
+## Memory Recall (MEM)
+
+- Assign MEM to Fn1 or Fn2 in Display & Controls.
+- Tap to cycle through saved memory slots and OFF.
+- Long-press to save, overwrite, rename or delete memory slots.
+- Supports up to five slots with custom names of up to eight characters.
+- Retains upstream photo-setting recall behaviour. Composition and multiframe
+  settings are independent. Changing physical lenses may reset exposure
+  settings; recalling a slot does not continuously enforce its saved values.
 
 ## How to use
 
