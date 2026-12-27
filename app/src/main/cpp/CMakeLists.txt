@@ -440,6 +440,12 @@ set_source_files_properties(renderer/LinearResample.cpp renderer/DngSource.cpp r
 # the test device; -O3 brings it to thumbnail time. Same rationale as above.
 set_source_files_properties(encoding/jpeg/JpegCaptureWriter.cpp PROPERTIES COMPILE_OPTIONS "-O3")
 
+# Merged DNG NoiseProfile estimation scans the stored mosaic and fits its
+# block statistics on the CPU. Keep full-resolution device Debug captures
+# representative of optimized processing without changing Release flags.
+set_source_files_properties(encoding/dng/DngNoiseMeasure.cpp
+  PROPERTIES COMPILE_OPTIONS "$<$<CONFIG:Debug>:-O3>")
+
 # A burst journals ~650 MB of byte vectors. At -O0, libc++'s value construction
 # and trivial destruction walk every byte: ~5 seconds on the test device before
 # counting any GPU or disk work. Keep symbols/assertions, but optimize these
