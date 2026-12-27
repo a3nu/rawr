@@ -93,4 +93,31 @@ class ManualExposureStepTest {
             assertEquals(1, cap.adjustmentIndex(0, 1, step))
         }
     }
+
+    @Test fun firstStandardStepUsesActualAutoValueNotItsNearestCandidate() {
+        val grid = StandardExposureGrid.iso(50, 400, listOf(50, 100, 122, 126, 400))
+        val cap = DiscreteExposureCapability(grid.values.map { ExposureCandidate("iso:$it", "$it") },
+            emptySet(), "iso:125", manualChoices = grid.choices)
+        fun first(raw: Long, direction: Int, step: ManualExposureStep): String {
+            val seed = cap.directionalSeedIndex(raw, direction, cap.initialCandidate.let { cap.indexOf(it.id) }, step)
+            return cap.candidates[cap.adjustmentIndex(seed, direction, step)].id
+        }
+        assertEquals("iso:125", first(124, 1, ManualExposureStep.Third))
+        assertEquals("iso:125", first(126, -1, ManualExposureStep.Third))
+        assertEquals("iso:160", first(125, 1, ManualExposureStep.Third))
+        assertEquals("iso:100", first(125, -1, ManualExposureStep.Third))
+        assertEquals("iso:140", first(139, 1, ManualExposureStep.Half))
+        assertEquals("iso:200", first(199, 1, ManualExposureStep.Full))
+        assertEquals(cap.indexOf("iso:125"), cap.directionalSeedIndex(124, 1, cap.indexOf("iso:125"), ManualExposureStep.Default))
+        val ss = shutterCapability()
+        val seed = ss.directionalSeedIndex(399_000_000L, 1, ss.indexOf("ss:400000000"), ManualExposureStep.Third)
+        assertEquals("ss:400000000", ss.candidates[ss.adjustmentIndex(seed, 1, ManualExposureStep.Third)].id)
+    }
+
+    @Test fun standardSlowShuttersDisplayConsistentlyInTelemetry() {
+        assertEquals("1/2.5", ExposureFormat.formatShutterNs(400_000_000L))
+        assertEquals("1/2", ExposureFormat.formatShutterNs(500_000_000L))
+        assertEquals("1/3", ExposureFormat.formatShutterNs(333_333_333L))
+        assertEquals("1/5", ExposureFormat.formatShutterNs(200_000_000L))
+    }
 }

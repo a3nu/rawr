@@ -45,7 +45,8 @@ internal object NativeExposurePresentation {
                         AppliedExposureReadout(
                             ExposureFormat.formatShutterNs(it),
                             nearestId(projection.shutterValuesNs, projection.capabilities.shutter,
-                                it, current.manualExposureStep, current.exposureControl.requestedShutterId)
+                                it, current.manualExposureStep, current.exposureControl.requestedShutterId),
+                            appliedValue = it
                         )
                     },
                 iso =
@@ -53,7 +54,8 @@ internal object NativeExposurePresentation {
                         AppliedExposureReadout(
                             it.toString(),
                             nearestId(projection.isoValues, projection.capabilities.iso,
-                                it.toLong(), current.manualExposureStep, current.exposureControl.requestedIsoId)
+                                it.toLong(), current.manualExposureStep, current.exposureControl.requestedIsoId),
+                            appliedValue = it.toLong()
                         )
                     },
                 evOrMeter =

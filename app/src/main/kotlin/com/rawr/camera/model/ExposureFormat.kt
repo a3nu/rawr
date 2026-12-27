@@ -21,8 +21,12 @@ internal object ExposureFormat {
 
     fun formatShutterNs(ns: Long): String {
         val seconds = ns / 1_000_000_000.0
-        return if (seconds < 0.5) {
-            "1/${(1.0 / seconds).roundToInt().coerceAtLeast(1)}"
+        return if (seconds <= 0.5) {
+            val denominator = 1.0 / seconds
+            // A conventional third-stop 0.4 s is 1/2.5, not 1/3. Keep the
+            // exact half-second label consistent with the manual control too.
+            if ((denominator * 10.0).roundToInt() == 25) "1/2.5"
+            else "1/${denominator.roundToInt().coerceAtLeast(1)}"
         } else if (seconds < 10.0) {
             "%.1fs".format(seconds).replace(".0s", "s")
         } else {

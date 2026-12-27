@@ -11,6 +11,7 @@ import com.rawr.camera.model.FocusMode
 import com.rawr.camera.model.RenderProfileQuickState
 import com.rawr.camera.model.WhiteBalanceMode
 import org.json.JSONObject
+import com.rawr.camera.settings.model.LookSettings
 
 /**
  * One saved set of photo settings: what a MEM place holds. The lens is never saved, so a place applies to whichever
@@ -36,7 +37,9 @@ data class MemSlot(
     val dng: Boolean,
     val jpeg: Boolean,
     /** Which auto exposure engine: Rawr's (true) or the device's (false); null leaves the engine as it is. */
-    val rawrAe: Boolean? = null
+    val rawrAe: Boolean? = null,
+    /** Unsaved Rextone adjustments; otherwise the slot follows its saved library look. */
+    val lookOverride: LookSettings? = null
 ) {
     fun toJson(): String = JSONObject().apply {
         put("name", name); put("exposureMode", exposureMode.name)
@@ -45,6 +48,7 @@ data class MemSlot(
         put("focusMode", focusMode.name); put("mf", mfNormalized.toDouble())
         put("lookKey", lookKey); put("dng", dng); put("jpeg", jpeg)
         rawrAe?.let { put("rawrAe", it) }
+        lookOverride?.let { put("lookOverride", it.toJson()) }
     }.toString()
 
     /** Exposure and white balance, for a list line. */
@@ -120,12 +124,16 @@ data class MemSlot(
                 o.getInt("wbTint").coerceIn(WhiteBalanceMode.TINT_MIN, WhiteBalanceMode.TINT_MAX),
                 FocusMode.valueOf(o.getString("focusMode")), mf.toFloat().coerceIn(0f, 1f),
                 o.getString("lookKey"), o.getBoolean("dng"), o.getBoolean("jpeg"),
-                if (o.has("rawrAe")) o.getBoolean("rawrAe") else null
+                if (o.has("rawrAe")) o.getBoolean("rawrAe") else null,
+                o.optJSONObject("lookOverride")?.let(LookSettings::fromJson)
             )
         }.getOrNull()
 
         /** The settings in use now, as a place named [name]; [rawrAe] is whether Rawr's auto exposure is on. */
-        fun capture(state: CaptureUiState, looks: RenderProfileQuickState, rawrAe: Boolean, name: String): MemSlot {
+        fun capture(
+            state: CaptureUiState, looks: RenderProfileQuickState, rawrAe: Boolean, name: String,
+            snapshotLook: Boolean = false
+        ): MemSlot {
             val c = state.exposureControl
             val format = CaptureOutputFormat.from(state.dngEnabled, state.jpegEnabled)
             return MemSlot(
@@ -134,9 +142,10 @@ data class MemSlot(
                 shutterId = c.requestedShutterId, isoId = c.requestedIsoId, evId = c.requestedEvId,
                 wbMode = state.whiteBalanceMode, wbTempK = state.whiteBalanceTemperatureK, wbTint = state.whiteBalanceTint,
                 focusMode = state.focus.mode, mfNormalized = state.focus.mfNormalized,
-                lookKey = looks.selectedId.key,
+                lookKey = looks.memLookKey,
                 dng = format.dng, jpeg = format.jpeg,
-                rawrAe = rawrAe
+                rawrAe = rawrAe,
+                lookOverride = looks.look.takeIf { snapshotLook || looks.lookModified }
             )
         }
 
@@ -160,7 +169,7 @@ data class MemSlot(
         fun cleanName(text: String): String = capName(text.uppercase())
 
         private fun labelOf(cap: DiscreteExposureCapability, id: String, log: Boolean): String =
-            nearestId(cap, id, log)?.let { cap.candidate(it)?.displayLabel } ?: "—"
+            nearestId(cap, id, log)?.let { cap.manualChoices?.standardLabels?.get(it) ?: cap.candidate(it)?.displayLabel } ?: "—"
 
         /**
          * The id of the candidate nearest to [id] on this lens ("iso:200", "ss:8000000", "ev:-3"): [id] itself when the

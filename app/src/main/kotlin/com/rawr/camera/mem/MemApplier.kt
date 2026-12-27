@@ -46,7 +46,7 @@ class MemApplier(
             // After a restart: the settings of a slot still count as MEM; anything else is the user's own.
             MemMode.Unknown -> matching(store.slots, state, looks, rawrAe) == null || store.before.value == null
         }
-        if (keep) store.rememberBefore(MemSlot.capture(state, looks, rawrAe, ""))
+        if (keep) store.rememberBefore(MemSlot.capture(state, looks, rawrAe, "", snapshotLook = true))
         put(slot, state, looks, rawrAe)
         return MemResult(notes(slot, state, looks))
     }
@@ -65,7 +65,7 @@ class MemApplier(
         if (m == ExposureMode.Manual || m == ExposureMode.ShutterPriority) near("Shutter", caps.shutter, slot.shutterId, true)
         if (m == ExposureMode.Manual || m == ExposureMode.IsoPriority) near("ISO", caps.iso, slot.isoId, true)
         if (m != ExposureMode.Manual) near("EV", caps.ev, slot.evId, false)
-        if (slot.lookKey != looks.selectedId.key && looks.options.none { it.id.key == slot.lookKey }) out += tr("Look not found")
+        slot.lookNote(looks)?.let { out += it }
         return out
     }
 
@@ -97,9 +97,7 @@ class MemApplier(
         else if (state.whiteBalanceMode != slot.wbMode) dispatch(SetWhiteBalanceMode(slot.wbMode))
         if (state.focus.mode != slot.focusMode) dispatch(SetFocusMode(slot.focusMode))
         if (slot.focusMode == FocusMode.Mf) dispatch(SetManualFocus(slot.mfNormalized))
-        if (slot.lookKey != looks.selectedId.key) {
-            looks.options.firstOrNull { it.id.key == slot.lookKey }?.let { selectLook(it.id) }
-        }
+        if (!slot.lookMatches(looks)) slot.lookSelection(looks)?.let(selectLook)
         putFormat(slot, state)
     }
 
@@ -141,7 +139,9 @@ class MemApplier(
                     slot.focusMode == FocusMode.AfLock && !caps.tapAfSupported -> state.focus.mode
                     else -> slot.focusMode
                 },
-                lookKey = slot.lookKey.takeIf { k -> looks.options.any { it.id.key == k } } ?: looks.selectedId.key,
+                lookKey = slot.lookKey.takeIf { slot.lookSelection(looks) != null } ?: looks.memLookKey,
+                lookOverride = if (slot.lookSelection(looks) != null) slot.lookOverride
+                    else looks.look.takeIf { looks.lookModified },
                 dng = if (caps.dngOnly) format.dng else slot.dng,
                 jpeg = if (caps.dngOnly) format.jpeg else slot.jpeg
             )
@@ -162,7 +162,7 @@ class MemApplier(
 
         /** The first slot whose settings are the ones in use now, if any. */
         fun matching(slots: List<MemSlot?>, state: CaptureUiState, looks: RenderProfileQuickState, rawrAe: Boolean): Int? =
-            slots.indexOfFirst { it != null && matches(it, state, looks, rawrAe) }.takeIf { it >= 0 }
+            slots.indexOfFirst { it != null && it.sameLookEngine(looks) && matches(it, state, looks, rawrAe) }.takeIf { it >= 0 }
 
         /** Whether the settings in use are [saved]'s: compared by id, as this lens would take them. */
         fun matches(saved: MemSlot, state: CaptureUiState, looks: RenderProfileQuickState, rawrAe: Boolean): Boolean {
@@ -174,7 +174,7 @@ class MemApplier(
                 (s.exposureMode == ExposureMode.Manual || s.evId == now.evId) &&
                 s.wbMode == now.wbMode &&
                 (s.wbMode != WhiteBalanceMode.ManualTempTint || (s.wbTempK == now.wbTempK && s.wbTint == now.wbTint)) &&
-                s.focusMode == now.focusMode && s.lookKey == now.lookKey && s.dng == now.dng && s.jpeg == now.jpeg
+                s.focusMode == now.focusMode && saved.sameLookEngine(looks) && s.lookMatches(looks) && s.dng == now.dng && s.jpeg == now.jpeg
         }
     }
 }

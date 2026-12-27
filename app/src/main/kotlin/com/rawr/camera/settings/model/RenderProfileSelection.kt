@@ -23,6 +23,8 @@ fun SettingsValues.withRenderProfile(selection: RenderProfileSelection): Setting
     }
     is RenderProfileSelection.Look -> copy(look = selection.look)
     is RenderProfileSelection.SavedLook -> if (lookEngineEnabled) selectingLook(selection.id) else this
+    is RenderProfileSelection.RecallLook -> if (lookEngineEnabled && lookLibrary.enabled.any { it.id == selection.id })
+        copy(activeLookId = selection.id, look = selection.look) else this
     RenderProfileSelection.SaveLook -> savingActiveLook()
     is RenderProfileSelection.SaveLookAsNew -> if (lookEngineEnabled) savingLookAsNew(selection.name) else this
     RenderProfileSelection.RevertLook -> revertingLook()

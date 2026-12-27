@@ -49,6 +49,23 @@ fun DiscreteExposureCapability.adjustmentIndex(
     return next
 }
 
+/**
+ * The first standard detent from an exact Auto readout should not skip a nearby value due to
+ * the readout's nearest grid projection. Start just below/above the actual value, in the
+ * direction of travel. ISO and shutter ids use their numeric quantities in this grid only.
+ */
+internal fun DiscreteExposureCapability.directionalSeedIndex(
+    appliedValue: Long?, direction: Int, fallbackIndex: Int, step: ManualExposureStep
+): Int {
+    if (appliedValue == null || direction == 0 || !usesStandardSteps(step)) return fallbackIndex
+    fun value(index: Int) = candidates[index].id.substringAfter(':', "").toLongOrNull()
+    return if (direction > 0) {
+        candidates.indices.lastOrNull { value(it)?.let { v -> v <= appliedValue } == true } ?: 0
+    } else {
+        candidates.indices.firstOrNull { value(it)?.let { v -> v >= appliedValue } == true } ?: candidates.lastIndex
+    }
+}
+
 fun DiscreteExposureCapability.adjustmentLabel(id: String, step: ManualExposureStep): String =
     if (usesStandardSteps(step)) manualChoices?.standardLabels?.get(id) ?: candidate(id)?.displayLabel.orEmpty()
     else candidate(id)?.displayLabel.orEmpty()

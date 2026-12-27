@@ -441,16 +441,24 @@ class NativeCameraPresentationTest {
             afState = 4, compositionTargetProjection = true, tapAfDisplayTarget = NormalizedPoint(.7f,.3f))
         val evf = NativeFocusPresentation.project(original, native, 2, false)
         assertEquals(NormalizedPoint(.7f,.3f), evf.target)
+        assertEquals(2L, evf.requestId)
         assertEquals(FocusMode.AfLock, evf.mode)
         assertEquals(TargetStatus.Settled, evf.status)
         assertTrue(evf.targetVisible)
         val offFrame = NativeFocusPresentation.project(evf, native.copy(tapAfDisplayTarget = null), 2, false)
         assertFalse(offFrame.targetVisible)
+        assertEquals(evf.requestId, offFrame.requestId)
         assertEquals(FocusMode.AfLock, offFrame.mode)
         assertEquals(TargetStatus.Settled, offFrame.status)
         val ovf = NativeFocusPresentation.project(offFrame, native.copy(tapAfDisplayTarget = original.target), 2, false)
         assertTrue(ovf.targetVisible)
         assertEquals(original.target, ovf.target)
+        assertEquals(evf.requestId, ovf.requestId)
+        // A second tap on the same displayed point must restart the fade, even if AF settled instantly.
+        val retap = NativeFocusPresentation.project(ovf, native.copy(focusRequestId = 3,
+            tapAfDisplayTarget = original.target), 3, false)
+        assertEquals(3L, retap.requestId)
+        assertEquals(ovf.target, retap.target)
     }
 
     @Test

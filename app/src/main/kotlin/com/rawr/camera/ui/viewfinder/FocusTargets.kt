@@ -55,19 +55,19 @@ internal fun AfTarget(state: CaptureUiState, dispatch: CaptureDispatch) {
     // is outstanding (Settling/Settled/Failed). Retapping it returns to
     // continuous AF; auto-dismiss does the same after a few seconds. MF has
     // no focus point (the lens sits at a distance), so the box goes too.
-    if (!state.focus.targetVisible || state.focus.status == TargetStatus.Hidden || state.focus.mode == FocusMode.Mf) return
-    // A tap the camera holds until the next tap (vivo high-resolution lenses) never ends natively, so the box
-    // would stay for good: once the scan has finished, fade it after a few seconds. A new tap shows it again.
-    var faded by remember(state.focus.target) { mutableStateOf(false) }
+    // Keep the timer alive while the target is temporarily outside the composition crop. A new
+    // focus request, not a different projection of the same sensor point, restarts the timer.
+    var faded by remember(state.focus.requestId) { mutableStateOf(false) }
     val finished = state.focus.status == TargetStatus.Settled || state.focus.status == TargetStatus.Failed
-    LaunchedEffect(state.focus.target, finished, state.focus.mode) {
+    LaunchedEffect(state.focus.requestId, finished, state.focus.mode) {
         faded = false
         if (finished && state.focus.mode == FocusMode.Af) {
             kotlinx.coroutines.delay(3_000)
             faded = true
         }
     }
-    if (faded) return
+    if (faded || !state.focus.targetVisible || state.focus.status == TargetStatus.Hidden ||
+        state.focus.mode == FocusMode.Mf) return
     val haptics = LocalCaptureHaptics.current
     val target = state.focus.target
     val color = targetColor(state.focus.status)

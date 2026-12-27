@@ -62,4 +62,14 @@ class NativeManualExposureProjectionTest {
             assertFalse(projection.capabilities.ev.usesStandardSteps(step))
         }
     }
+
+    @Test fun telemetryRetainsTheExactAutoValueForTheFirstGesture() {
+        val snapshot = snapshot().copy(appliedSensitivity = 124, appliedExposureTimeNs = 400_000_000L)
+        val projection = NativeCapabilityProjection.project(snapshot)
+        val current = CaptureUiState(projection.capabilities).copy(manualExposureStep = ManualExposureStep.Third)
+        val projected = NativeExposurePresentation.project(current, snapshot, projection, false)
+        assertEquals(124L, projected.exposureApplied.iso?.appliedValue)
+        assertEquals(400_000_000L, projected.exposureApplied.shutter?.appliedValue)
+        assertEquals("1/2.5", projected.exposureApplied.shutter?.displayLabel)
+    }
 }

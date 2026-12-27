@@ -16,6 +16,8 @@ sealed interface RenderProfileSelection {
 
     /** Look library commands from the capture screen: pick a saved look, or save / revert the one in use. */
     data class SavedLook(val id: String) : RenderProfileSelection
+    /** MEM restores a temporary tweak to its original saved look without changing the library. */
+    data class RecallLook(val id: String, val look: com.rawr.camera.settings.model.LookSettings) : RenderProfileSelection
     data object SaveLook : RenderProfileSelection
     data class SaveLookAsNew(val name: String) : RenderProfileSelection
     data object RevertLook : RenderProfileSelection
@@ -33,6 +35,7 @@ sealed interface RenderProfileSelection {
         is SavedAgx -> "agx_look_$lookId"
         is Look -> "look_engine"
         is SavedLook -> "saved_look_$id"
+        is RecallLook -> "saved_look_$id"
         SaveLook -> "save_look"
         is SaveLookAsNew -> "save_look_as_new"
         RevertLook -> "revert_look"
@@ -61,7 +64,7 @@ data class RenderProfileQuickState(
     val agx: AgxQuickState? = null,
     /** The look engine's look while the engine is on (the strip edits it); null otherwise. */
     val look: com.rawr.camera.settings.model.LookSettings? = null,
-    /** The looks shown on the capture screen, in list order (engine on). */
+    /** Enabled library looks, in list order (also used to label MEM when the engine is off). */
     val looks: List<LookQuickItem> = emptyList(),
     val activeLookId: String? = null,
     /** The look in use has changes that are not saved. */

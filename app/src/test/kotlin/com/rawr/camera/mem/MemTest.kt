@@ -22,6 +22,13 @@ import com.rawr.camera.model.RenderProfileQuickState
 import com.rawr.camera.model.RenderProfileSelection
 import com.rawr.camera.model.WhiteBalanceMode
 import com.rawr.camera.settings.model.AgxPreset
+import com.rawr.camera.settings.model.LookSettings
+import com.rawr.camera.settings.model.LookLibrary
+import com.rawr.camera.settings.model.SettingsValues
+import com.rawr.camera.settings.model.selectingLook
+import com.rawr.camera.settings.model.withRenderProfile
+import com.rawr.camera.model.toRenderProfileQuickState
+import com.rawr.camera.settings.fixtures.SettingsFixtures
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -461,5 +468,73 @@ class MemTest {
                 ev.candidates.map { ExposureCandidate(it.id, "x" + it.displayLabel) }, emptySet(), ev.initialCandidateId))
         )
         assertNotNull(MemApplier.matching(listOf(a), relabelled, looks, true))
+    }
+
+    private fun rextoneSettings(): SettingsValues {
+        val library = LookLibrary().add("Warm", LookSettings(saturation = 10f), "warm")
+            .add("Cool", LookSettings(saturation = -10f), "cool")
+        return SettingsFixtures.initialState().values.copy(lookEngineEnabled = true, lookLibrary = library)
+            .selectingLook("warm")
+    }
+
+    @Test fun rextoneSlotsRecallTheNamedLookEvenWithIdenticalTonemaps() {
+        var values = rextoneSettings()
+        val camera = state()
+        val first = MemSlot.capture(camera, values.toRenderProfileQuickState(), true, "WARM")
+        values = values.selectingLook("cool")
+        val second = MemSlot.capture(camera, values.toRenderProfileQuickState(), true, "COOL")
+        assertEquals("saved_look_warm", first.lookKey)
+        assertEquals("saved_look_cool", second.lookKey)
+        assertEquals("Warm", first.lookLabel(values.toRenderProfileQuickState()))
+        assertEquals(1, MemApplier.matching(listOf(first, second), camera, values.toRenderProfileQuickState(), true))
+        val applier = MemApplier(store(), {}, { values = values.withRenderProfile(it) }, {})
+        assertEquals(emptyList(), applier.apply(first, camera, values.toRenderProfileQuickState(), true)?.notes)
+        assertEquals("warm", values.activeLookId)
+        assertEquals(first.lookKey, values.toRenderProfileQuickState().memLookKey)
+        assertTrue(MemApplier.matches(first, camera, values.toRenderProfileQuickState(), true))
+    }
+
+    @Test fun modifiedRextoneLookRoundTripsAndMemOffRestoresOriginalTweak() {
+        var values = rextoneSettings()
+        val base = values.effectiveLook()
+        val camera = state()
+        val saved = MemSlot.capture(camera, values.toRenderProfileQuickState(), true, "BASE")
+        val tweak = base.copy(saturation = 24f)
+        values = values.copy(look = tweak)
+        val modified = MemSlot.capture(camera, values.toRenderProfileQuickState(), true, "TWEAK")
+        assertEquals(tweak, modified.lookOverride)
+        assertEquals(modified, MemSlot.fromJson(modified.toJson()))
+        assertFalse(MemApplier.matches(saved, camera, values.toRenderProfileQuickState(), true))
+        assertTrue(MemApplier.matches(modified, camera, values.toRenderProfileQuickState(), true))
+        val mem = store()
+        val applier = MemApplier(mem, {}, { values = values.withRenderProfile(it) }, {})
+        assertEquals(emptyList(), applier.apply(saved, camera, values.toRenderProfileQuickState(), true)?.notes)
+        assertEquals(base, values.effectiveLook())
+        assertTrue(applier.off(camera, values.toRenderProfileQuickState(), true))
+        assertEquals(tweak, values.effectiveLook())
+        assertEquals(base, values.lookLibrary.byId("warm")?.look)
+        values = values.selectingLook("cool")
+        applier.apply(modified, camera, values.toRenderProfileQuickState(), true)
+        assertEquals("warm", values.activeLookId)
+        assertEquals(tweak, values.effectiveLook())
+        assertEquals(base, values.lookLibrary.byId("warm")?.look)
+    }
+
+    @Test fun crossEngineRecallKeepsTheEngineAndReportsTheLookWasNotRestored() {
+        val enabled = rextoneSettings()
+        val camera = state()
+        val rextone = MemSlot.capture(camera, enabled.toRenderProfileQuickState(), true, "NEW")
+        val disabled = enabled.copy(lookEngineEnabled = false)
+        val legacy = MemSlot.capture(camera, disabled.toRenderProfileQuickState(), true, "OLD")
+        val selected = mutableListOf<RenderProfileSelection>()
+        val applier = MemApplier(store(), {}, { selected += it }, {})
+        assertEquals(listOf("Look requires Rextone Engine"),
+            applier.apply(rextone, camera, disabled.toRenderProfileQuickState(), true)?.notes)
+        assertEquals(listOf("Look requires Rextone Engine off"),
+            applier.apply(legacy, camera, enabled.toRenderProfileQuickState(), true)?.notes)
+        assertTrue(selected.isEmpty())
+        assertNull(MemApplier.matching(listOf(rextone), camera, disabled.toRenderProfileQuickState(), true))
+        assertNull(MemApplier.matching(listOf(legacy), camera, enabled.toRenderProfileQuickState(), true))
+        assertEquals("Warm", rextone.lookLabel(disabled.toRenderProfileQuickState()))
     }
 }

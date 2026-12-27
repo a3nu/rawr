@@ -34,6 +34,8 @@ import com.rawr.camera.model.TonemapControlContract
 import com.rawr.camera.model.capabilityFor
 import com.rawr.camera.model.adjustmentLabelsAround
 import com.rawr.camera.model.adjustmentIndex
+import com.rawr.camera.model.directionalSeedIndex
+import com.rawr.camera.model.usesStandardSteps
 import com.rawr.camera.model.usesMagneticSteps
 import com.rawr.camera.model.requestedCandidateIdFor
 import com.rawr.camera.model.requestedCandidateIndexFor
@@ -102,6 +104,9 @@ internal fun ParamExposureButton(
     // Gesture blocks outlive recompositions, so they reach the seed through the latest one.
     // Not memoized: the functions read this composition's values, and a cached one would keep the first composition's.
     val latestSeedIndex by rememberUpdatedState(@DontMemoize { seedIndexNow() })
+    val latestAutoValue by rememberUpdatedState(@DontMemoize {
+        if (showApplied && capability.usesStandardSteps(exposureStep)) appliedNow()?.appliedValue else null
+    })
     val requestedLabels = capability.adjustmentLabelsAround(requestedId, exposureStep)
     // In Video the shutter control always speaks in shutter angles, even
     // while unlocked (Auto): show the nearest preset to the live exposure.
@@ -216,10 +221,12 @@ internal fun ParamExposureButton(
                         val magnetic = capability.usesMagneticSteps(exposureStep)
                         val fineStepPx = if (magnetic) detentPx / 8f else detentPx
                         val magneticReleasePx = if (magnetic) fineStepPx * 2.25f else fineStepPx
+                        var pendingAutoValue: Long? = null
                         detectDragGestures(
                             onDragStart = {
                                 latestOnScrub()
                                 dragging = true
+                                pendingAutoValue = latestAutoValue()
                                 gestureIndex = latestSeedIndex()
                                 rawTrackOffsetPx = 0f
                                 ensureLocked()
@@ -230,10 +237,14 @@ internal fun ParamExposureButton(
                                 // value (up = increase): edge columns run out
                                 // of horizontal room, vertical never does.
                                 // Pure-horizontal feel is unchanged.
+                                val delta = drag.x - drag.y
+                                val travel = rawTrackOffsetPx + delta
+                                val direction = if (travel > 0f) 1 else if (travel < 0f) -1 else 0
+                                val seed = capability.directionalSeedIndex(pendingAutoValue, direction, gestureIndex, exposureStep)
                                 val result = detentScrub(
-                                    index = gestureIndex,
+                                    index = seed,
                                     trackOffsetPx = rawTrackOffsetPx,
-                                    deltaPx = drag.x - drag.y,
+                                    deltaPx = delta,
                                     lastIndex = capability.candidates.lastIndex,
                                     fineStepPx = fineStepPx,
                                     magneticReleasePx = magneticReleasePx,
@@ -241,6 +252,7 @@ internal fun ParamExposureButton(
                                     isAnchor = { magnetic && capability.candidates[it].id in capability.magneticSnapAnchorIds },
                                     nextIndex = { from, direction -> capability.adjustmentIndex(from, direction, exposureStep) }
                                 ) { next, detent ->
+                                    pendingAutoValue = null
                                     dispatch(SetExposureCandidate(parameter, capability.candidates[next].id))
                                     if (detent) haptics.detent()
                                 }

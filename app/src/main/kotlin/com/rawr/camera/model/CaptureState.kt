@@ -62,7 +62,9 @@ data class FocusUiState(
     val appliedFocusDiopters: Float? = null,
     val backendNativeReadout: String? = null,
     // Visibility is independent of the native AF state and lock.
-    val targetVisible: Boolean = true
+    val targetVisible: Boolean = true,
+    /** Stable native request identity, independent of the projected viewfinder position. */
+    val requestId: Long = 0L
 )
 
 data class SpotAeUiState(
@@ -95,7 +97,12 @@ data class ExposureControlState(
  * [sourceCandidateId] is optional because a backend may report an applied value that does
  * not exactly correspond to one selectable candidate (clamping, AE, camera switch, etc.).
  */
-data class AppliedExposureReadout(val displayLabel: String, val sourceCandidateId: String? = null)
+data class AppliedExposureReadout(
+    val displayLabel: String,
+    val sourceCandidateId: String? = null,
+    /** Exact applied ISO or exposure time in ns, before projection to any candidate grid. */
+    val appliedValue: Long? = null
+)
 
 data class ExposureAppliedState(
     val shutter: AppliedExposureReadout?,

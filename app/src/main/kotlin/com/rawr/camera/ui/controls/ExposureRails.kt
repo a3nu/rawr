@@ -192,20 +192,26 @@ internal fun rulerTapDirection(x: Float, width: Float, valueHalfWidthPx: Float):
  * (a double-tap steps twice). Taps on the value itself never step; a double-tap there runs [onValueDoubleTap].
  * One detector does both, because two tap detectors on a node consume each other's touch-up.
  */
+@Composable
 internal fun Modifier.tapBesideValueToStep(
     enabled: Boolean = true,
     onValueDoubleTap: (() -> Unit)? = null,
     onStep: (Int) -> Unit
-): Modifier = if (!enabled) this else pointerInput(onValueDoubleTap != null) {
-    val half = RulerValueHalfWidth.toPx()
-    detectTapGestures(
-        onPress = { offset ->
-            if (tryAwaitRelease()) rulerTapDirection(offset.x, size.width.toFloat(), half)?.let(onStep)
-        },
-        onDoubleTap = { offset ->
-            if (rulerTapDirection(offset.x, size.width.toFloat(), half) == null) onValueDoubleTap?.invoke()
-        }
-    )
+): Modifier {
+    // The pointer coroutine outlives recomposition. Always use today's capability and step preference.
+    val latestStep by rememberUpdatedState(onStep)
+    val latestDoubleTap by rememberUpdatedState(onValueDoubleTap)
+    return if (!enabled) this else pointerInput(onValueDoubleTap != null) {
+        val half = RulerValueHalfWidth.toPx()
+        detectTapGestures(
+            onPress = { offset ->
+                if (tryAwaitRelease()) rulerTapDirection(offset.x, size.width.toFloat(), half)?.let(latestStep)
+            },
+            onDoubleTap = { offset ->
+                if (rulerTapDirection(offset.x, size.width.toFloat(), half) == null) latestDoubleTap?.invoke()
+            }
+        )
+    }
 }
 
 /**

@@ -1,5 +1,7 @@
 package com.rawr.camera.ui.drawers
 
+import com.rawr.camera.mem.lookLabel
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -132,7 +134,7 @@ internal fun MemPage(context: DrawerContext) {
             // The two open one at a time: the full settings to read, or the buttons that change the slot.
             val toggleActions = { confirming = null; detailsFor = null; actionsFor = if (actionsFor == index) null else index }
             val toggleDetails = { confirming = null; actionsFor = null; detailsFor = if (detailsFor == index) null else index }
-            val lookLabel = looks.options.firstOrNull { it.id.key == slot.lookKey }?.label ?: "—"
+            val lookLabel = slot.lookLabel(looks)
             // One card: the slot, and under it, joined to it, its full settings or its buttons.
             Column(
                 Modifier.fillMaxWidth().background(if (active) SelectionColor else TileColor, TileShape)

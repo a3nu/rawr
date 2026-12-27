@@ -494,9 +494,10 @@ class SettingsBackupStore(
                 require(restored == lenses) { "Backup contains an invalid camera profile" }
                 if (adding) addedLenses = lenses.orEmpty()
             }
-            if (BackupSection.Interface in chosen && memLookMap.isNotEmpty()) {
+            if (BackupSection.Interface in chosen && (memLookMap.isNotEmpty() || lutIds.isNotEmpty())) {
                 backup = backup.copy(memSlots = backup.memSlots.map { slot ->
-                    slot?.let { it.copy(lookKey = memLookMap[it.lookKey] ?: it.lookKey) }
+                    slot?.let { it.copy(lookKey = memLookMap[it.lookKey] ?: it.lookKey,
+                        lookOverride = it.lookOverride?.let { look -> LibraryMerge.withLutIds(look, lutIds) }) }
                 })
             }
             return PreparedBackup(

@@ -292,7 +292,8 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
         val before = latestSettings
         val dropsTweak = before.lookEngineEnabled && before.isLookModified() &&
             (selection == com.rawr.camera.model.RenderProfileSelection.RevertLook ||
-                (selection is com.rawr.camera.model.RenderProfileSelection.SavedLook && selection.id != before.activeLookId))
+                selection is com.rawr.camera.model.RenderProfileSelection.SavedLook ||
+                selection is com.rawr.camera.model.RenderProfileSelection.RecallLook)
         if (dropsTweak) {
             discardedLookTweak.value = before.effectiveLook() to before.activeLookId
             discardTimer?.cancel()

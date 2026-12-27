@@ -258,7 +258,7 @@ class NativeCaptureScreenController(
             Refocus -> {
                 if (state.value.capabilities.tapAfSupported) {
                     val requestId = focusRequestIds.incrementAndGet()
-                    update { it.copy(focus = it.focus.copy(status = TargetStatus.Settling)) }
+                    update { it.copy(focus = it.focus.copy(status = TargetStatus.Settling, requestId = requestId)) }
                     overlayTriggers.autofocusStart()
                     coordinator.refocusAtAnchor(requestId)
                 }
@@ -452,7 +452,10 @@ class NativeCaptureScreenController(
         if (!current.capabilities.tapAfSupported) return
         val p = point.clamped(0f)
         val requestId = focusRequestIds.incrementAndGet()
-        update { CaptureTransitions.beginAutofocus(it, p) }
+        update {
+            val next = CaptureTransitions.beginAutofocus(it, p)
+            next.copy(focus = next.focus.copy(requestId = requestId))
+        }
         overlayTriggers.autofocusStart()
         coordinator.focusAt(p.x, p.y, requestId, geometryRevision ?: current.compositionGeometryRevision)
     }
@@ -464,7 +467,10 @@ class NativeCaptureScreenController(
      */
     private fun clearAutofocus() {
         val requestId = focusRequestIds.incrementAndGet()
-        update(CaptureTransitions::clearAutofocus)
+        update {
+            val next = CaptureTransitions.clearAutofocus(it)
+            next.copy(focus = next.focus.copy(requestId = requestId))
+        }
         overlayTriggers.autofocusCancel()
         coordinator.clearFocus(requestId)
     }
@@ -492,13 +498,19 @@ class NativeCaptureScreenController(
         val target = state.focus.target.clamped(0f)
         coordinator.setFocusMode(nativeMode, target.x, target.y, requestId, state.compositionGeometryRevision)
         if (mode == FocusMode.AfLock) overlayTriggers.autofocusStart()
-        update { NativeFocusPresentation.requestMode(it, mode) }
+        update {
+            val next = NativeFocusPresentation.requestMode(it, mode)
+            next.copy(focus = next.focus.copy(requestId = requestId))
+        }
     }
 
     private fun setManualFocus(normalized: Float) {
         if (!state.value.capabilities.manualFocus.supported) return
         val requestId = focusRequestIds.incrementAndGet()
-        update { NativeFocusPresentation.requestManualFocus(it, normalized) }
+        update {
+            val next = NativeFocusPresentation.requestManualFocus(it, normalized)
+            next.copy(focus = next.focus.copy(requestId = requestId))
+        }
         coordinator.setManualFocusNormalized(normalized, requestId)
         overlayTriggers.pulsePeakManual()
     }
