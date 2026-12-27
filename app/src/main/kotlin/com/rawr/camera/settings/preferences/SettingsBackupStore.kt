@@ -78,7 +78,7 @@ enum class BackupSection(val id: String, val label: String, val description: Str
             "composition_frameline_style", "composition_frameline_colour", "composition_frameline_thickness",
             "composition_outside_dimming", "frame_screen_brightness_boost_enabled",
             "frame_screen_brightness_boost_percent", "frame_screen_brightness_boost_remember",
-            "frame_level_meter_style", "frame_composition_viewfinder_mode"
+            "frame_level_meter_style", "frame_composition_viewfinder_mode", "frame_manual_exposure_step"
         )
         internal val frameKeys = frameInterfaceKeys + "jpeg_composition_crop"
         private val interfaceKeys = frameInterfaceKeys + setOf(

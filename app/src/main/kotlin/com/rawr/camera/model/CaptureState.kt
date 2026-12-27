@@ -154,6 +154,7 @@ data class CaptureUiState(
     val dngEnabled: Boolean = true,
     val jpegCompositionCrop: Boolean = true,
     val grid: GridMode = GridMode.Off,
+    val manualExposureStep: ManualExposureStep = ManualExposureStep.Default,
     val exposureControl: ExposureControlState = ExposureControlState.initial(capabilities),
     val exposureApplied: ExposureAppliedState = ExposureAppliedState.initial(capabilities),
     /** Camera2 POST_RAW_SENSITIVITY_BOOST result (100 == 1x); null before first result. */

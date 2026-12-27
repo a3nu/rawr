@@ -32,7 +32,9 @@ import com.rawr.camera.model.ExposureMode
 import com.rawr.camera.model.ExposureParameter
 import com.rawr.camera.model.TonemapControlContract
 import com.rawr.camera.model.capabilityFor
-import com.rawr.camera.model.labelsAround
+import com.rawr.camera.model.adjustmentLabelsAround
+import com.rawr.camera.model.adjustmentIndex
+import com.rawr.camera.model.usesMagneticSteps
 import com.rawr.camera.model.requestedCandidateIdFor
 import com.rawr.camera.model.requestedCandidateIndexFor
 import com.rawr.camera.model.zeroEvCandidateId
@@ -57,6 +59,7 @@ internal fun ParamExposureButton(
         return
     }
     val capability = state.capabilities.capabilityFor(parameter)
+    val exposureStep = state.manualExposureStep
     val requestedId = state.requestedCandidateIdFor(parameter)
     val index = state.requestedCandidateIndexFor(parameter)
     val latestRequestedId by rememberUpdatedState(requestedId)
@@ -99,7 +102,7 @@ internal fun ParamExposureButton(
     // Gesture blocks outlive recompositions, so they reach the seed through the latest one.
     // Not memoized: the functions read this composition's values, and a cached one would keep the first composition's.
     val latestSeedIndex by rememberUpdatedState(@DontMemoize { seedIndexNow() })
-    val requestedLabels = capability.labelsAround(requestedId)
+    val requestedLabels = capability.adjustmentLabelsAround(requestedId, exposureStep)
     // In Video the shutter control always speaks in shutter angles, even
     // while unlocked (Auto): show the nearest preset to the live exposure.
     // The ExposureMonitor keeps the exact 1/N telemetry; this button is the
@@ -208,9 +211,9 @@ internal fun ParamExposureButton(
             )
             .then(
                 if (interactive) {
-                    Modifier.pointerInput(state.orientation, parameter, capability.candidates.size) {
+                    Modifier.pointerInput(state.orientation, parameter, capability, exposureStep) {
                         val detentPx = CaptureDimens.ExposureDetentSpacing.toPx()
-                        val magnetic = capability.magneticSnapAnchorIds.isNotEmpty()
+                        val magnetic = capability.usesMagneticSteps(exposureStep)
                         val fineStepPx = if (magnetic) detentPx / 8f else detentPx
                         val magneticReleasePx = if (magnetic) fineStepPx * 2.25f else fineStepPx
                         detectDragGestures(
@@ -235,7 +238,8 @@ internal fun ParamExposureButton(
                                     fineStepPx = fineStepPx,
                                     magneticReleasePx = magneticReleasePx,
                                     magnetic = magnetic,
-                                    isAnchor = { capability.candidates[it].id in capability.magneticSnapAnchorIds }
+                                    isAnchor = { magnetic && capability.candidates[it].id in capability.magneticSnapAnchorIds },
+                                    nextIndex = { from, direction -> capability.adjustmentIndex(from, direction, exposureStep) }
                                 ) { next, detent ->
                                     dispatch(SetExposureCandidate(parameter, capability.candidates[next].id))
                                     if (detent) haptics.detent()

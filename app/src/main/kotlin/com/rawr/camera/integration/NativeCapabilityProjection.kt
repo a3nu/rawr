@@ -41,7 +41,9 @@ internal object NativeCapabilityProjection {
     fun project(s: NativeCameraUiSnapshot, videoFps: Int? = null): NativeExposureProjection {
         val effectiveIsoMin = s.sensitivityMin
         val effectiveIsoMax = s.sensitivityMax
-        val isoValues = fineIsoValues(effectiveIsoMin, effectiveIsoMax)
+        val fineIso = fineIsoValues(effectiveIsoMin, effectiveIsoMax)
+        val isoGrid = StandardExposureGrid.iso(effectiveIsoMin, effectiveIsoMax, fineIso)
+        val isoValues = isoGrid.values
         // Some HALs report a very fine EV step (OPPO: 1/330), which would make the
         // picker 1981 detents of 0.003 EV each. Offer ~1/3 EV detents, anchored at 0.
         val evStride = if (s.evStep > 0.0) Math.round((1.0 / 3.0) / s.evStep).toInt().coerceAtLeast(1) else 1
@@ -50,7 +52,7 @@ internal object NativeCapabilityProjection {
         val isoCandidates = isoValues.map { ExposureCandidate("iso:$it", it.toString()) }
         val evCandidates = evValues.map { ExposureCandidate("ev:$it", ExposureFormat.formatEv(it * s.evStep)) }
 
-        val isoInitial = nearestInt(isoValues, s.requestedSensitivity.takeIf { it > 0 } ?: s.appliedSensitivity ?: 100)
+        val isoInitial = nearestInt(fineIso, s.requestedSensitivity.takeIf { it > 0 } ?: s.appliedSensitivity ?: 100)
 
         // Native supplies legal angles and their resolved request values.
         // Kotlin formats choices and maps displayed IDs to semantic commands.
@@ -61,6 +63,7 @@ internal object NativeCapabilityProjection {
         val ssInitial: Long
         val fullStopIds: Set<String>
         val magneticIds: Set<String>
+        var shutterChoices: ManualExposureChoices? = null
         val initialId: String
         if (videoFps != null && videoAngles == null) {
             // No legal native angle choices: do not expose photo speeds as
@@ -91,20 +94,27 @@ internal object NativeCapabilityProjection {
             initialId = s.requestedShutterAngleDegrees?.takeIf { it in videoAngles }?.let(::angleId)
                 ?: angleId(videoAngles.minBy { kotlin.math.abs(nsForAngle.getValue(it) - defaultInitial) })
         } else {
-            val photoValues = fineShutterValues(s.exposureTimeMinNs, s.exposureTimeMaxNs)
+            val fineShutter = fineShutterValues(s.exposureTimeMinNs, s.exposureTimeMaxNs)
+            val grid = StandardExposureGrid.shutter(s.exposureTimeMinNs, s.exposureTimeMaxNs, fineShutter)
+            val photoValues = grid.values
+            shutterChoices = grid.choices
             shutterValues = photoValues
             ssCandidates =
-                photoValues.map { ExposureCandidate("ss:$it", ExposureFormat.formatShutterNs(it)) }
+                photoValues.map {
+                    val id = "ss:$it"
+                    ExposureCandidate(id, if (id in grid.choices.defaultIds) ExposureFormat.formatShutterNs(it)
+                        else grid.choices.standardLabels[id] ?: ExposureFormat.formatShutterNs(it))
+                }
             ssInitial =
                 nearestLong(
-                    photoValues,
+                    fineShutter,
                     s.requestedExposureTimeNs.takeIf { it > 0 } ?: s.appliedExposureTimeNs ?: 10_000_000L
                 )
             fun <T> candidateId(prefix: String, value: T) = "$prefix:$value"
             fullStopIds =
-                photoValues.filter { isFullStopShutter(it) }.mapTo(mutableSetOf()) { candidateId("ss", it) }
+                fineShutter.filter { isFullStopShutter(it) }.mapTo(mutableSetOf()) { candidateId("ss", it) }
             magneticIds =
-                photoValues.filter { isThirdStopShutter(it) }.mapTo(mutableSetOf()) { candidateId("ss", it) }
+                fineShutter.filter { isThirdStopShutter(it) }.mapTo(mutableSetOf()) { candidateId("ss", it) }
             initialId = candidateId("ss", ssInitial)
         }
         val evInitial = nearestInt(evValues, s.requestedEvSteps)
@@ -138,14 +148,16 @@ internal object NativeCapabilityProjection {
                         ssCandidates,
                         fullStopIds,
                         initialId,
-                        magneticIds
+                        magneticIds,
+                        shutterChoices
                     ),
                 iso =
                     DiscreteExposureCapability(
                         isoCandidates,
-                        isoValues.filter { isFullStopIso(it) }.mapTo(mutableSetOf()) { candidateId("iso", it) },
+                        fineIso.filter { isFullStopIso(it) }.mapTo(mutableSetOf()) { candidateId("iso", it) },
                         candidateId("iso", isoInitial),
-                        isoValues.filter { isThirdStopIso(it) }.mapTo(mutableSetOf()) { candidateId("iso", it) }
+                        fineIso.filter { isThirdStopIso(it) }.mapTo(mutableSetOf()) { candidateId("iso", it) },
+                        isoGrid.choices
                     ),
                 ev =
                     DiscreteExposureCapability(

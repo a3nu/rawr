@@ -60,7 +60,8 @@ private fun ExposureScrub(
     val index = state.requestedCandidateIndexFor(parameter)
     val latestCommittedIndex by rememberUpdatedState(index)
     val latestRequestedId by rememberUpdatedState(state.requestedCandidateIdFor(parameter))
-    val labels = capability.labelsAround(state.requestedCandidateIdFor(parameter))
+    val exposureStep = state.manualExposureStep
+    val labels = capability.adjustmentLabelsAround(state.requestedCandidateIdFor(parameter), exposureStep)
     val title = parameter.displayLabel
     val haptics = LocalCaptureHaptics.current
     val isEv = parameter == ExposureParameter.Ev
@@ -106,7 +107,7 @@ private fun ExposureScrub(
                     }
                 }) else null
             ) { direction ->
-                val target = capability.steppedIndex(latestCommittedIndex, direction)
+                val target = capability.adjustmentIndex(latestCommittedIndex, direction, exposureStep, tap = true)
                 if (target != latestCommittedIndex) {
                     haptics.sliderTick()
                     gestureIndex = target
@@ -114,12 +115,12 @@ private fun ExposureScrub(
                     steppedPx = 0f
                     dispatch(SetExposureCandidate(parameter, capability.candidates[target].id))
                 }
-            }.pointerInput(state.orientation, parameter, capability) {
+            }.pointerInput(state.orientation, parameter, capability, exposureStep) {
                 val detentPx = CaptureDimens.ExposureDetentSpacing.toPx()
                 // Shutter/ISO use a dense 1/24-EV backend grid. One conventional
                 // 1/3-stop interval therefore spans eight fine candidates. EV remains
                 // on its device-advertised discrete grid and keeps the original spacing.
-                val magnetic = capability.magneticSnapAnchorIds.isNotEmpty()
+                val magnetic = capability.usesMagneticSteps(exposureStep)
                 val fineStepPx = if (magnetic) detentPx / 8f else detentPx
                 val magneticReleasePx = if (magnetic) fineStepPx * 2.25f else fineStepPx
                 detectDragGestures(
@@ -140,7 +141,8 @@ private fun ExposureScrub(
                             fineStepPx = fineStepPx,
                             magneticReleasePx = magneticReleasePx,
                             magnetic = magnetic,
-                            isAnchor = { capability.candidates[it].id in capability.magneticSnapAnchorIds }
+                            isAnchor = { magnetic && capability.candidates[it].id in capability.magneticSnapAnchorIds },
+                            nextIndex = { from, direction -> capability.adjustmentIndex(from, direction, exposureStep) }
                         ) { next, detent ->
                             if (isEv) dispatch(SetExposureCandidate(parameter, capability.candidates[next].id))
                             if (detent) haptics.detent()
@@ -204,14 +206,6 @@ internal fun Modifier.tapBesideValueToStep(
             if (rulerTapDirection(offset.x, size.width.toFloat(), half) == null) onValueDoubleTap?.invoke()
         }
     )
-}
-
-/** One step along the candidates; shutter/ISO move between the conventional 1/3-stop anchors, not the dense grid. */
-private fun DiscreteExposureCapability.steppedIndex(from: Int, direction: Int): Int {
-    var i = (from + direction).coerceIn(0, candidates.lastIndex)
-    if (magneticSnapAnchorIds.isEmpty()) return i
-    while (i in 1 until candidates.lastIndex && candidates[i].id !in magneticSnapAnchorIds) i += direction
-    return i.coerceIn(0, candidates.lastIndex)
 }
 
 /**

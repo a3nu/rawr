@@ -30,6 +30,8 @@ internal fun reduceCaptureSettings(
         )
     }
 
+    is SetManualExposureStep -> state.withValues(state.values.copy(manualExposureStep = action.value))
+
     is SetExposureStep -> {
         state.withValues(state.values.copy(exposureStep = action.value))
     }

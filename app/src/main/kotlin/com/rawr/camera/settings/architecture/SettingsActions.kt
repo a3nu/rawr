@@ -51,6 +51,7 @@ data class SetOisPreference(val enabled: Boolean) : SettingsApplicationAction
 data class SetAntiFlicker(val value: AntiFlicker) : SettingsApplicationAction
 
 data class SetExposureStep(val value: ExposureStep) : SettingsApplicationAction
+data class SetManualExposureStep(val value: com.rawr.camera.model.ManualExposureStep) : SettingsApplicationAction
 
 data class SetHighlightProtection(val value: HighlightProtection) : SettingsApplicationAction
 

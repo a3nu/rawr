@@ -499,6 +499,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
             oisEnabledPreference = p[Keys.ois] ?: d.oisEnabledPreference,
             antiFlicker = enumOrDefault(p[Keys.antiFlicker], d.antiFlicker),
             exposureStep = enumOrDefault(p[Keys.exposureStep], d.exposureStep),
+            manualExposureStep = enumOrDefault(p[Keys.manualExposureStep], d.manualExposureStep),
             highlightProtection = enumOrDefault(p[Keys.highlightProtection], d.highlightProtection),
             autoKeyExposure = enumOrDefault(p[Keys.autoKeyExposure], d.autoKeyExposure),
             // Until set, video keeps the strength it shared with photos.
@@ -748,6 +749,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         p[Keys.ois] = v.oisEnabledPreference
         p[Keys.antiFlicker] = v.antiFlicker.name
         p[Keys.exposureStep] = v.exposureStep.name
+        p[Keys.manualExposureStep] = v.manualExposureStep.name
         p[Keys.highlightProtection] = v.highlightProtection.name
         p[Keys.autoKeyExposure] = v.autoKeyExposure.name
         p[Keys.videoAutoKeyExposure] = v.videoAutoKeyExposure.name
@@ -1141,6 +1143,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         val ois = booleanPreferencesKey("ois_enabled")
         val antiFlicker = stringPreferencesKey("anti_flicker")
         val exposureStep = stringPreferencesKey("exposure_step")
+        val manualExposureStep = stringPreferencesKey("frame_manual_exposure_step")
         val highlightProtection = stringPreferencesKey("highlight_protection")
         val autoKeyExposure = stringPreferencesKey("auto_key_exposure")
         val videoAutoKeyExposure = stringPreferencesKey("video_auto_key_exposure")

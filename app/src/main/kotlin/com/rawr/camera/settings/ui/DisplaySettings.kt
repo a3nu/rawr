@@ -82,6 +82,16 @@ internal fun DisplayControlsSettings(state: SettingsUiState, dispatch: SettingsD
                 }
             )
         }
+        SettingsGroup(title = "Exposure controls") {
+            DropdownChoiceRow(
+                "Exposure step",
+                state.values.manualExposureStep,
+                com.rawr.camera.model.ManualExposureStep.entries,
+                { it.label },
+                supportingText = "Adjustment increments for manual ISO and shutter speed.",
+                testTag = SettingsTestTags.row("DisplayControls", "manual_exposure_step")
+            ) { dispatch.invoke(SetManualExposureStep(it)) }
+        }
         SettingsAnchor(SettingsScrollTarget.ScreenBrightnessBoost) {
             ScreenBrightnessBoostSettings(state.values.screenBrightnessBoost, dispatch)
         }

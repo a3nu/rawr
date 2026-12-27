@@ -628,6 +628,7 @@ data class SettingsValues(
     val memSlots: List<com.rawr.camera.mem.MemSlot?> = emptyList(),
     val antiFlicker: AntiFlicker = AntiFlicker.Auto,
     val exposureStep: ExposureStep = ExposureStep.Third,
+    val manualExposureStep: com.rawr.camera.model.ManualExposureStep = com.rawr.camera.model.ManualExposureStep.Default,
     val highlightProtection: HighlightProtection = HighlightProtection.High,
     /** Adaptive shadow-lift strength for photos (when Photo tone mapping is Adaptive). */
     val autoKeyExposure: AutoKeyExposure = AutoKeyExposure.Medium,

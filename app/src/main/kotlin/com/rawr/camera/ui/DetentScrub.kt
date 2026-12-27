@@ -19,6 +19,7 @@ internal inline fun detentScrub(
     magneticReleasePx: Float,
     magnetic: Boolean,
     isAnchor: (Int) -> Boolean,
+    nextIndex: (Int, Int) -> Int = { from, direction -> (from + direction).coerceIn(0, lastIndex) },
     onStep: (index: Int, detent: Boolean) -> Unit
 ): DetentScrubResult {
     var current = index
@@ -27,14 +28,18 @@ internal inline fun detentScrub(
     while (current < lastIndex) {
         val threshold = if (isAnchor(current)) magneticReleasePx else fineStepPx
         if (residual < threshold) break
-        current += 1
+        val next = nextIndex(current, 1)
+        if (next <= current || next > lastIndex) break
+        current = next
         onStep(current, !magnetic || isAnchor(current))
         residual -= threshold
     }
     while (current > 0) {
         val threshold = if (isAnchor(current)) magneticReleasePx else fineStepPx
         if (residual > -threshold) break
-        current -= 1
+        val next = nextIndex(current, -1)
+        if (next >= current || next < 0) break
+        current = next
         onStep(current, !magnetic || isAnchor(current))
         residual += threshold
     }

@@ -30,6 +30,8 @@ data class RestoreCapturePreferences(
         com.rawr.camera.settings.model.GlobalCompositionAspects()
 ) : PresentationCaptureAction
 
+data class SetManualExposureStepPreference(val value: ManualExposureStep) : PresentationCaptureAction
+
 data class SetOrientation(val value: Orientation) : PresentationCaptureAction
 
 data class SetFlashMode(val mode: com.rawr.camera.settings.model.FlashMode) : PresentationCaptureAction

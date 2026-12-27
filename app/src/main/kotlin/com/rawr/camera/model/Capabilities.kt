@@ -30,7 +30,8 @@ data class DiscreteExposureCapability(
     val candidates: List<ExposureCandidate>,
     val fullStopAnchorIds: Set<String>,
     val initialCandidateId: String,
-    val magneticSnapAnchorIds: Set<String> = emptySet()
+    val magneticSnapAnchorIds: Set<String> = emptySet(),
+    val manualChoices: ManualExposureChoices? = null
 ) {
     init {
         require(candidates.isNotEmpty()) { "Exposure capability must contain at least one candidate" }

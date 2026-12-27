@@ -110,7 +110,7 @@ class PersistentSettingsController(
                 globalCompositionAspects = state.values.globalCompositionAspects.movePreset(action.from, action.to)))
 
             is SetSelfTimer, is SetLocationTagging, is SetOisPreference,
-            is SetAntiFlicker, is SetExposureStep,
+            is SetAntiFlicker, is SetExposureStep, is SetManualExposureStep,
             is SetHighlightProtection, is SetAutoKeyExposure, is SetLocalTone, is SetControlSurfaceStyle,
             is SetScreenBrightnessBoostEnabled, is SetScreenBrightnessBoostPercent, is SetRememberScreenBrightnessBoost,
             is SetCompositionViewfinderMode, is SetGridMode, is SetCompositionGridInside, is SetCompositionAppearance, is SetRememberCompositionSelections, is SetViewfinderDivisor, is SetLevelMeter, is SetLevelMeterStyle, is SetFnShortcut, is SetLensProfiles -> reduceCaptureSettings(state, action)

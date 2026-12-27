@@ -33,6 +33,8 @@ object CaptureReducer {
             )
         }
 
+        is SetManualExposureStepPreference -> state.copy(manualExposureStep = action.value)
+
         is SetFlashMode -> state.copy(flashMode = action.mode)
 
         is SetVideoTorch -> state.copy(videoTorch = action.on)

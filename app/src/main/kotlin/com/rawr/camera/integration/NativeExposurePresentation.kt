@@ -4,6 +4,23 @@ import com.rawr.camera.model.*
 
 /** Applied readouts and optimistic held rail presentation from native state. */
 internal object NativeExposurePresentation {
+    /**
+     * Default keeps its legacy fine-grid projection. A precise value explicitly
+     * selected via a standard detent or MEM stays represented after switching back.
+     */
+    private fun nearestId(
+        values: Map<String, Number>,
+        capability: DiscreteExposureCapability,
+        target: Long,
+        step: ManualExposureStep,
+        preferredId: String
+    ): String? {
+        if (values[preferredId]?.toLong() == target) return preferredId
+        val fine = capability.manualChoices?.defaultIds?.takeIf { step == ManualExposureStep.Default }
+        return values.entries.asSequence().filter { fine == null || it.key in fine }
+            .minByOrNull { kotlin.math.abs(it.value.toLong() - target) }?.key
+    }
+
     fun project(
         current: CaptureUiState,
         snapshot: NativeCameraUiSnapshot,
@@ -27,20 +44,16 @@ internal object NativeExposurePresentation {
                     shownExposureNs?.let {
                         AppliedExposureReadout(
                             ExposureFormat.formatShutterNs(it),
-                            projection.shutterValuesNs
-                                .minByOrNull { (_, v) ->
-                                    kotlin.math.abs(v - it)
-                                }?.key
+                            nearestId(projection.shutterValuesNs, projection.capabilities.shutter,
+                                it, current.manualExposureStep, current.exposureControl.requestedShutterId)
                         )
                     },
                 iso =
                     shownSensitivity?.let {
                         AppliedExposureReadout(
                             it.toString(),
-                            projection.isoValues
-                                .minByOrNull { (_, v) ->
-                                    kotlin.math.abs(v - it)
-                                }?.key
+                            nearestId(projection.isoValues, projection.capabilities.iso,
+                                it.toLong(), current.manualExposureStep, current.exposureControl.requestedIsoId)
                         )
                     },
                 evOrMeter =
@@ -74,14 +87,16 @@ internal object NativeExposurePresentation {
                 projection.shutterAnglesDeg.entries.firstOrNull { it.value == snapshot.requestedShutterAngleDegrees }?.key
                     ?: current.exposureControl.requestedShutterId
             } else {
-                projection.shutterValuesNs.minByOrNull { (_, v) -> kotlin.math.abs(v - snapshot.requestedExposureTimeNs) }?.key
+                nearestId(projection.shutterValuesNs, projection.capabilities.shutter,
+                    snapshot.requestedExposureTimeNs, current.manualExposureStep, current.exposureControl.requestedShutterId)
                     ?: current.exposureControl.requestedShutterId
             }
         val requestedIsoId =
             if (current.exposureControl.mode == ExposureMode.IsoPriority) {
                 current.exposureControl.requestedIsoId
             } else {
-                projection.isoValues.minByOrNull { (_, v) -> kotlin.math.abs(v - snapshot.requestedSensitivity) }?.key
+                nearestId(projection.isoValues, projection.capabilities.iso,
+                    snapshot.requestedSensitivity.toLong(), current.manualExposureStep, current.exposureControl.requestedIsoId)
                     ?: current.exposureControl.requestedIsoId
             }
         val requestedEvId =

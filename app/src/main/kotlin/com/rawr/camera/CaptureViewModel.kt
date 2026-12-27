@@ -213,6 +213,11 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
         refreshLatestGalleryImage()
         viewModelScope.launch { recordingBackend.recoverInterrupted() }
         viewModelScope.launch {
+            settingsEditor.values.map { it.manualExposureStep }.distinctUntilChanged().collect {
+                controller.dispatch(com.rawr.camera.architecture.SetManualExposureStepPreference(it))
+            }
+        }
+        viewModelScope.launch {
             settingsEditor.values.map { it.capturePreferences() }.distinctUntilChanged().collect { preferences ->
                 controller.dispatch(preferences)
                 settingsSync.updatePreviewCrop(controller.state.value.captureMode, controller.state.value.videoResolution)
