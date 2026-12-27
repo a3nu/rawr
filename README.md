@@ -15,8 +15,8 @@ Requires RAW camera access and compatible Vulkan hardware.
 RAWR Frame has diverged from upstream's photo aspect-ratio implementation. It maintains
 its own unified aspect-ratio, focal-length crop and frameline engine, while selectively
 integrating upstream imaging, processing, performance, compatibility and stability improvements.
-The imaging baseline for v0.3.3 is upstream [2acf16ab](https://github.com/adityawarmanfw/rawr/commit/2acf16ab),
-incorporating 13 additional upstream commits while retaining RAWR Frame's composition engine.
+The imaging baseline for v0.3.4 is upstream [2a5b6e9](https://github.com/adityawarmanfw/rawr/commit/2a5b6e9),
+incorporating 15 additional upstream commits while retaining RAWR Frame's composition engine.
 
 This fork focuses on still photography only. Upstream video code and changes are retained
 when integrated, but video recording and related workflows are not tested or actively supported
@@ -72,6 +72,13 @@ by RAWR Frame. For video use, prefer the original RAWR project.
   in 5% increments, defaulting to 85% and disabled initially. The last activation
   state can optionally be remembered across relaunches. System brightness is
   restored when leaving the capture screen.
+- Exposure step in **Settings → Display & Control → Exposure controls**:
+  Default (original fine adjustment), 1/3 stop, 1/2 stop or 1 stop.
+  Standard detents use conventional ISO and shutter values within each lens's
+  legal range; EV compensation and video shutter angles retain their original controls.
+  Existing exposure values, automatic exposure, the AE slowest-shutter setting and MEM
+  values are not rounded when you change the preference. An off-grid manual value
+  moves to the next detent in the direction of the adjustment.
 - Double-tap composition cycling works with both individual and grouped lenses.
 
 ## Memory Recall (MEM)

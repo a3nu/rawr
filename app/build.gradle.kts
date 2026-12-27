@@ -424,8 +424,8 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += "arm64-v8a" }
         targetSdk = 36
-        versionCode = 34
-        versionName = "0.3.3"
+        versionCode = 35
+        versionName = "0.3.4"
     }
 
     ndkVersion = "29.0.14206865"
