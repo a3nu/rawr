@@ -1,5 +1,6 @@
 #include "color/ColorCalibration.h"
 #include "color/ColorMath.h"
+#include "color/WbDisplayEstimate.h"
 
 #include <array>
 #include <cassert>
@@ -163,9 +164,216 @@ int main() {
         assert(std::abs(rgb[2]-mean) < 0.035f);
     }
 
+    // DNG SDK temperatures: Adobe's illuminant table and Robertson's method.
+    assert(*math::referenceIlluminantCctKelvin(17) == 2850.0f);
+    assert(*math::referenceIlluminantCctKelvin(21) == 6500.0f);
+    assert(*math::referenceIlluminantCctKelvin(23) == 5000.0f);
+    assert(*math::referenceIlluminantCctKelvin(1) == 5500.0f);
+    assert(*math::referenceIlluminantCctKelvin(12) == 6400.0f);
+    assert(*math::referenceIlluminantCctKelvin(16) == 2925.0f);
+    assert(*math::referenceIlluminantCctKelvin(24) == 3200.0f);
+    assert(!math::referenceIlluminantCctKelvin(0));
+    assert(!math::referenceIlluminantCctKelvin(255));
+    assert(near(math::dngTemperatureKelvin({0.3127f,0.3290f,true}), 6504.0f, 20.0f));
+    assert(near(math::dngTemperatureKelvin({0.44757f,0.40745f,true}), 2856.0f, 10.0f));
+
+    // Forward matrices are normalised so camera white lands exactly on D50.
+    {
+        const auto fm = math::normalizeForwardMatrix(main.cameraContext->color.forwardMatrix1.rowMajor);
+        const auto xyz = math::multiply(fm, std::array<float,3>{1, 1, 1});
+        assert(near(xyz[0], 0.9643f, 1e-4f) && near(xyz[1], 1.0f, 1e-4f) && near(xyz[2], 0.8251f, 1e-4f));
+    }
+
+    const auto withContext = [](const rawrcam::metadata::FrameMetadataSnapshot& base, auto edit) {
+        auto frame = base;
+        auto context = std::make_shared<rawrcam::metadata::CameraContextMetadata>(*base.cameraContext);
+        edit(context->color);
+        frame.cameraContext = context;
+        return frame;
+    };
+    const Matrix3x3 absent{};
+
+    // Only one calibration: single-illuminant forward path.
+    {
+        const auto frame = withContext(main, [&](auto& c) {
+            c.colorTransform2 = absent; c.calibrationTransform2 = absent; c.forwardMatrix2 = absent; });
+        const auto state = deriveFrameColorTransform(frame, PreviewColorMode::Auto);
+        assert(state.source == "SINGLE_ILLUMINANT_FORWARD_POST_WB");
+        assertNeutralInvariant(frame, state);
+    }
+    // No forward matrices: the colour-matrix path, still neutral-correct.
+    {
+        const auto frame = withContext(main, [&](auto& c) { c.forwardMatrix1 = absent; c.forwardMatrix2 = absent; });
+        const auto state = deriveFrameColorTransform(frame, PreviewColorMode::Auto);
+        assert(state.source == "DUAL_ILLUMINANT_COLOR_MATRIX_POST_WB");
+        assertNeutralInvariant(frame, state);
+    }
+    // No camera calibration: identity calibration, forward path kept.
+    {
+        const auto frame = withContext(main, [&](auto& c) { c.calibrationTransform1 = absent; c.calibrationTransform2 = absent; });
+        const auto state = deriveFrameColorTransform(frame, PreviewColorMode::Auto);
+        assert(state.source == "DUAL_ILLUMINANT_FORWARD_POST_WB");
+        assertNeutralInvariant(frame, state);
+    }
+    // Placeholder data (sRGB forward matrix, no colour matrix): use the ISP's
+    // colour correction when it carries real colour, otherwise say identity.
+    {
+        const std::array<float,9> srgbD50{0.4360747f,0.3850649f,0.1430804f,0.2225045f,0.7168786f,
+                                          0.0606169f,0.0139322f,0.0971045f,0.7141733f};
+        const auto frame = withContext(main, [&](auto& c) {
+            c.colorTransform1 = absent; c.colorTransform2 = absent;
+            c.forwardMatrix1 = matrix(srgbD50); c.forwardMatrix2 = matrix(srgbD50); });
+        const auto bare = deriveFrameColorTransform(frame, PreviewColorMode::Auto);
+        assert(bare.source == "NO_COLOR_CALIBRATION_IDENTITY");
+
+        auto withIsp = frame;
+        withIsp.colorCorrectionTransform = matrix({1.6f,-0.5f,-0.1f,-0.2f,1.5f,-0.3f,0.0f,-0.6f,1.6f});
+        const auto isp = deriveFrameColorTransform(withIsp, PreviewColorMode::Auto);
+        assert(isp.source == "ISP_COLOR_CORRECTION_FALLBACK");
+        const auto white = math::multiply(isp.cameraToLinearSrgbRowMajor, std::array<float,3>{1, 1, 1});
+        assert(near(white[0], 1.0f, 1e-5f) && near(white[1], 1.0f, 1e-5f) && near(white[2], 1.0f, 1e-5f));
+
+        auto identityIsp = frame;
+        identityIsp.colorCorrectionTransform = matrix({1,0,0,0,1,0,0,0,1});
+        assert(deriveFrameColorTransform(identityIsp, PreviewColorMode::Auto).source == "NO_COLOR_CALIBRATION_IDENTITY");
+    }
+
+    // DNG temperature/tint (dng_temperature) both ways; positive tint = above the locus (greenish light).
+    for (float t : {2400.0f, 3200.0f, 5000.0f, 6500.0f, 9000.0f})
+        for (float tint : {-40.0f, 0.0f, 25.0f}) {
+            const auto back = math::dngTemperatureTint(math::xyFromDngTemperatureTint(t, tint));
+            assert(back && near(back->temperatureKelvin, t, t * 1e-4f) && near(back->tint, tint, 0.05f));
+        }
+    {
+        const auto onLocus = math::xyFromDngTemperatureTint(5000, 0);
+        const auto above = math::dngTemperatureTint({onLocus.x, onLocus.y + 0.01f, true});
+        assert(above && above->tint > 0);
+    }
+
+    // Only one forward matrix of two: the DNG SDK still takes the forward path with it.
+    {
+        const auto frame = withContext(main, [&](auto& c) { c.forwardMatrix2 = absent; });
+        const auto state = deriveFrameColorTransform(frame, PreviewColorMode::Auto);
+        assert(state.source == "DUAL_ILLUMINANT_FORWARD_POST_WB");
+        assertNeutralInvariant(frame, state);
+    }
+
+    // WB readout and Manual WB share the render's solve: the readout's white is
+    // the render's white, and a temperature/tint round-trips through a lens.
+    {
+        const auto& cal = main.cameraContext->color;
+        const auto readout = estimateWbDisplayTempTint(main.neutralColorPoint, cal);
+        assert(readout);
+        assert(std::abs((*readout)[0] - int(std::lround(mainState.estimatedCctKelvin))) <= 1);
+        for (auto [t, tint] : {std::array<int,2>{5200, 7}, {3100, -12}, {7400, 20}}) {
+            const auto neutral = cameraNeutralForWbTempTint(t, tint, cal);
+            assert(neutral);
+            const auto back = estimateWbDisplayTempTint(*neutral, cal);
+            assert(back && std::abs((*back)[0] - t) <= 2 && std::abs((*back)[1] - tint) <= 1);
+        }
+        // Single illuminant and missing calibration matrices still give a readout.
+        const auto single = withContext(main, [&](auto& c) {
+            c.colorTransform2 = absent; c.calibrationTransform1 = absent; c.calibrationTransform2 = absent; });
+        assert(estimateWbDisplayTempTint(main.neutralColorPoint, single.cameraContext->color));
+        assert(!estimateWbDisplayTempTint(main.neutralColorPoint, rawrcam::metadata::StaticColorCalibration{}));
+    }
+
     const auto f1 = deriveFrameColorTransform(wide, PreviewColorMode::Forward1);
     const auto f2 = deriveFrameColorTransform(wide, PreviewColorMode::Forward2);
     assert(f1.source == "FORWARD_MATRIX1_POST_WB_DIAGNOSTIC");
     assert(f2.source == "FORWARD_MATRIX2_POST_WB_DIAGNOSTIC");
+
+    // DEF-003: singular Camera2 colour matrices fall back to an invertible
+    // identity transform with an explicit source instead of reaching render
+    // stages as a degenerate matrix.
+    {
+        auto result = wideFixture();
+        result.colorCorrectionTransform = matrix({1, 0, 0, 2, 0, 0, 0, 1, 1});
+        const auto state = deriveFrameColorTransform(result, PreviewColorMode::Result);
+        assert(state.source == "COLOR_CORRECTION_TRANSFORM_RESULT_DIAGNOSTIC_SINGULAR_FALLBACK");
+        assert(math::inverse(state.cameraToLinearSrgbRowMajor).has_value());
+        const auto identity = math::identity3();
+        for (size_t i = 0; i < 9; ++i) assert(near(state.cameraToLinearSrgbRowMajor[i], identity[i], 1e-6f));
+    }
+    {
+        auto singularEndpoint = wideFixture();
+        auto singularContext =
+            std::make_shared<rawrcam::metadata::CameraContextMetadata>(*singularEndpoint.cameraContext);
+        const auto rank2 = matrix({1, 0, 0, 0, 1, 0, 0, 0, 0});
+        singularContext->color.forwardMatrix1 = rank2;
+        singularEndpoint.cameraContext = singularContext;
+        const auto diag = deriveFrameColorTransform(singularEndpoint, PreviewColorMode::Forward1);
+        assert(diag.source == "FORWARD_MATRIX1_POST_WB_DIAGNOSTIC_SINGULAR_FALLBACK");
+        assert(math::inverse(diag.cameraToLinearSrgbRowMajor).has_value());
+        singularContext->color.forwardMatrix2 = rank2;
+        const auto autoState = deriveFrameColorTransform(singularEndpoint, PreviewColorMode::Auto);
+        assert(autoState.source == "SINGULAR_COLOR_CALIBRATION_IDENTITY");
+        assert(math::inverse(autoState.cameraToLinearSrgbRowMajor).has_value());
+        const auto identity = math::identity3();
+        for (size_t i = 0; i < 9; ++i) assert(near(autoState.cameraToLinearSrgbRowMajor[i], identity[i], 1e-6f));
+        const auto diag2 = deriveFrameColorTransform(singularEndpoint, PreviewColorMode::Forward2);
+        assert(diag2.source == "FORWARD_MATRIX2_POST_WB_DIAGNOSTIC_SINGULAR_FALLBACK");
+    }
+    // Missing forward data is reported as unavailable, not singular, and keeps
+    // the identity fallback.
+    {
+        const auto missingForward = withContext(wide, [&](auto& c) { c.forwardMatrix1 = absent; });
+        const auto state = deriveFrameColorTransform(missingForward, PreviewColorMode::Forward1);
+        assert(state.source == "FORWARD_MATRIX1_POST_WB_DIAGNOSTIC_UNAVAILABLE");
+        const auto identity = math::identity3();
+        for (size_t i = 0; i < 9; ++i) assert(near(state.cameraToLinearSrgbRowMajor[i], identity[i], 1e-6f));
+
+        auto zeroWb = wideFixture();
+        zeroWb.colorCorrectionGainsRggb = {0, 0, 0, 0};
+        const auto wbState = deriveFrameColorTransform(zeroWb, PreviewColorMode::Forward2);
+        assert(wbState.source == "FORWARD_MATRIX2_POST_WB_DIAGNOSTIC_UNAVAILABLE");
+    }
+    // A singular Camera2 colour matrix (ColorMatrix1/2) fails in neutralToXy
+    // and is still reported as a singular calibration.
+    {
+        auto singularColor = wideFixture();
+        auto context = std::make_shared<rawrcam::metadata::CameraContextMetadata>(*singularColor.cameraContext);
+        context->color.colorTransform1 = matrix({1, 0, 0, 0, 1, 0, 0, 0, 0});
+        context->color.colorTransform2 = absent;
+        singularColor.cameraContext = context;
+        const auto state = deriveFrameColorTransform(singularColor, PreviewColorMode::Auto);
+        assert(state.source == "SINGULAR_COLOR_CALIBRATION_IDENTITY");
+        const auto identity = math::identity3();
+        for (size_t i = 0; i < 9; ++i) assert(near(state.cameraToLinearSrgbRowMajor[i], identity[i], 1e-6f));
+    }
+    // The lens's colour matrix choice. A 17 Ultra Tele frame: one forward matrix for both lights and a real
+    // per-frame colour transform from the camera.
+    {
+        const auto oneCalibration = [&](const char* choice, bool identicalForward, bool validTransform) {
+            auto frame = teleFixture();
+            auto context = std::make_shared<rawrcam::metadata::CameraContextMetadata>(*frame.cameraContext);
+            if (identicalForward) context->color.forwardMatrix2 = context->color.forwardMatrix1;
+            context->colourMatrix = choice;
+            frame.cameraContext = context;
+            if (validTransform)
+                frame.colorCorrectionTransform = matrix({1.703125f, -0.6328125f, -0.0703125f, -0.109375f, 1.0078125f,
+                                                         0.1015625f, 0.109375f, -0.7890625f, 1.671875f});
+            return deriveFrameColorTransform(frame, PreviewColorMode::Auto);
+        };
+        const auto rowSums = [](const FrameColorTransform& s) {
+            for (size_t r = 0; r < 3; ++r) {
+                const auto& m = s.cameraToLinearSrgbRowMajor;
+                assert(near(m[r * 3] + m[r * 3 + 1] + m[r * 3 + 2], 1.0f, 1e-4f));
+            }
+        };
+        const auto hal = oneCalibration("auto", true, true);
+        assert(hal.source == "ISP_COLOR_CORRECTION_ONE_CALIBRATION");
+        rowSums(hal);
+        assert(oneCalibration("auto", false, true).source == "DUAL_ILLUMINANT_FORWARD_POST_WB");
+        assert(oneCalibration("dng", true, true).source == "DUAL_ILLUMINANT_FORWARD_POST_WB" ||
+               oneCalibration("dng", true, true).source == "SINGLE_ILLUMINANT_FORWARD_POST_WB");
+        const auto chosen = oneCalibration("hal", false, true);
+        assert(chosen.source == "ISP_COLOR_CORRECTION_LENS_CHOICE");
+        rowSums(chosen);
+        // An unusable transform (absent here) falls back to the DNG solve for every choice.
+        assert(oneCalibration("hal", true, false).source == "DUAL_ILLUMINANT_FORWARD_POST_WB" ||
+               oneCalibration("hal", true, false).source == "SINGLE_ILLUMINANT_FORWARD_POST_WB");
+        assert(oneCalibration("auto", true, false).source != "ISP_COLOR_CORRECTION_ONE_CALIBRATION");
+    }
     return 0;
 }

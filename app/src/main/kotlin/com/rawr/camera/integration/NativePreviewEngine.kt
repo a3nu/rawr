@@ -116,6 +116,7 @@ class NativePreviewEngine {
 
     external fun setAutoMinFps(handle: Long, fps: Int)
     external fun setAePriorityDisabled(handle: Long, disabled: Boolean)
+    external fun setFaceDetectionEnabled(handle: Long, enabled: Boolean)
     external fun setRawrAutoExposure(
         handle: Long,
         enabled: Boolean,
@@ -136,7 +137,9 @@ class NativePreviewEngine {
 
 
 
-    external fun prepareExperimentalMultiframe(handle: Long, maxFrames: Int, rextureLongFrame: Boolean, quadMerge: Boolean): Int
+    external fun prepareExperimentalMultiframe(handle: Long, maxFrames: Int, bracket: Boolean, quadMerge: Boolean): Int
+    external fun preparedBracketFrameCount(handle: Long): Int
+    external fun setRextureBracketEnabled(handle: Long, enabled: Boolean)
 
     /** Flash: 0 off, 1 auto, 2 on, 3 torch. */
     external fun setFlashMode(handle: Long, mode: Int)
@@ -330,6 +333,10 @@ class NativePreviewEngine {
     external fun setQuickToneNativeValue(handle: Long, target: Int, value: Float)
 
     external fun setColorRenderProfile(handle: Long, profile: Int, importedLutProfileId: String)
+
+    external fun setLookEngineEnabled(handle: Long, enabled: Boolean)
+    /** Look engine look: LookSettings.toControls() + the Look LUT's imported profile id ("" = none). */
+    external fun setLook(handle: Long, controls: FloatArray, lookLutId: String)
 
     /** All AgX controls in AgxParameter (native AgxControl) order. */
     external fun setAgxParameters(handle: Long, controls: FloatArray)

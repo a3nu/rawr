@@ -138,14 +138,10 @@ struct CameraControlCapabilities {
     // True when manual temp/tint gains may be used (implied by the
     // MANUAL_SENSOR capability; FULL devices always include TRANSFORM_MATRIX).
     bool manualGainsSupported = false;
-    // Static device color calibration for the AUTO/preset WB display readout.
-    // The generic slider gains model is not calibrated to any sensor (its
-    // cool-end red gain peaks near 1.26 while this HAL reports ~2.5 for an
-    // ~8K scene), so the gains inverse pins at the 10K corner and stops
-    // tracking. The snapshot display estimate instead solves CCT from the
-    // HAL neutral through this calibration, matching dedicated camera apps.
-    // Empty/invalid when the tags are missing: the display falls back to
-    // the uncalibrated gains inverse.
+    // The calibration the render uses (camera context colour, after placeholder
+    // repair / sibling borrow / lens profile), for the WB temperature/tint
+    // readout and Manual WB. Set when the session's context is built; empty
+    // until then, and the readout falls back to the uncalibrated gains inverse.
     metadata::StaticColorCalibration wbDisplayCalibration{};
     bool tapAfSupported = false;
     // A tap's focus holds until the next tap instead of returning to continuous
@@ -289,6 +285,8 @@ struct CameraControlState {
     uint8_t requestedAntibandingMode = 3;
     float requestedManualFocusNormalized = 1.0f;
     bool oisEnabled = true;
+    // The face-detection setting: off = no face statistics, no face boxes, no face-steered AF.
+    bool faceDetectionEnabled = true;
     // Auto-AE FPS floor for all Auto modes (5..30, default 15).
     // 30 == no override (template default). <30 writes
     // AE_TARGET_FPS_RANGE [floor, max] so the HAL can prefer longer

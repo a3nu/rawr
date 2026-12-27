@@ -22,6 +22,8 @@ enum class SettingsSection(val title: String) {
     Ois("OIS"),
     Image("Image"),
     ImageTone("Tone & Color"),
+    Looks("Looks"),
+    Rextone("Rextone"),
     DynamicRange("Dynamic Range"),
     LutProfile("LUT Profile"),
     Demosaic("Demosaic"),
@@ -699,6 +701,16 @@ data class SettingsValues(
     val experimentalMultiframeEnabled: Boolean = false,
     val saveBaseDng: Boolean = true,
     val persistentEngineEnabled: Boolean = true,
+    /** Experimental: render through the look engine (one baked LUT per look). Off = the current renderer. */
+    val lookEngineEnabled: Boolean = false,
+    /** The look engine's look, shared by photo and video; null until first edited (see [effectiveLook]). */
+    val look: LookSettings? = null,
+    /** The user's looks (the two built-ins and their own), in list order; see [LookLibrary]. */
+    val lookLibrary: LookLibrary = LookLibrary(),
+    /** The library look [look] was taken from; [look] differing from it is a tweak ([isLookModified]). */
+    val activeLookId: String? = null,
+    /** Rextone's reference pictures, the same for every look (local to this phone, see [LookReference]). */
+    val rextoneReferences: List<LookReference> = emptyList(),
     val filmSimEnabled: Boolean = false,
     val filmSimLook: FilmSimLook = FilmFactoryPresets.baseLook,
     val selectedFilmPresetId: String? = null,
@@ -713,7 +725,7 @@ data class SettingsValues(
     /** Rexturation (Rexture's detail fit, native rx_fit pass; on by default): merged image, so it is in the DNG and the JPEG. */
     val multiframeRextureDetailRestore: Boolean = true,
     val multiframeRextureGrain: MultiframeRextureGrain = MultiframeRextureGrain.Full,
-    val multiframeRextureLongFrame: Boolean = false,
+    val multiframeRextureBracket: Boolean = false,
     // Rexture on a quad Photo CFA lens: merge the quad frames as they are instead of remosaicing each to Bayer first.
     val multiframeQuadMerge: Boolean = false,
     val multiframeCpuAlign: MultiframeCpuAlign = MultiframeCpuAlign.Auto,
@@ -775,6 +787,8 @@ data class SettingsValues(
     // Ignore Camera2 shutter/ISO priority modes: locking SS or ISO always enters
     // full Manual. Off by default.
     val aePriorityDisabled: Boolean = false,
+    // Face detection: the face boxes and the autofocus steering to the face or eye. Off = the camera's own AF only.
+    val faceDetectionEnabled: Boolean = true,
     val rawrAe: RawrAeSettings = RawrAeSettings(),
     // Photo/Video capture mode + video recording selectors. Plain primitives
     // keep the DataStore schema stable; validated through the helpers below.
@@ -785,14 +799,71 @@ data class SettingsValues(
 ) {
     val isVideo: Boolean get() = captureModeId == "video"
     val isLogActive: Boolean get() = isVideo && videoLogEnabled
-    fun regularRenderProfile(): ColorRenderProfile = if (isVideo) videoColorRenderProfile else colorRenderProfile
-    fun regularLutProfileId(): String? = if (isVideo) videoUserLutProfileId else selectedUserLutProfileId
+    /** The look engine's look: the stored one, or today's rendering migrated (LookSettings.migrate). */
+    fun effectiveLook(): LookSettings = look ?: LookSettings.migrate(this)
+    /** What renders in the current mode: in video a tool whose "Use in video" is off does not run. */
+    fun effectiveLookForMode(): LookSettings = effectiveLookForMode(effectiveLook())
+    /** [look] as it renders in the current mode. */
+    fun effectiveLookForMode(look: LookSettings): LookSettings =
+        if (isVideo) look.copy(localToneOn = look.localToneOn && look.localToneInVideo, dehazeOn = look.dehazeOn && look.dehazeInVideo) else look
+    // With the look engine on, the look's tonemap picks the render profile (RAWR NTRL, AgX or a Technical LUT).
+    fun regularRenderProfile(): ColorRenderProfile = when {
+        // A Technical LUT that was deleted renders as RAWR NTRL, not as a LUT that is not there.
+        lookEngineEnabled -> effectiveLook().let {
+            if (it.tonemap == LookTonemap.TechnicalLut && it.missingLutIds(userLutProfiles.map { p -> p.id }).isNotEmpty())
+                ColorRenderProfile.RawrBase else it.renderProfile
+        }
+        isVideo -> videoColorRenderProfile
+        else -> colorRenderProfile
+    }
+    fun regularLutProfileId(): String? = when {
+        lookEngineEnabled -> effectiveLook().let {
+            if (it.tonemap == LookTonemap.TechnicalLut && it.missingLutIds(userLutProfiles.map { p -> p.id }).isEmpty()) it.technicalLutId else null
+        }
+        isVideo -> videoUserLutProfileId
+        else -> selectedUserLutProfileId
+    }
+
+    /**
+     * For a capture: with the look engine on, the photo and video profile fields set from the look, so code that
+     * reads them directly (recipe, asset freezing, native capture arguments) renders the look.
+     */
+    fun lookResolved(): SettingsValues {
+        if (!lookEngineEnabled) return this
+        val l = effectiveLookForMode()
+        val profile = l.renderProfile
+        val lutId = l.technicalLutId.takeIf { l.tonemap == LookTonemap.TechnicalLut }
+        return copy(look = l, colorRenderProfile = profile, selectedUserLutProfileId = lutId,
+            videoColorRenderProfile = profile, videoUserLutProfileId = lutId,
+            filmSimEnabled = l.filmOn, filmSimLook = l.film, selectedFilmPresetId = l.filmPresetId)
+    }
+
+    // Film simulation: with the look engine on it belongs to the look; the global fields are the pre-engine setting.
+    // Everything that renders or shows film reads these, and film edits go through [withFilmEdit].
+    fun filmOn(): Boolean = if (lookEngineEnabled) effectiveLook().filmOn else filmSimEnabled
+    fun filmValues(): FilmSimLook = if (lookEngineEnabled) effectiveLook().film else filmSimLook
+    fun filmPresetId(): String? = if (lookEngineEnabled) effectiveLook().filmPresetId else selectedFilmPresetId
+    /** These values with the film fields set from the look in use, so film code that reads them directly sees its film. */
+    fun filmResolved(): SettingsValues = if (!lookEngineEnabled) this else
+        effectiveLook().let { copy(filmSimEnabled = it.filmOn, filmSimLook = it.film, selectedFilmPresetId = it.filmPresetId) }
+    /** Applies [edit] to the film fields (see [filmResolved]) and keeps the result in the look when the engine is on. */
+    fun withFilmEdit(edit: (SettingsValues) -> SettingsValues): SettingsValues {
+        if (!lookEngineEnabled) return edit(this)
+        val r = edit(filmResolved())
+        return r.copy(
+            look = effectiveLook().copy(filmOn = r.filmSimEnabled, film = r.filmSimLook, filmPresetId = r.selectedFilmPresetId),
+            filmSimEnabled = filmSimEnabled, filmSimLook = filmSimLook, selectedFilmPresetId = selectedFilmPresetId
+        )
+    }
+    fun withFilmOn(on: Boolean): SettingsValues = withFilmEdit { it.copy(filmSimEnabled = on) }
     fun effectiveVideoBitDepth(): Int = if (videoLogEnabled) 10 else videoEncoder.sanitized().bitDepth
     fun effectiveRenderProfileId(): Int =
         if (isLogActive) videoLogProfile.nativeId else regularRenderProfile().nativeIdFor(isVideo)
-    fun regularAgxPreset(): AgxPreset = if (isVideo) videoAgxPreset else agxPreset
+    /** The AgX preset and values a look carries (it then does not use the app's own AgX settings). */
+    private fun lookAgx(): AgxLookData? = if (lookEngineEnabled) effectiveLook().agx else null
+    fun regularAgxPreset(): AgxPreset = lookAgx()?.preset ?: if (isVideo) videoAgxPreset else agxPreset
     fun agxValuesFor(preset: AgxPreset): AgxValues = agxValues[preset] ?: preset.defaults
-    fun activeAgxValues(): AgxValues = agxValuesFor(regularAgxPreset())
+    fun activeAgxValues(): AgxValues = lookAgx()?.values ?: agxValuesFor(regularAgxPreset())
     fun isAgxActive(): Boolean = !isLogActive && regularRenderProfile() == ColorRenderProfile.AgX
 
     fun captureRendererDisplayName(): String = activeProfileLabel()
@@ -1068,6 +1139,32 @@ fun antibandingModeFor(value: AntiFlicker): Int = when (value) {
     AntiFlicker.Hz60 -> 2
     AntiFlicker.Off -> 0
     AntiFlicker.Auto -> 3
+}
+
+/**
+ * The mains frequency of a country (ISO region code): 50 or 60 Hz, or null where both are in use (Japan, Brazil, Saudi
+ * Arabia, Bolivia) or the region is unknown. A guide only, for lights the camera's own flicker detection cannot report.
+ */
+fun mainsHzForRegion(region: String): Int? = when (region.uppercase()) {
+    "", "JP", "BR", "SA", "BO" -> null
+    "US", "CA", "MX", "GT", "SV", "HN", "NI", "CR", "PA", "CU", "DO", "PR", "CO", "VE", "EC", "PE", "TW", "KR", "PH",
+    "BS", "BZ", "JM", "TT", "GY", "SR", "LR" -> 60
+    else -> 50
+}
+
+/**
+ * The antibanding mode to send. rawr AE turns the camera's own auto exposure off, and with it the flicker detection
+ * that Auto relies on, so with rawr AE on, Auto uses the region's mains frequency (the shutter then snaps to whole
+ * flicker periods). A set 50 / 60 Hz or Off is always sent as chosen.
+ */
+fun antibandingModeFor(value: AntiFlicker, rawrAeOn: Boolean, region: String): Int {
+    if (value == AntiFlicker.Auto && rawrAeOn) {
+        when (mainsHzForRegion(region)) {
+            50 -> return antibandingModeFor(AntiFlicker.Hz50)
+            60 -> return antibandingModeFor(AntiFlicker.Hz60)
+        }
+    }
+    return antibandingModeFor(value)
 }
 
 /** Post-gain soft-knee width in EV for a HighlightProtection level. */

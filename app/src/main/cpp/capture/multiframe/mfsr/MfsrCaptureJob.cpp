@@ -22,9 +22,11 @@
 #include <thread>
 #include <utility>
 
+#include "capture/multiframe/LadderMerge.h"
 #include "capture/multiframe/MergeExposure.h"
 #include "capture/multiframe/MergeArenaEstimate.h"
 #include "capture/multiframe/MergedEdgeCrop.h"
+#include "capture/multiframe/LadderPlan.h"
 #include "capture/multiframe/MultiframeDescription.h"
 #include "capture/multiframe/MultiframeQueueHelpers.h"
 #include "capture/multiframe/RawBurstUpload.h"
@@ -85,6 +87,39 @@ std::string formatDemosaicPrewarm(double ms) {
     return out.str();
 }
 std::string formatLoadSummary(const FrozenBurst& burst) { return burst.loadSummary ? burst.loadSummary() : std::string(); }
+
+// The description's bracket table; empty for an ordinary capture.
+BracketView bracketView(const FrozenBurst& burst, float dngHeadroom) {
+    BracketView view;
+    if (!burst.ladder || burst.referenceIndex >= burst.metadata.size() ||
+        burst.ladder->metadata.size() != burst.ladder->frames.size())
+        return view;
+    auto metadata = burst.metadata;
+    metadata.insert(metadata.end(), burst.ladder->metadata.begin(), burst.ladder->metadata.end());
+    const auto exposures = ladderExposures(metadata);
+    const double reference = exposures[burst.referenceIndex];
+    const auto& base = burst.metadata[burst.referenceIndex];
+    view.normal = burst.metadata.size();
+    view.planned = burst.ladder->plan.size();
+    view.captureMs = burst.ladder->captureMs;
+    view.headroom = burst.ladderHeadroom;
+    view.dngHeadroom = dngHeadroom;
+    for (std::size_t i = 0; i < burst.ladder->metadata.size(); ++i) {
+        const auto& m = burst.ladder->metadata[i];
+        BracketFrameView frame;
+        frame.atMs = (double(m.timestampNs) - double(base.timestampNs)) * 1.0e-6;
+        frame.exposureTimeNs = m.exposureTimeNs;
+        frame.sensitivity = m.sensitivity;
+        const double exposure = exposures[burst.metadata.size() + i];
+        frame.ev = reference > 0.0 && exposure > 0.0 ? std::log2(exposure / reference) : 0.0;
+        if (i < burst.ladder->used.size()) {
+            if (burst.ladder->used[i] == LadderFrames::Use::Long) frame.use = BracketFrameView::Use::Long;
+            if (burst.ladder->used[i] == LadderFrames::Use::Short) frame.use = BracketFrameView::Use::Short;
+        }
+        view.frames.push_back(frame);
+    }
+    return view;
+}
 std::string formatJournalTimings(const std::function<JournalTimings()>& source) {
     if (!source) return {};
     const JournalTimings t = source();
@@ -172,6 +207,7 @@ void MfsrCaptureJob::runStages(Published& published) {
     auto baseDng = std::move(work->baseDng);
     auto mergedDng = std::move(work->mergedDng);
     auto mergedJpeg = std::move(work->mergedJpeg);
+    const float sceneLiftEv = mergedDng.baselineExposureEV.value_or(0.0f);
     // A burst too large for one merge arena (vivo 200 MP: ~8 GB) merges in
     // overlapping strips the size of a 50 MP merge, stitched on the CPU.
     // DNG only: the merged CFA never exists on the GPU whole.
@@ -277,6 +313,7 @@ void MfsrCaptureJob::runStages(Published& published) {
     tuningView.outputScale = tuning.outputScale;
     tuningView.mergeAlgorithm = tuning.mergeAlgorithm;
     tuningView.baseFrameMode = baseFrameMode;
+    tuningView.bracketed = job->ladder != nullptr;
     MultiframeOutputInfo outputInfo{};
     outputInfo.noiseProfile = "Burst (fitted per capture)";
     if (nativeRgb) outputInfo.jpegInput = "merged RGB (Rexture native, no re-demosaic)";
@@ -293,9 +330,12 @@ void MfsrCaptureJob::runStages(Published& published) {
     outputInfo.subsampling = rawrcam::encoding::jpeg::subsamplingLabel(mergedJpeg.output.subsampling);
     outputInfo.colorProfile = mergedJpeg.output.rendererDisplayName;
     const TonemapUiValues toneUi =
-        rawrcam::encoding::jpeg::toneParametersFrom(frozenTonemap, mergedJpeg.develop.colorRenderProfile);
+        rawrcam::encoding::jpeg::toneParametersFrom(frozenTonemap, mergedJpeg.develop.colorRenderProfile,
+                                                    mergedJpeg.develop.lookDescription,
+                                                    mergedJpeg.develop.lookDescriptionFilm);
     MultiframeStageTimings mfStages{};
     mfStages.sharpnessMs = sharpnessMs;
+    mfStages.bracketed = job->ladder != nullptr;
     mfStages.baseSelectMs = work->baseSelectMs;
     mfStages.baseSelectFrames = work->baseSelectFrames;
     using rawr::raw_multiframe_output::MultiframeOutputAdapter;
@@ -406,11 +446,19 @@ void MfsrCaptureJob::runStages(Published& published) {
         std::error_code removeError;
         std::filesystem::remove(failedPath, removeError);
         try {
-            writePostShutterRzsl(ctx.vulkan, ctx.queue0Mutex, ctx.filesDir, ctx.cfa, job->frames, job->metadata,
+            // Normal frames first: rawrReferenceIndex points among them. Bracket frames follow; they carry a non-zero
+            // optimizedStillRequestId.
+            auto frames = job->frames;
+            auto metadata = job->metadata;
+            if (job->ladder) {
+                frames.insert(frames.end(), job->ladder->frames.begin(), job->ladder->frames.end());
+                metadata.insert(metadata.end(), job->ladder->metadata.begin(), job->ladder->metadata.end());
+            }
+            writePostShutterRzsl(ctx.vulkan, ctx.queue0Mutex, ctx.filesDir, ctx.cfa, frames, metadata,
                                  sharpnessScores, replayMetadata.str());
             rawrcam::diagnostics::RuntimeTraceRecorder::instance().record(
                 rawrcam::diagnostics::RuntimeTraceStage::ZslDumpComplete, 0, 0, -1, 0, 0,
-                static_cast<uint32_t>(job->frames.size()), 0);
+                static_cast<uint32_t>(frames.size()), 0);
         } catch (const std::exception& e) {
             std::ofstream failed(failedPath, std::ios::trunc);
             failed << e.what() << '\n';
@@ -502,6 +550,10 @@ void MfsrCaptureJob::runStages(Published& published) {
             basePublished = true;
         }
 
+    // The merge sets job->ladderHeadroom (1: not bracketed): call after it.
+    const auto dngHeadroom = [&] {
+        return rawrcam::capture::multiframe::ladderDngHeadroom(job->ladderHeadroom, sceneLiftEv);
+    };
     std::optional<rawr::raw_gpu_pipeline::BurstRunResult> mergeResult;
     std::shared_ptr<rawrcam::imaging::RawSnapshot> mergedFrame;
     // project_cfa_u16 indexes black by physical position (colour order in metadata).
@@ -516,6 +568,9 @@ void MfsrCaptureJob::runStages(Published& published) {
         projection.cfa = ctx.cfa;
         projection.codeScale = rawr::raw_multiframe_output::sixteenBitCodeScale(projection.whiteLevel);
         projection.sourceIsCfaR32f = merged.cfaView != VK_NULL_HANDLE;
+        // Bracketed merge: the DNG's share of the headroom maps to the white level (anything above clips there); its
+        // BaselineExposure brings the brightness back.
+        projection.valueScale = 1.0f / dngHeadroom();
         return projection;
     };
     auto projectMerged = [&](const rawr::raw_gpu_pipeline::BurstRunResult& merged) {
@@ -562,6 +617,8 @@ void MfsrCaptureJob::runStages(Published& published) {
         jpegContext.output.appliedFccSteps = jpegContext.develop.fccSteps;
         // The develop's stage timings: without them the TIMINGS Image Processing block reads all zeros.
         rawrcam::capture::applySingleFrameDevelopTimings(jpegContext.output, *result);
+        // Use the range fitted on the GPU by the same develop instead of re-fitting the map on the CPU.
+        jpegContext.output.fittedGainMap = completed.fittedGainMap;
         outputInfo.demosaicLabel = "single-frame demosaic on the stitched merge";
         outputInfo.jpegInput = "stitched strip merge CFA";
         outputInfo.chromaDenoiseLabel = result->context && result->context->chromaDenoise
@@ -573,9 +630,10 @@ void MfsrCaptureJob::runStages(Published& published) {
                 buildExifHeader(job->referenceMetadata.flashMode == 2 /* TORCH */, flashStrobeFired(job->referenceMetadata)) +
                 buildParametersBlock(tuningView, outputInfo, toneUi, filmActual ? jpegContext.output.filmDescription : "",
                                      filmActual, mergeResult->frameCount, ctx.rawWidth, ctx.rawHeight) +
+                formatBracketSection(bracketView(*job, dngHeadroom())) +
                 buildSharpnessSection(baseFrameMode, job->pressWindowBase ? job->pressWindowScores : sharpnessScores, job->referenceIndex,
                                       static_cast<std::uint32_t>(job->frames.size()),
-                                      tuning.mergeAlgorithm == kMergeAlgorithmRexture, job->pressWindowBase);
+                                      tuning.mergeAlgorithm == kMergeAlgorithmRexture, job->pressWindowBase, job->ladder != nullptr);
             jpegContext.output.hasMultiframeTimings = mergeResult.has_value();
             jpegContext.output.multiframeTimingsBlock =
                 formatMultiframeTimings(mfStages, baseFrameMode) + formatJournalTimings(work->journalTimings) +
@@ -911,8 +969,11 @@ void MfsrCaptureJob::runStages(Published& published) {
                 LOGI("MULTIFRAME_DNG_16BIT scale=%.3f white=%.0f source=%s", projection.codeScale,
                      mergedFrame->metadata.effectiveWhiteLevel, projection.sourceIsCfaR32f ? "r32f" : "rgba16f");
                 mergedDng.reconstructedGeometry = false;
-                // HDR+ Quality is an exposure-weighted mean on the raw grid; Rexture (per-pixel weights) has no
-                // closed-form noise, keep the reference profile there.
+                // The merged DNG's NoiseProfile is measured from its own mosaic (every algorithm: the reference frame's
+                // sensor profile describes one frame, and on some devices not even that). Where the mosaic cannot be
+                // measured, HDR+ Quality (an exposure-weighted mean on the raw grid) falls back to the reference profile
+                // scaled by its closed-form noise; Rexture (per-pixel weights) has none and keeps the reference profile.
+                mergedDng.measureNoiseProfile = true;
                 if (tuning.mergeAlgorithm != kMergeAlgorithmRexture && job->metadata.size() == job->frames.size()) {
                     mergedDng.noiseVarianceScale = mergedNoiseVarianceScale(job->metadata, job->referenceIndex);
                     LOGI("MULTIFRAME_DNG_NOISE shot=%.4f read=%.4f", (*mergedDng.noiseVarianceScale)[0],
@@ -932,9 +993,10 @@ void MfsrCaptureJob::runStages(Published& published) {
                         buildParametersBlock(tuningView, outputInfo, toneUi, filmBlock, work->filmEnabled,
                                              mergeResult->frameCount, mergeResult->outputExtent.width,
                                              mergeResult->outputExtent.height) +
+                        formatBracketSection(bracketView(*job, dngHeadroom())) +
                         buildSharpnessSection(baseFrameMode, job->pressWindowBase ? job->pressWindowScores : sharpnessScores, job->referenceIndex,
                                               static_cast<std::uint32_t>(job->frames.size()),
-                                              tuning.mergeAlgorithm == kMergeAlgorithmRexture, job->pressWindowBase) +
+                                              tuning.mergeAlgorithm == kMergeAlgorithmRexture, job->pressWindowBase, job->ladder != nullptr) +
                         "\nTIMINGS (through CFA projection): " +
                         rawrcam::encoding::jpeg::formatMs1(
                             dngSubtotalMs(baseReadMs, mfStages.multiframeTotalMs(), projectMs)) +
@@ -947,6 +1009,11 @@ void MfsrCaptureJob::runStages(Published& published) {
                              : "");
                 }
                 auto context = std::move(mergedDng);
+                if (dngHeadroom() > 1.0f) {
+                    context.baselineExposureEV = context.baselineExposureEV.value_or(0.0f) + std::log2(dngHeadroom());
+                    // Editors take a black level off before the exposure lift; scaled down with the data.
+                    context.shadowScale = projection.valueScale;
+                }
                 rawrcam::capture::persistence::attachFrameRecipes(context, *mergedFrame);
                 mergedStarted = mergedWriter.start(mergedFrame, std::move(context));
                 if (!mergedStarted) {
@@ -1002,7 +1069,8 @@ void MfsrCaptureJob::runStages(Published& published) {
                 // otherwise the adapter keeps derived-only behavior.
                 rawr::raw_multiframe_output::SensorClipParams sensorClip{};
                 // Not for a quad merge: its reference is the quad frame, not the merged grid's mosaic.
-                if (!quadMerge && job->referenceIndex < job->frames.size() &&
+                // Not for a bracket either: what clipped in the reference was recovered from the short frames.
+                if (!quadMerge && job->ladderHeadroom <= 1.0f && job->referenceIndex < job->frames.size() &&
                     job->frames[job->referenceIndex].raw.view != VK_NULL_HANDLE) {
                     sensorClip.refRawView = job->frames[job->referenceIndex].raw.view;
                     sensorClip.refWidth = ctx.rawWidth;
@@ -1013,6 +1081,9 @@ void MfsrCaptureJob::runStages(Published& published) {
                     sensorClip.clipThreshold = 0.995f;
                 }
                 const auto rgbPrepBegin = std::chrono::steady_clock::now();
+                // A bracketed merge goes to the render scaled into [0, 1], so "full" still means "clipped" there; the
+                // white-balance gains below are raised by the same amount, which restores its brightness.
+                const float inputScale = 1.0f / job->ladderHeadroom;
                 if (nativeRgb) {
                     // Rexture's red / blue between their own CFA sites alias into broad false-colour bands on fine
                     // texture; prepareRgb takes their smooth colour from the sites (see SiteChromaParams).
@@ -1033,9 +1104,10 @@ void MfsrCaptureJob::runStages(Published& published) {
                             .25f * (n.offsetBySite[0] + n.offsetBySite[1] + n.offsetBySite[2] + n.offsetBySite[3]) / frames;
                     }
                     outputAdapter.prepareRgb(mergeResult->outputView, lsc.width, lsc.height, lsc.gains, sensorClip,
-                                             siteChroma);
+                                             siteChroma, inputScale);
                 } else
-                    outputAdapter.preparePackedCfa(mergeResult->outputView, lsc.width, lsc.height, lsc.gains, sensorClip);
+                    outputAdapter.preparePackedCfa(mergeResult->outputView, lsc.width, lsc.height, lsc.gains, sensorClip,
+                                                   inputScale);
                 rgbPrepMs = wallMs(rgbPrepBegin);
                 sensorClipOrApplied = outputAdapter.sensorClipOrApplied();
                 LOGI("MULTIFRAME_SENSOR_CLIP applied=%d ref=%ux%u out=%ux%u", sensorClipOrApplied ? 1 : 0,
@@ -1239,6 +1311,8 @@ void MfsrCaptureJob::runStages(Published& published) {
                 renderedContext.height = mergeResult->outputExtent.height;
                 renderedContext.presentationQuarterTurns = turns;
                 renderedContext.whiteBalanceRgb = whiteBalanceRgb;
+                for (int c = 0; c < 3; ++c) renderedContext.whiteBalanceRgb[c] *= job->ladderHeadroom;
+    renderedContext.highlightHeadroom = job->ladderHeadroom;
                 renderedContext.cameraToWorkingColumnMajor =
                     rawrcam::color::math::cameraToWorkingColumnMajor(job->referenceColor.cameraToLinearSrgbRowMajor);
                 renderedContext.tonemapParams = frozenTonemap;
@@ -1335,12 +1409,16 @@ void MfsrCaptureJob::runStages(Published& published) {
                 renderedContext.gainmapParams = uh.toGainmapParams();
                 const auto& crop = job->referenceMetadata.cameraContext;
                 // Fit the same pixels the JPEG writer will encode. Diagnostics sample the original wide map.
+                // Not tied to the merge algorithm: both Rexture and HDR+ Quality share this render path.
+                // Aspect-cropped shots keep the CPU path too: the writer crops base and map after fit,
+                // while the CPU fit runs on the cropped map.
                 const bool cropEdges = crop && (crop->cropLeft || crop->cropRight || crop->cropTop || crop->cropBottom);
+                const bool aspectCrop = mergedJpeg.output.aspectNum && mergedJpeg.output.aspectDen;
                 const uint64_t pixels = uint64_t(renderedContext.width) * renderedContext.height;
-                if (tuning.mergeAlgorithm == kMergeAlgorithmRexture && uh.enabled && uh.fullResMap &&
-                    uh.gamma == 1.f && uh.gainMapMinLog2 == 0.f && uh.gainMapMaxLog2 > 0.f &&
-                    uh.offsetSdr > 0.f && uh.offsetHdr > 0.f &&
-                    !cropEdges && !renderedContext.diagnosticsEnabled && pixels <= 13'000'000)
+                if (uh.enabled && uh.fullResMap && uh.gamma == 1.f && uh.gainMapMinLog2 == 0.f &&
+                    uh.gainMapMaxLog2 > 0.f && uh.offsetSdr > 0.f && uh.offsetHdr > 0.f &&
+                    !cropEdges && !aspectCrop && !renderedContext.diagnosticsEnabled &&
+                    pixels <= color::kGainMapFitMaxPixels)
                     renderedContext.gainMapFitParams = uh;
                 // HDR gainmap input is camera RGB: same calibrated matrix the
                 // tonemap/film path uses (never the AP1->sRGB default).
@@ -1407,8 +1485,10 @@ void MfsrCaptureJob::runStages(Published& published) {
                     mergedJpeg.output.highlightReconstructionMs = renderedDone->highlightReconstructionMs;
                     mergedJpeg.output.refinementMs = renderedDone->refinementMs;
                     mergedJpeg.output.tonemapMs = renderedDone->tonemapMs;
+                    mergedJpeg.output.lookStageMs = renderedDone->lookStageMs;
                     mergedJpeg.output.denoiseMs = renderedDone->denoiseMs;
                     mergedJpeg.output.gainmapMs = renderedDone->gainmapMs;
+                    mergedJpeg.output.gainmapFitMs = renderedDone->gainmapFitMs;
                     mergedJpeg.output.postTailMs = renderedDone->postTailMs;
                     mergedJpeg.output.captureSharpenMs = renderedDone->captureSharpenMs;
                     mergedJpeg.output.highlightStage = renderedDone->highlightStage;
@@ -1439,9 +1519,10 @@ void MfsrCaptureJob::runStages(Published& published) {
                             buildParametersBlock(tuningView, outputInfo, toneUi, filmBlock, filmActual,
                                                  mergeResult->frameCount, mergeResult->outputExtent.width,
                                                  mergeResult->outputExtent.height) +
+                            formatBracketSection(bracketView(*job, dngHeadroom())) +
                             buildSharpnessSection(baseFrameMode, job->pressWindowBase ? job->pressWindowScores : sharpnessScores, job->referenceIndex,
                                                   static_cast<std::uint32_t>(job->frames.size()),
-                                                  tuning.mergeAlgorithm == kMergeAlgorithmRexture, job->pressWindowBase);
+                                                  tuning.mergeAlgorithm == kMergeAlgorithmRexture, job->pressWindowBase, job->ladder != nullptr);
                         // mergeResult is engaged here (a run failure jumps to the
                         // outer catch); guard anyway so a future early-exit path
                         // can never emit an all-zero multiframe block.

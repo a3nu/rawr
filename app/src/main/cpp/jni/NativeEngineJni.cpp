@@ -2,6 +2,8 @@
 #include <android/log.h>
 #include <sys/system_properties.h>
 #include <tonemap/TonemapMath.h>
+#include "encoding/ProcessingParameters.h"
+#include "encoding/SoftwareName.h"
 
 #include <algorithm>
 #include <atomic>
@@ -438,9 +440,9 @@ Java_com_rawr_camera_integration_NativePreviewEngine_setPersistZslRingEnabled(JN
     rawrcam::session::setPersistZslRingEnabled(handle(h), v == JNI_TRUE);
 }
 extern "C" JNIEXPORT jint JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_prepareExperimentalMultiframe(
-    JNIEnv*, jobject, jlong h, jint maxFrames, jboolean rextureLongFrame, jboolean quadMerge) {
+    JNIEnv*, jobject, jlong h, jint maxFrames, jboolean bracket, jboolean quadMerge) {
     return static_cast<jint>(rawrcam::session::prepareExperimentalMultiframe(
-        handle(h), static_cast<uint32_t>(std::clamp(maxFrames, 2, 30)), rextureLongFrame == JNI_TRUE,
+        handle(h), static_cast<uint32_t>(std::clamp(maxFrames, 2, 30)), bracket == JNI_TRUE,
         quadMerge == JNI_TRUE));
 }
 extern "C" JNIEXPORT void JNICALL
@@ -478,6 +480,10 @@ extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreview
     JNIEnv*, jobject, jlong h, jboolean v) {
     rawrcam::session::setAePriorityDisabled(handle(h), v == JNI_TRUE);
 }
+extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setFaceDetectionEnabled(
+    JNIEnv*, jobject, jlong h, jboolean v) {
+    rawrcam::session::setFaceDetectionEnabled(handle(h), v == JNI_TRUE);
+}
 extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setAutoMinFps(JNIEnv*, jobject,
                                                                                                      jlong h, jint v) {
     rawrcam::session::setAutoMinFps(handle(h), v);
@@ -501,6 +507,14 @@ extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreview
 extern "C" JNIEXPORT void JNICALL
 Java_com_rawr_camera_integration_NativePreviewEngine_setExperimentalZeroCopy(JNIEnv*, jobject, jlong h, jboolean v) {
     rawrcam::session::setExperimentalZeroCopy(handle(h), v == JNI_TRUE);
+}
+extern "C" JNIEXPORT jint JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_preparedBracketFrameCount(
+    JNIEnv*, jobject, jlong h) {
+    return static_cast<jint>(rawrcam::session::preparedBracketFrameCount(handle(h)));
+}
+extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setRextureBracketEnabled(
+    JNIEnv*, jobject, jlong h, jboolean v) {
+    rawrcam::session::setRextureBracketEnabled(handle(h), v == JNI_TRUE);
 }
 extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setExperimentalMultiframeEnabled(
     JNIEnv*, jobject, jlong h, jboolean v) {
@@ -732,6 +746,23 @@ static void fillHighlightIntent(JNIEnv* env, rawrcam::capture::JpegCaptureReques
     jpeg.develop.highlightThreshold = std::isfinite(values[1]) ? std::clamp(values[1], 0.5f, 2.0f) : 1.0f;
     jpeg.develop.highlightCompression = std::isfinite(values[2]) ? std::clamp(values[2], 0.0f, 300.0f) : 45.0f;
 }
+// A DNG written without a JPEG has no render to describe, but it still records the look the capture was taken with
+// (the recipe's look text), so the metadata says what a render of it would apply.
+static void describeLookForDng(JNIEnv* env, rawrcam::encoding::dng::DngCaptureContext& dng, jstring captureRecipe) {
+    if (!captureRecipe) return;
+    rawrcam::jni::Json recipe(env, captureRecipe);
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        return;
+    }
+    if (!recipe.flag("lookEngine", false)) return;
+    rawrcam::encoding::ToneParameters tone;
+    tone.lookDescription = recipe.text("lookDescription");
+    if (tone.lookDescription.empty()) return;
+    tone.exposureEV = dng.captureTone ? dng.captureTone->exposureEV : 0.0f;
+    dng.imageDescription = std::string(rawrcam::encoding::kCapturedWith) + "\nSingle frame\n\nPARAMETERS\n" +
+                           rawrcam::encoding::formatLookParameters(tone, false);
+}
 // Capture sharpening travels in the capture recipe (render intent, also
 // frozen into the DNG so the Renderer starts from the captured level).
 static void fillCaptureSharpening(JNIEnv* env, rawrcam::capture::JpegCaptureRequest& jpeg, jstring captureRecipe) {
@@ -744,6 +775,8 @@ static void fillCaptureSharpening(JNIEnv* env, rawrcam::capture::JpegCaptureRequ
     jpeg.develop.captureSharpenIterations = rawrcam::jni::captureSharpenIterations(recipe);
     jpeg.develop.captureSharpenFineDetail = rawrcam::jni::captureSharpenFineDetail(recipe);
     jpeg.develop.multiframeNativeRgb = recipe.flag("rextureNativeRgb", false);
+    jpeg.develop.look = rawrcam::jni::readLook(recipe);
+    rawrcam::jni::readLookDescription(recipe, jpeg.develop);
 }
 static std::optional<tinydng_gps> captureGps(JNIEnv* env, jobject value) {
     const auto gps = rawrcam::jni::readCaptureGps(env, value);
@@ -791,6 +824,7 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_rawr_camera_integration_NativePrevie
     dng.appLensShadingCorrection = lensShadingCorrectionEnabled == JNI_TRUE;
     dng.appDistortionCorrection = distortionCorrectionEnabled == JNI_TRUE;
     freezeCaptureIntent(env, dng, captureTone, captureFilmValues, captureFilmEnums, captureFilmEnabled == JNI_TRUE);
+    describeLookForDng(env, dng, captureRecipe);
     rawrcam::capture::JpegCaptureRequest jpeg{};
     fillJpegContext(env, jpeg, jpegFd, rotation, static_cast<int64_t>(wallClockMillis),
                     static_cast<int16_t>(utcOffsetMinutes), dng.deviceMake, deviceModel, jpegDisplayName,
@@ -1001,6 +1035,23 @@ extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreview
 extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setColorRenderProfile(
     JNIEnv* env, jobject, jlong h, jint v, jstring profileId) {
     rawrcam::session::setColorRenderProfile(handle(h), static_cast<uint32_t>(std::max(v, 0)), jString(env, profileId));
+}
+extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setLookEngineEnabled(
+    JNIEnv*, jobject, jlong h, jboolean v) {
+    rawrcam::session::setLookEngineEnabled(handle(h), v == JNI_TRUE);
+}
+// Look engine look: look_controls::kCount values (tonemap/LookSpec.h) + the Look LUT's imported profile id.
+extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setLook(
+    JNIEnv* env, jobject, jlong h, jfloatArray controls, jstring lookLutId) {
+    rawrcam::tonemap_integration::LookSpec spec{};
+    if (controls) {
+        const jsize n = std::min<jsize>(env->GetArrayLength(controls),
+                                        static_cast<jsize>(rawrcam::tonemap_integration::look_controls::kCount));
+        spec.controls.resize(static_cast<size_t>(n));
+        env->GetFloatArrayRegion(controls, 0, n, spec.controls.data());
+    }
+    spec.lookLutId = jString(env, lookLutId);
+    rawrcam::session::setLook(handle(h), std::move(spec));
 }
 extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setTonemapParameters(
     JNIEnv*, jobject, jlong h, jfloat a, jfloat b, jfloat c, jfloat d, jfloat e, jfloat f, jfloat g, jfloat i,

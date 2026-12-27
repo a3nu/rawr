@@ -25,8 +25,10 @@ void applySingleFrameDevelopTimings(encoding::jpeg::JpegCaptureContext& output, 
     output.highlightReconstructionMs = completed.highlightReconstructionMs;
     output.refinementMs = completed.refinementMs;
     output.tonemapMs = completed.tonemapMs;
+    output.lookStageMs = completed.lookStageMs;
     output.denoiseMs = completed.denoiseMs;
     output.gainmapMs = completed.gainmapMs;
+    output.gainmapFitMs = completed.gainmapFitMs;
     output.postTailMs = completed.postTailMs;
     output.captureSharpenMs = completed.captureSharpenMs;
     output.highlightStage = completed.highlightStage;
@@ -60,7 +62,9 @@ void SingleFrameCaptureOutputs::resolveOutputGamut(tonemap::TonemapParams& tone,
 }
 void SingleFrameCaptureOutputs::prepare(const imaging::RawSnapshot& captured, const tonemap::TonemapParams& tone,
                                         float gain, bool filmEnabled) {
-    std::string description = encoding::kCapturedWith;
+    // A DNG-only capture keeps the description its context was given (the look text from the recipe).
+    std::string description = !jpeg_ && dng_ && !dng_->imageDescription.empty() ? dng_->imageDescription
+                                                                               : std::string(encoding::kCapturedWith);
     if (jpeg_) {
         if (captured.metadata.cameraContext) applySingleFrameCaptureMetadata(jpeg_->output, captured);
         auto frozen = tone;
@@ -152,6 +156,7 @@ bool SingleFrameCaptureOutputs::startJpeg(const SingleFrameDevelopResult& result
         jpegContext.output.ultraHdr.enabled && result.pixels.gainmapPixels && result.pixels.gainmapBytes > 0;
     bool writerAccepted = false;
     if (ultraHdr) {
+        jpegContext.output.fittedGainMap = completed.fittedGainMap;
         writerAccepted = jpegWriter_.startUltraHdr(completed.requestId, result.pixels.pixels, result.pixels.bytes,
                                                    completed.width, completed.height, result.pixels.gainmapPixels,
                                                    result.pixels.gainmapBytes, result.pixels.gainmapWidth,

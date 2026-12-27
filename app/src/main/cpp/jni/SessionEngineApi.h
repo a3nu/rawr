@@ -12,6 +12,7 @@
 #include "encoding/dng/DngCaptureContext.h"
 #include "encoding/jpeg/JpegCaptureContext.h"
 #include "monitoring/MonitoringState.h"
+#include "tonemap/LookSpec.h"
 #include "video_pipeline/VideoProcessingConfig.h"
 
 namespace rawrcam::session {
@@ -45,7 +46,7 @@ void setPreferredColorMode(EngineHandle handle, const std::string& mode) noexcep
 void setPipelineDiagnostic(EngineHandle handle, uint32_t mode) noexcept;
 void setPersistentDiagnosticsEnabled(EngineHandle handle, bool enabled) noexcept;
 void setPersistZslRingEnabled(EngineHandle handle, bool enabled) noexcept;
-uint32_t prepareExperimentalMultiframe(EngineHandle handle, uint32_t maxFrames, bool rextureLongFrame,
+uint32_t prepareExperimentalMultiframe(EngineHandle handle, uint32_t maxFrames, bool bracket,
                                        bool quadMerge = false) noexcept;
 void setFlashMode(EngineHandle handle, int mode) noexcept;
 uint64_t startPreparedMultiframeCapture(EngineHandle handle, rawrcam::encoding::dng::DngCaptureContext baseDng,
@@ -56,6 +57,8 @@ uint64_t startPreparedMultiframeCapture(EngineHandle handle, rawrcam::encoding::
 void cancelPreparedMultiframeCapture(EngineHandle handle) noexcept;
 void setInternalTraceCaptureEnabled(EngineHandle handle, bool enabled) noexcept;
 void setExperimentalZeroCopy(EngineHandle handle, bool enabled) noexcept;
+uint32_t preparedBracketFrameCount(EngineHandle handle) noexcept;
+void setRextureBracketEnabled(EngineHandle handle, bool enabled) noexcept;
 void setExperimentalMultiframeEnabled(EngineHandle handle, bool enabled) noexcept;
 void setPersistentEngineEnabled(EngineHandle handle, bool enabled) noexcept;
 void setLensShadingCorrectionEnabled(EngineHandle handle, bool enabled) noexcept;
@@ -69,6 +72,7 @@ void setLocalTone(EngineHandle handle, float shadowsEv, float highlightsEv, floa
 void setExpectedMergeFrames(EngineHandle handle, uint32_t frames) noexcept;
 void setAutoMinFps(EngineHandle handle, int fps) noexcept;
 void setAePriorityDisabled(EngineHandle handle, bool disabled) noexcept;
+void setFaceDetectionEnabled(EngineHandle handle, bool enabled) noexcept;
 bool setRecordingFps(EngineHandle handle, int fps) noexcept;
 void setPreviewForeground(EngineHandle handle, bool foreground) noexcept;
 void setUiPresentationActive(EngineHandle handle, bool active) noexcept;
@@ -109,6 +113,8 @@ void clearTapAf(EngineHandle handle, uint64_t requestId) noexcept;
 void setManualFocusNormalized(EngineHandle handle, float value, uint64_t requestId) noexcept;
 void setQuickToneNativeValue(EngineHandle handle, int target, float value) noexcept;
 void setColorRenderProfile(EngineHandle handle, uint32_t profile, std::string importedProfileId) noexcept;
+void setLookEngineEnabled(EngineHandle handle, bool enabled) noexcept;
+void setLook(EngineHandle handle, rawrcam::tonemap_integration::LookSpec spec) noexcept;
 void setTonemapParameters(EngineHandle handle, float exposureEV, float blackPointEV, float shadowLiftEV,
                           float midtoneLiftEV, float contrast, float whitePointEV, float highlightBiasEV,
                           float saturation, float vibrance) noexcept;

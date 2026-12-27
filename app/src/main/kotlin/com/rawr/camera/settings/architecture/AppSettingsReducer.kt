@@ -33,12 +33,24 @@ internal fun reduceAppSettings(
         state.withValues(state.values.copy(aePriorityDisabled = action.disabled))
     }
 
+    is SetFaceDetectionEnabled -> {
+        state.withValues(state.values.copy(faceDetectionEnabled = action.enabled))
+    }
+
     is SetRawrAeSettings -> {
         state.withValues(state.values.copy(rawrAe = action.value))
     }
 
     is SetPersistentEngineEnabled -> {
         state.withValues(state.values.copy(persistentEngineEnabled = action.enabled))
+    }
+
+    is SetLookEngineEnabled -> {
+        state.withValues(state.values.copy(lookEngineEnabled = action.enabled).withLookLibraryReady())
+    }
+
+    is SetLook -> {
+        state.withValues(state.values.copy(look = action.look))
     }
 
     is SetCustomGpuDriverEnabled -> {

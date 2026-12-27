@@ -16,6 +16,7 @@
 #include "color/DcpProfile.h"
 #include "color/UltraHdrParams.h"
 #include "tonemap/ColorRenderProfile.h"
+#include "tonemap/LookSpec.h"
 
 struct AAssetManager;
 struct AAsset;
@@ -39,6 +40,8 @@ struct RenderedStillContext {
     uint32_t height = 0;
     uint32_t presentationQuarterTurns = 0;
     std::array<float, 3> whiteBalanceRgb{1.0f, 1.0f, 1.0f};
+    // > 1: a bracketed merge holding highlights this far above sensor white (already folded into the gains).
+    float highlightHeadroom = 1.0f;
     std::array<float, 9> cameraToWorkingColumnMajor{};
     tonemap::TonemapParams tonemapParams = tonemap::TonemapPresets::NeutralBaseline().params;
     // Film simulation for stills. When enabled (and the film engine builds),
@@ -118,6 +121,13 @@ struct RenderedStillContext {
     rawrcam::tonemap_integration::ColorRenderProfile colorRenderProfile =
         rawrcam::tonemap_integration::ColorRenderProfile::RawrBase;
     std::string importedLutProfileId;
+    std::optional<tonemap_integration::LookSpec> look;  // Settings > Experimental > Look Engine; null: off
+    /** The look as it renders: with the camera profile's own tone curve for the Profile curve tonemap. */
+    std::optional<tonemap_integration::LookSpec> effectiveLook() const {
+        auto out = look;
+        if (out && dcpProfile) out->profileToneCurve = dcpProfile->toneCurve;
+        return out;
+    }
     uint32_t fccSteps = 1;
     bool diagnosticsEnabled = false;
     std::array<uint32_t, 4> diagnosticRoi{};  // Zero extent means full-frame dump.
@@ -193,10 +203,14 @@ struct RenderedStillCompletion {
     double highlightReconstructionMs = 0.0;
     double refinementMs = 0.0;
     double tonemapMs = 0.0;
+    // The look engine's Local tone + Dehaze dispatches (timestamps 12->13); 0 without the look engine.
+    double lookStageMs = 0.0;
     // Profiled wavelet denoise dispatch (timestamps 10->11) when enabled.
     double denoiseMs = 0.0;
-    // GPU gain map dispatch (timestamps 8->9) when ultraHdrEnabled.
+    // GPU gain map dispatch (timestamps 8->18) when ultraHdrEnabled; excludes the GPU fit.
     double gainmapMs = 0.0;
+    // GPU gain map fit (timestamps 18->19); zero on the CPU or legacy path.
+    double gainmapFitMs = 0.0;
     // Defringe plus the Inpaint Opposed tone tap (timestamps 16->17).
     double postTailMs = 0.0;
     double captureSharpenMs = 0.0;

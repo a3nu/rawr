@@ -121,6 +121,8 @@ internal class DrawerContext(
     val onOpenMonitoring: () -> Unit,
     val onOpenSettings: () -> Unit,
     val onOpenRenderer: () -> Unit,
+    /** Opens Rextone on the look in use. */
+    val onOpenRextone: () -> Unit = {},
     /** The slot picked in the Customize page, if any. */
     val editSlot: ControlSlot?,
     val onEditSlot: (ControlSlot?) -> Unit,
@@ -383,7 +385,8 @@ private fun LookPage(context: DrawerContext, embedded: Boolean, modifier: Modifi
         onClose = context.onClose,
         embedded = embedded,
         modifier = modifier,
-        history = context.lookHistory
+        history = context.lookHistory,
+        onOpenRextone = context.onOpenRextone
     )
 }
 
@@ -543,10 +546,13 @@ private fun QuickImagePage(quick: ViewfinderQuickState, onQuickEvent: (CaptureQu
             )
         }
     }
-    val ranges = com.rawr.camera.settings.model.AutoKeyExposure.entries
-    SegmentedRow(
-        "dynamic_range", "Dynamic range", listOf("Off", "Low", "Medium", "Strong"), quick.dynamicRange.ordinal, !quick.locked
-    ) { onQuickEvent(CaptureQuickEvent.SetDynamicRange(ranges[it])) }
+    // With the look engine on, Local tone is a switch in the look, not here.
+    if (quick.localTone == null) {
+        val ranges = com.rawr.camera.settings.model.AutoKeyExposure.entries
+        SegmentedRow(
+            "dynamic_range", "Dynamic range", listOf("Off", "Low", "Medium", "Strong"), quick.dynamicRange.ordinal, !quick.locked
+        ) { onQuickEvent(CaptureQuickEvent.SetDynamicRange(ranges[it])) }
+    }
     val levels = com.rawr.camera.settings.model.CaptureSharpeningLevel.entries
     SegmentedRow(
         "sharpening", "Capture sharpening", listOf("Off", "Low", "Med", "Sharp", "Max"),

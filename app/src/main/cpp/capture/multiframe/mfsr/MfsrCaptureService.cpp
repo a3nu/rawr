@@ -8,8 +8,14 @@
 #include <cstdio>
 #include <chrono>
 #include <cmath>
+#include <cctype>
+#include <ctime>
+#include <filesystem>
+#include <fstream>
 #include <limits>
+#include <rawr/raw_gpu_pipeline/ReplayMetadata.h>
 #include <rawr/raw_merge_rexture_gpu/BaseSelection.h>
+#include <sstream>
 #include <stdexcept>
 
 #include "capture/CaptureRequest.h"
@@ -18,6 +24,7 @@
 #include "capture/multiframe/MergeArenaEstimate.h"
 #include "capture/multiframe/CpuAlignPolicy.h"
 #include "capture/multiframe/CpuFlowAligner.h"
+#include "capture/multiframe/RzslCaptureWriter.h"
 #include "capture/multiframe/mfsr/MfsrCaptureJob.h"
 #include "capture/persistence/AcquiredRawJournal.h"
 #include "capture/persistence/CaptureJob.h"
@@ -360,6 +367,16 @@ std::uint64_t MfsrCaptureService::start(std::unique_ptr<PendingMultiframeCapture
                     restored->mergedJpeg.output.pressedAtBoottimeNs = original.mergedJpeg.output.pressedAtBoottimeNs;
                     // Not part of the journal: carried over from the live request.
                     restored->mergedJpeg.develop.multiframeNativeRgb = original.mergedJpeg.develop.multiframeNativeRgb;
+                    // The look and its description are not in the journal either: without them a restored burst
+                    // (every full-size one) renders without the look the shot was taken with.
+                    restored->mergedJpeg.develop.look = original.mergedJpeg.develop.look;
+                    restored->mergedJpeg.develop.lookDescription = original.mergedJpeg.develop.lookDescription;
+                    restored->mergedJpeg.develop.lookDescriptionFilm = original.mergedJpeg.develop.lookDescriptionFilm;
+                    // Nor are the output gamut (Display P3 option) and the photo aspect crop: a restored burst would
+                    // write sRGB at the sensor's aspect.
+                    restored->mergedJpeg.output.outputGamut = original.mergedJpeg.output.outputGamut;
+                    restored->mergedJpeg.output.aspectNum = original.mergedJpeg.output.aspectNum;
+                    restored->mergedJpeg.output.aspectDen = original.mergedJpeg.output.aspectDen;
                     MfsrCaptureJob::Context ctx{vulkan_,
                                                 queue0Mutex_,
                                                 filesDir_,
@@ -494,15 +511,15 @@ void MfsrCaptureService::spoolLoop() {
             // age. Rexture merges around it; in HDR+ Quality it is also what stands alone where a frame is gated out of a
             // moving tile. CPU-held frames (full-size bursts) have nothing on the GPU to score. Any failure keeps the
             // frozen middle reference.
-            if (!burst.cpuFrame && !burst.acquiredJournal &&
+            // A ladder capture keeps the last normal frame before its short shots (chosen at the freeze): the two
+            // are one frame apart.
+            if (!burst.ladder && !burst.cpuFrame && !burst.acquiredJournal &&
                 burst.frames.size() >= 2u && burst.frames.size() <= 32u && burst.metadata.size() == burst.frames.size() &&
                 burst.colors.size() == burst.frames.size()) {
                 try {
                     const auto begin = std::chrono::steady_clock::now();
                     std::vector<rawr::raw_gpu_pipeline::RextureFrameScorer::Score> scores;
-                    // Only the frozen normal burst defines the reference window.
-                    const auto normalCount = burst.frames.size() - burst.rextureLongFrameCount;
-                    const auto longFrames = burst.metadata.begin() + normalCount;
+                    const auto normalCount = burst.frames.size();
                     std::vector<double> times;
                     times.reserve(normalCount);
                     for (std::size_t i = 0; i < normalCount; ++i)
@@ -538,12 +555,6 @@ void MfsrCaptureService::spoolLoop() {
                         std::vector<rawr::raw_gpu_pipeline::BurstFrame> windowFrames;
                         windowIndex.clear();
                         for (std::size_t i = 0; i < normalCount; ++i) {
-                            if (!std::all_of(longFrames, burst.metadata.end(), [&](const auto& longer) {
-                                    return usableRextureLongFrame(burst.metadata[i], longer);
-                                })) {
-                                times[i] = -std::numeric_limits<double>::infinity();
-                                continue;
-                            }
                             if (press - times[i] <= rawr::raw_merge_rexture_gpu::kBaseWindowSeconds) {
                                 windowIndex.push_back(i);
                                 windowFrames.push_back(burst.frames[i]);
@@ -588,7 +599,8 @@ void MfsrCaptureService::spoolLoop() {
             }
             const auto requestId = pending->work->requestId;
             const bool live = burst.snapshot && !burst.cpuFrame && !burst.acquiredJournal && !burst.pendingBracket &&
-                              !pending->work->dumpRzslRequested;
+                              // A bracket stays live for its dump too: the journal holds the normal frames only.
+                              (!pending->work->dumpRzslRequested || burst.ladder);
             if (live) {
                 // Everything the journal header needs is copied out of the work item first. From the moment the
                 // worker is released it owns the work item and the live frames; this thread then only reads the

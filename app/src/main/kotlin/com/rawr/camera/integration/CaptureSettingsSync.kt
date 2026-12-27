@@ -23,7 +23,9 @@ internal class CaptureSettingsSync(
     private val latestSettings: () -> SettingsValues,
     private val previewCoordinator: RawPreviewCoordinator,
     private val controller: CaptureScreenController,
-    private val onCompositionSelectionsReconciled: () -> Unit = {}
+    private val onCompositionSelectionsReconciled: () -> Unit = {},
+    /** The region the phone is in, for the mains frequency guess (re-read whenever the setting is applied). */
+    private val mainsRegion: () -> String = { java.util.Locale.getDefault().country }
 ) {
     private val bindings = mutableListOf<suspend () -> Unit>()
     private var firstApplies = 0
@@ -41,6 +43,11 @@ internal class CaptureSettingsSync(
         comparing = active
         val settings = latestSettings()
         runCatching {
+            // The look engine's look: "before" is the saved look the tweaks came from.
+            if (settings.lookEngineEnabled) {
+                val shown = if (active) settings.activeSavedLook()?.look?.let { settings.effectiveLookForMode(it) } else null
+                (shown ?: settings.effectiveLookForMode()).let { previewCoordinator.setLook(it.toControls(), it.lookLutId.orEmpty()) }
+            }
             if (active) {
                 LiveTonemapState.values.value?.let { live ->
                     val contract = com.rawr.camera.model.TonemapControlContract
@@ -52,14 +59,14 @@ internal class CaptureSettingsSync(
                     ))
                 }
                 if (settings.isAgxActive()) previewCoordinator.setAgxParameters(settings.activeAgxDefaults())
-                if (settings.filmSimEnabled && !settings.isVideo) {
+                if (settings.filmOn() && !settings.isVideo) {
                     val base = settings.selectedFilmPreset()?.look
                     if (base != null) previewCoordinator.setFilmSimLook(base.toFloatArray(), base.toIntArray())
                 }
             } else {
                 LiveTonemapState.values.value?.let { previewCoordinator.setTonemapParameters(it) }
                 LiveTonemapState.agx.value?.let { previewCoordinator.setAgxParameters(it) }
-                previewCoordinator.setFilmSimLook(settings.filmSimLook.toFloatArray(), settings.filmSimLook.toIntArray())
+                previewCoordinator.setFilmSimLook(settings.filmValues().toFloatArray(), settings.filmValues().toIntArray())
             }
         }
     }
@@ -97,8 +104,10 @@ internal class CaptureSettingsSync(
             if (enabled && (!first || valid != settings.lastCompositionSelections))
                 onCompositionSelectionsReconciled()
         }
-        syncSetting({ it.antiFlicker }) {
-            previewCoordinator.setAntibandingMode(com.rawr.camera.settings.model.antibandingModeFor(it))
+        syncSetting({ it.antiFlicker to it.rawrAe.enabled }) { (flicker, rawrAeOn) ->
+            previewCoordinator.setAntibandingMode(
+                com.rawr.camera.settings.model.antibandingModeFor(flicker, rawrAeOn, mainsRegion())
+            )
         }
         syncSetting({ it.highlightProtection }) {
             previewCoordinator.setPostGainKneeWidthEv(com.rawr.camera.settings.model.postGainKneeWidthEvFor(it))
@@ -121,6 +130,7 @@ internal class CaptureSettingsSync(
             previewCoordinator.setMaxAePostGain(com.rawr.camera.settings.model.maxPostGainForId(it))
         }
         syncSetting({ it.aePriorityDisabled }) { previewCoordinator.setAePriorityDisabled(it) }
+        syncSetting({ it.faceDetectionEnabled }) { previewCoordinator.setFaceDetectionEnabled(it) }
         syncSetting({ it.rawrAe }) { previewCoordinator.setRawrAutoExposure(it) }
         syncSetting({ it.autoMinFpsId }) {
             previewCoordinator.setAutoMinFps(com.rawr.camera.settings.model.autoMinFpsForId(it))
@@ -145,7 +155,16 @@ internal class CaptureSettingsSync(
         syncSetting({ it.effectiveVideoBitDepth() }) { prewarmVideo() }
         syncSetting({ it.experimentalZeroCopyEnabled }) { previewCoordinator.setExperimentalZeroCopy(it) }
         syncSetting({ it.experimentalMultiframeEnabled }) { previewCoordinator.setExperimentalMultiframeEnabled(it) }
+        syncSetting({
+            it.experimentalMultiframeEnabled && it.multiframeRextureBracket && it.rawrAe.enabled &&
+                it.multiframeTuning.mergeAlgorithm == com.rawr.camera.settings.model.MultiframeMergeAlgorithm.Rexture
+        }) { previewCoordinator.setRextureBracketEnabled(it) }
         syncSetting({ it.persistentEngineEnabled }) { previewCoordinator.setPersistentEngineEnabled(it) }
+        // The look first, so enabling the engine builds it with the current look (native keeps it while off).
+        syncSetting({ it.effectiveLookForMode().let { l -> l.toControls().toList() to l.lookLutId.orEmpty() } }) { (controls, id) ->
+            previewCoordinator.setLook(controls.toFloatArray(), id)
+        }
+        syncSetting({ it.lookEngineEnabled }) { previewCoordinator.setLookEngineEnabled(it) }
         // Keyed on profile identity + LUT structure (tone normalized out):
         // native profile switches rebuild the tonemap engine, so tone-only
         // edits must not retrigger them (tone flows via setTonemapParameters).
@@ -153,9 +172,9 @@ internal class CaptureSettingsSync(
             previewCoordinator.setColorRenderProfile(profile, id)
         }
         // Film simulation is a photo look; the Video viewfinder must not apply it.
-        syncSetting({ it.filmSimEnabled && !it.isVideo }) { previewCoordinator.setFilmSim(it) }
+        syncSetting({ it.filmOn() && !it.isVideo }) { previewCoordinator.setFilmSim(it) }
         syncSetting({ it.viewfinderDivisor }) { previewCoordinator.setViewfinderDivisor(it) }
-        syncSetting({ it.filmSimLook }) { look ->
+        syncSetting({ it.filmValues() }) { look ->
             if (!comparing) previewCoordinator.setFilmSimLook(look.toFloatArray(), look.toIntArray())
         }
         syncSetting({ it.peakingSensitivityId }) { id ->

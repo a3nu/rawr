@@ -99,10 +99,10 @@ void setPersistentDiagnosticsEnabled(EngineHandle h, bool v) noexcept {
 void setPersistZslRingEnabled(EngineHandle h, bool v) noexcept {
     if (h) engine(h)->setPersistZslRingEnabled(v);
 }
-uint32_t prepareExperimentalMultiframe(EngineHandle h, uint32_t maxFrames, bool rextureLongFrame, bool quadMerge) noexcept {
+uint32_t prepareExperimentalMultiframe(EngineHandle h, uint32_t maxFrames, bool bracket, bool quadMerge) noexcept {
     if (!h) return 0u;
     try {
-        return engine(h)->prepareExperimentalMultiframe(maxFrames, rextureLongFrame, quadMerge);
+        return engine(h)->prepareExperimentalMultiframe(maxFrames, bracket, quadMerge);
     } catch (const std::exception& e) {
         LOGE("MULTIFRAME_PREPARATION_FAILED error=%s", e.what());
         return UINT32_MAX;
@@ -141,6 +141,12 @@ void setInternalTraceCaptureEnabled(EngineHandle h, bool v) noexcept {
 void setExperimentalZeroCopy(EngineHandle h, bool v) noexcept {
     if (h) engine(h)->setExperimentalZeroCopy(v);
 }
+uint32_t preparedBracketFrameCount(EngineHandle h) noexcept {
+    return h ? engine(h)->preparedBracketFrameCount() : 0u;
+}
+void setRextureBracketEnabled(EngineHandle h, bool v) noexcept {
+    if (h) engine(h)->setRextureBracketEnabled(v);
+}
 void setExperimentalMultiframeEnabled(EngineHandle h, bool v) noexcept {
     if (h) engine(h)->setExperimentalMultiframeEnabled(v);
 }
@@ -176,6 +182,9 @@ void setAutoMinFps(EngineHandle h, int fps) noexcept {
 }
 void setAePriorityDisabled(EngineHandle h, bool disabled) noexcept {
     if (h) engine(h)->cameraControls().setAePriorityDisabled(disabled);
+}
+void setFaceDetectionEnabled(EngineHandle h, bool enabled) noexcept {
+    if (h) engine(h)->cameraControls().setFaceDetectionEnabled(enabled);
 }
 bool setRecordingFps(EngineHandle h, int fps) noexcept { return h && engine(h)->cameraControls().setRecordingFps(fps); }
 void setPreviewForeground(EngineHandle h, bool foreground) noexcept {
@@ -316,9 +325,20 @@ void setQuickToneNativeValue(EngineHandle h, int target, float v) noexcept {
 void setColorRenderProfile(EngineHandle h, uint32_t v, std::string importedProfileId) noexcept {
     if (h) engine(h)->setColorRenderProfile(v, std::move(importedProfileId));
 }
+void setLookEngineEnabled(EngineHandle h, bool v) noexcept {
+    if (h) engine(h)->setLookEngineEnabled(v);
+}
 void setTonemapParameters(EngineHandle h, float a, float b, float c, float d, float e, float f, float g, float i,
                           float j) noexcept {
     if (h) engine(h)->setTonemapParameters(a, b, c, d, e, f, g, i, j);
+}
+void setLook(EngineHandle h, rawrcam::tonemap_integration::LookSpec spec) noexcept {
+    if (!h) return;
+    try {
+        engine(h)->setLook(std::move(spec));
+    } catch (const std::exception& e) {
+        LOGW("setLook failed: %s", e.what());
+    }
 }
 void setAgxParameters(EngineHandle h, const float* values) noexcept {
     if (h) engine(h)->setAgxParameters(values);

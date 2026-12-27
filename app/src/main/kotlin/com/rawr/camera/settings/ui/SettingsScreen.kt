@@ -99,7 +99,8 @@ fun SettingsScreen(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = if (embedded) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets,
         topBar = {
-            TopAppBar(
+            // Rextone has its own header with back and the look's name.
+            if ((state.presentation.destination as? SettingsDestination.Section)?.section != SettingsSection.Rextone) TopAppBar(
                 title = { Text(tr(destinationTitle(state.presentation.destination))) },
                 windowInsets = if (embedded) WindowInsets(0) else TopAppBarDefaults.windowInsets,
                 navigationIcon = {
@@ -143,7 +144,7 @@ fun SettingsScreen(
             ) {
             when (val destination = state.presentation.destination) {
                 SettingsDestination.Home -> {
-                    SettingsHome(dispatch, searchQuery) { searchQuery = it }
+                    SettingsHome(dispatch, searchQuery, state.values.lookEngineEnabled && state.values.isLookModified()) { searchQuery = it }
                 }
 
                 is SettingsDestination.Section -> {
@@ -203,7 +204,9 @@ private fun destinationTitle(destination: SettingsDestination): String = when (d
 }
 
 @Composable
-private fun SettingsHome(dispatch: SettingsDispatch, searchQuery: String, onSearchQueryChange: (String) -> Unit) {
+private fun SettingsHome(
+    dispatch: SettingsDispatch, searchQuery: String, lookUnsaved: Boolean, onSearchQueryChange: (String) -> Unit
+) {
     val entries =
         listOf(
             SettingsHomeEntry(SettingsSection.Image, Icons.Rounded.Tune),
@@ -232,6 +235,7 @@ private fun SettingsHome(dispatch: SettingsDispatch, searchQuery: String, onSear
                                 title = entry.section.title,
                                 leadingIcon = entry.icon,
                                 testTag = SettingsTestTags.homeEntry(entry.section.name),
+                                trailing = if (entry.section == SettingsSection.Image && lookUnsaved) ({ UnsavedMarker() }) else null,
                                 onClick = { dispatch.invoke(OpenSection(entry.section)) }
                             )
                             if (index != entries.lastIndex) SettingDivider()

@@ -52,6 +52,10 @@ struct DngCaptureContext {
     // frame's NoiseProfile (S, O), so raw developers see the merge's noise
     // rather than a single frame's.
     std::optional<std::array<double, 2>> noiseVarianceScale;
+    // Merged DNGs: write the NoiseProfile measured from the stored mosaic (DngNoiseMeasure.h) instead of the
+    // reference frame's sensor profile, which describes one frame (and on some devices not even that). The
+    // scale above and the sensor profile remain the fallback when the mosaic cannot be measured.
+    bool measureNoiseProfile = false;
     bool reconstructedGeometry = false;       // merged CFA is a synthesized output grid, not sensor-pixel geometry
     // The app's own lens-shading decision for this capture (develop setting
     // lensShadingCorrectionEnabled). It no longer gates the DNG: the stored CFA
@@ -72,5 +76,7 @@ struct DngCaptureContext {
     // Frozen photo aspect in sensor orientation; 0:0 = full frame.
     std::uint32_t aspectNum = 0;
     std::uint32_t aspectDen = 0;
+    // DNG ShadowScale, for data stored below a BaselineExposure lift. Not persisted.
+    std::optional<float> shadowScale;
 };
 }  // namespace rawrcam::encoding::dng

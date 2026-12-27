@@ -143,6 +143,9 @@ class PostDemosaicProcessor final {
     // output is outputView(); the caller applies the tap itself (the video
     // tonemap does, with the same compression and exposure gain).
     void setDeferColoroppTone(bool defer) noexcept { deferColoroppTone_ = defer; }
+    // The deferred tap, recorded after the caller has edited outputImage() in place (compute writes): from here on
+    // sdrOutputView() is the toned copy. Nothing without a deferred Inpaint Opposed record().
+    void recordDeferredColoroppTone(VkCommandBuffer cmd, float highlightCompression, float exposureGain);
     // Forwarded to the wavelet denoise (raw_denoise::DenoisePipeline::
     // setTileBoundary): lets the caller split the denoise into one GPU
     // submission per tile. Clear it after record() if it captures locals.
@@ -152,6 +155,7 @@ class PostDemosaicProcessor final {
     struct MeasuredNoise {
         float a = 0.0f, b = 0.0f, levelScale = 1.0f;
         bool valid = false;
+        float bMax = 0.0f;  // the ceiling on b / a this render used (0 = none)
     };
     [[nodiscard]] MeasuredNoise lastMeasuredNoise() noexcept {
         resolveMeasuredNoise();

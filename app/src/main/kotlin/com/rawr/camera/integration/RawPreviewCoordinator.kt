@@ -270,9 +270,15 @@ class RawPreviewCoordinator(application: Application) : AutoCloseable {
 
 
 
-    /** Frames frozen; more than maxFrames when native folded the long frames into the burst. */
-    fun prepareExperimentalMultiframe(maxFrames: Int, rextureLongFrame: Boolean, quadMerge: Boolean): Int =
-        native.prepareExperimentalMultiframe(nativeHandle, maxFrames.coerceIn(2, 30), rextureLongFrame, quadMerge)
+    /** Normal frames frozen; a bracket rides along (see preparedBracketFrameCount). */
+    fun prepareExperimentalMultiframe(maxFrames: Int, bracket: Boolean, quadMerge: Boolean): Int =
+        native.prepareExperimentalMultiframe(nativeHandle, maxFrames.coerceIn(2, 30), bracket, quadMerge)
+
+    fun preparedBracketFrameCount(): Int = native.preparedBracketFrameCount(nativeHandle)
+
+    /** Gives the frame ring room for the bracket. */
+    fun setRextureBracketEnabled(enabled: Boolean) =
+        postNative { native.setRextureBracketEnabled(nativeHandle, enabled) }
 
     fun cancelPreparedMultiframeCapture() = native.cancelPreparedMultiframeCapture(nativeHandle)
 
@@ -306,6 +312,7 @@ class RawPreviewCoordinator(application: Application) : AutoCloseable {
 
     fun setAutoMinFps(fps: Int) = postNative { native.setAutoMinFps(nativeHandle, fps) }
     fun setAePriorityDisabled(disabled: Boolean) = postNative { native.setAePriorityDisabled(nativeHandle, disabled) }
+    fun setFaceDetectionEnabled(enabled: Boolean) = postNative { native.setFaceDetectionEnabled(nativeHandle, enabled) }
     fun setRawrAutoExposure(s: com.rawr.camera.settings.model.RawrAeSettings) = postNative {
         native.setRawrAutoExposure(
             nativeHandle, s.enabled, s.nightLook.nativeId, 0, 0, 0L,
@@ -745,6 +752,10 @@ class RawPreviewCoordinator(application: Application) : AutoCloseable {
 
     fun setColorRenderProfile(profile: Int, importedLutProfileId: String?) =
         postNative { native.setColorRenderProfile(nativeHandle, profile, importedLutProfileId.orEmpty()) }
+
+    // Settings > Experimental > Rextone Engine: rebuilds the viewfinder / video tone engine (stills read the recipe).
+    fun setLookEngineEnabled(enabled: Boolean) = postNative { native.setLookEngineEnabled(nativeHandle, enabled) }
+    fun setLook(controls: FloatArray, lookLutId: String) = postNative { native.setLook(nativeHandle, controls, lookLutId) }
 
     fun setColorRenderProfile(profile: ColorRenderProfile, importedLutProfileId: String?) =
         postNative { native.setColorRenderProfile(nativeHandle, profile.nativeId, importedLutProfileId.orEmpty()) }

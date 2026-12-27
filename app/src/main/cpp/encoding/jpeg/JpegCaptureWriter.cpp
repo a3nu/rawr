@@ -411,8 +411,9 @@ bool JpegCaptureWriter::startUltraHdr(std::uint64_t requestId, const void* rgba8
     joinWorker();
     const auto* pixels = static_cast<const unsigned char*>(rgba8);
     const auto* mapPixels = static_cast<const unsigned char*>(mapRgba8);
+    const bool mapHasChromaticityPlane = mapBytes == mapRequired * 2u;
     const bool hasCaptureColor =
-        context.fittedGainMap ? context.fittedGainMap->captureColor : mapBytes == mapRequired * 2u;
+        context.fittedGainMap ? context.fittedGainMap->captureColor : mapHasChromaticityPlane;
     const int mapQuality = hasCaptureColor ? 95 : std::clamp(context.ultraHdr.gainmapQuality, 1, 100);
     try {
         worker_ = std::thread([this, requestId, pixels, width, height, mapPixels, mapWidth, mapHeight, mapQuality,
@@ -523,7 +524,10 @@ bool JpegCaptureWriter::startUltraHdr(std::uint64_t requestId, const void* rgba8
                                          "JPEG_UHDR_FIT requestId=%llu fit=%d max=%.2f base=%.2f/%.2f fitMs=%.1f mapPx=%ux%u color=%d range=%.2f/%.2f backend=%s",
                                          (unsigned long long)requestId, didFit ? 1 : 0, fittedMax,
                                          context.ultraHdr.baseShare, context.ultraHdr.baseExponent,
-                                         std::chrono::duration<double, std::milli>(fitT1 - fitT0).count(), mapWidth,
+                                         context.fittedGainMap
+                                             ? context.gainmapFitMs
+                                             : std::chrono::duration<double, std::milli>(fitT1 - fitT0).count(),
+                                         mapWidth,
                                          mapHeight, colorRestored ? 1 : 0, context.ultraHdr.gainMapMinLog2,
                                          context.ultraHdr.gainMapMaxLog2, context.fittedGainMap ? "gpu" : "cpu");
                      // Keep fitting and chromaticity restoration full-frame; crop only the final encoded map.
