@@ -53,7 +53,8 @@ fun CaptureRoute(
     val liveFlow = androidx.compose.runtime.remember(controller) {
         controller.state.map { it.liveReadouts() }.distinctUntilChanged()
     }
-    val live = liveFlow.collectAsStateWithLifecycle(controller.state.value.liveReadouts())
+    val initialLive = androidx.compose.runtime.remember(controller) { controller.state.value.liveReadouts() }
+    val live = liveFlow.collectAsStateWithLifecycle(initialLive)
     val monitor: @Composable () -> Unit = androidx.compose.runtime.remember(controller) {
         {
             val monitorFlow = androidx.compose.runtime.remember(controller) {

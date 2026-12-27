@@ -1,6 +1,7 @@
 package com.rawr.camera.mem
 
 import android.content.Context
+import androidx.core.content.edit
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -17,7 +18,7 @@ internal class PrefsMemStorage(context: Context) : MemStorage {
     private val prefs = context.applicationContext.getSharedPreferences("rawr_mem_slots", Context.MODE_PRIVATE)
     override fun read(key: String): String? = prefs.getString(key, null)
     override fun write(key: String, value: String?) {
-        prefs.edit().apply { if (value == null) remove(key) else putString(key, value) }.apply()
+        prefs.edit { if (value == null) remove(key) else putString(key, value) }
     }
 }
 

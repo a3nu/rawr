@@ -217,7 +217,7 @@ class SettingsBackupStore(
                     .put("sdk", Build.VERSION.SDK_INT)
                     .put("buildId", Build.ID)
                     .put("fingerprint", Build.FINGERPRINT)
-                    .apply { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) put("socModel", Build.SOC_MODEL) }
+                    .put("socModel", Build.SOC_MODEL)
                     .put("createdAtMs", System.currentTimeMillis())
                     .put("sections", JSONArray(sections.map { it.id } +
                         (if (settingsChosen == BackupSection.settingsSections) listOf(BackupSection.LEGACY_SETTINGS_ID) else emptyList())))

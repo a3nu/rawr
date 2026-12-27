@@ -1,6 +1,7 @@
 package com.rawr.camera.video
 
 import android.content.Context
+import androidx.core.content.edit
 import org.json.JSONObject
 
 /**
@@ -23,9 +24,9 @@ object EncoderObservations {
     /** Records the outcome of a finished recording from its native stats. */
     fun record(context: Context, maxBFrames: Int, intraFrames: Int, stats: JSONObject) {
         if (maxBFrames == 0 || intraFrames <= 1 || stats.optLong("encodedFrames") < MIN_FRAMES) return
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putBoolean(B_FRAMES, stats.optLong("bFrames") > 0)
-            .putString(CODEC, stats.optString("videoCodec"))
-            .apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+            putBoolean(B_FRAMES, stats.optLong("bFrames") > 0)
+            putString(CODEC, stats.optString("videoCodec"))
+        }
     }
 }

@@ -3,6 +3,7 @@ package com.rawr.camera.storage
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.MediaStore
+import androidx.core.net.toUri
 
 /**
  * Shared destination selection for photo and video captures.
@@ -29,7 +30,7 @@ internal data class CaptureSaveLocation(
             id.startsWith("storage.tree:") -> {
                 val tree = id.removePrefix("storage.tree:")
                 val placement = runCatching {
-                    val uri = Uri.parse(tree)
+                    val uri = tree.toUri()
                     mediaStorePlacement(uri.authority, DocumentsContract.getTreeDocumentId(uri), mediaRoots)
                 }.getOrNull()
                 if (placement != null) CaptureSaveLocation(placement.second, tree, placement.first)

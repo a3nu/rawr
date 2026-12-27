@@ -1,5 +1,6 @@
 package com.rawr.camera.renderer.library
 
+import android.annotation.SuppressLint
 import android.content.ContentUris
 import android.content.Context
 import android.database.ContentObserver
@@ -294,6 +295,8 @@ class DngLibrary private constructor(private val context: Context) {
         fun outputName(entry: DngEntry, conversion: DngConversion): String =
             "${baseName(entry.name)}_RAWR${conversion.outputMegapixels(entry)}.dng"
 
+        // The private constructor is only reached through get(), with the application context.
+        @SuppressLint("StaticFieldLeak")
         @Volatile private var instance: DngLibrary? = null
 
         fun get(context: Context): DngLibrary =

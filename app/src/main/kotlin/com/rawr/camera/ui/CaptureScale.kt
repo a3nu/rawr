@@ -1,5 +1,6 @@
 package com.rawr.camera.ui
 
+import android.annotation.SuppressLint
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -22,6 +23,9 @@ internal val LocalUserFontScale = staticCompositionLocalOf { 1f }
  * one is left alone and its spare room goes to the gaps). Font scale is capped for the same reason; [UserFontScale]
  * restores it inside the drawers.
  */
+// Keep the established configuration-dp design scale for the capture tray and viewfinder.
+// Using window-container dimensions instead could alter the layout on some inset/display-size configurations.
+@SuppressLint("ConfigurationScreenWidthHeight")
 @Composable
 internal fun CaptureScaleProvider(content: @Composable () -> Unit) {
     val system = LocalDensity.current

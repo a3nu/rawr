@@ -1,5 +1,6 @@
 package com.rawr.camera.renderer.library
 
+import android.annotation.SuppressLint
 import android.content.Context
 import androidx.core.content.edit
 import kotlinx.coroutines.CancellationException
@@ -151,6 +152,8 @@ class DngConvertQueue private constructor(private val context: Context) {
 
     companion object {
         private const val KEY = "tasks"
+        // The private constructor is only reached through get(), with the application context.
+        @SuppressLint("StaticFieldLeak")
         @Volatile private var instance: DngConvertQueue? = null
         fun get(context: Context): DngConvertQueue =
             instance ?: synchronized(this) { instance ?: DngConvertQueue(context.applicationContext).also { instance = it } }

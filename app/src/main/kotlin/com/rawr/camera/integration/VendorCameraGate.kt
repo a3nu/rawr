@@ -1,5 +1,6 @@
 package com.rawr.camera.integration
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.SystemClock
@@ -189,6 +190,8 @@ internal class VivoFullSizeGate(
         }
 
         companion object {
+            // The vendor-specific feature is optional; open() returns null when the framework is unavailable.
+            @SuppressLint("PrivateApi")
             fun open(): ReflectionStore? = try {
                 val api = Class.forName("android.hardware.vivocamera.VivoCameraManager")
                 ReflectionStore(
@@ -210,13 +213,17 @@ internal class VivoFullSizeGate(
             else -> intArrayOf(prefs.getInt(PID, 0), prefs.getInt(PREVIOUS, 0))
         }
 
-        // commit(): the process may die right after the change.
+        // Keep explicit synchronous commits: recovery must be journaled before changing vendor state,
+        // even if the process dies immediately afterwards. The asynchronous KTX default is unsuitable.
+        @SuppressLint("ApplySharedPref", "UseKtx")
         override fun write(pid: Int, previous: Int, previousVcf: Int?) {
             prefs.edit().clear().putInt(PID, pid).putInt(PREVIOUS, previous)
                 .apply { if (previousVcf != null) putInt(PREVIOUS_VCF, previousVcf) }
                 .commit()
         }
 
+        // Persist removal of the recovery record immediately after restoration.
+        @SuppressLint("ApplySharedPref", "UseKtx")
         override fun clear() {
             prefs.edit().clear().commit()
         }

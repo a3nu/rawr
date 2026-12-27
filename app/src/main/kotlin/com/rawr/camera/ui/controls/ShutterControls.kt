@@ -25,6 +25,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -135,7 +136,7 @@ internal fun Shutter(
     // show a spinner through the whole exposure and flash the ring.
     val exposing = longExposure.active
     var exposureProgress by remember(longExposure.startMs, longExposure.activeNs) {
-        mutableStateOf(longExposure.progressAt(android.os.SystemClock.uptimeMillis()))
+        mutableFloatStateOf(longExposure.progressAt(android.os.SystemClock.uptimeMillis()))
     }
     if (exposing && !longExposure.waiting) {
         LaunchedEffect(longExposure.startMs, longExposure.activeNs) {

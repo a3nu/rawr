@@ -3,6 +3,7 @@ package com.rawr.camera.renderer
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -55,6 +56,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.rawr.camera.renderer.library.DngConversion
 import com.rawr.camera.renderer.library.DngConvertQueue
@@ -192,7 +194,12 @@ internal fun RendererLibrary(
             ) {
                 if (access != MediaAccess.Full) item(key = "access") {
                     AccessCard(access) {
-                        permission.launch(arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED))
+                        val requested = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                            arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+                        } else {
+                            arrayOf(Manifest.permission.READ_MEDIA_IMAGES)
+                        }
+                        permission.launch(requested)
                     }
                 }
                 if (tab.showsJobs) items(jobs, key = { "job_${it.id}" }) { job ->
@@ -203,7 +210,7 @@ internal fun RendererLibrary(
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         SortMenu(sort) {
                             sort = it
-                            prefs.edit().putString("sort", it.name).apply()
+                            prefs.edit { putString("sort", it.name) }
                         }
                         Spacer(Modifier.weight(1f))
                         if (tab == LibraryTab.HighRes && visible.isNotEmpty()) TextButton(onClick = {
@@ -255,7 +262,8 @@ private fun mediaAccess(context: android.content.Context): MediaAccess {
     fun granted(p: String) = ContextCompat.checkSelfPermission(context, p) == PackageManager.PERMISSION_GRANTED
     return when {
         granted(Manifest.permission.READ_MEDIA_IMAGES) -> MediaAccess.Full
-        granted(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) -> MediaAccess.Partial
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+            granted(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) -> MediaAccess.Partial
         else -> MediaAccess.None
     }
 }

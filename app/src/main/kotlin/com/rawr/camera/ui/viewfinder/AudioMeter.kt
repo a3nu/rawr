@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -83,7 +84,7 @@ internal fun AudioMeter(input: VideoAudioInput, recording: Boolean, modifier: Mo
     LaunchedEffect(active, input.gainDb, input.lowCutHz) { active.setProcessing(input.gainDb, input.lowCutHz) }
     val channels = remember { arrayOf(ChannelBallistics(), ChannelBallistics()) }
     var frame by remember { mutableLongStateOf(0L) }
-    var channelCount by remember { mutableStateOf(2) }
+    var channelCount by remember { mutableIntStateOf(2) }
     var seenClips by remember { mutableLongStateOf(-1L) }
     var clipLatched by remember { mutableStateOf(false) }
     // Each take starts with a clear lamp; it then reports clipping within that take.

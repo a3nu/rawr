@@ -1,6 +1,7 @@
 package com.rawr.camera.i18n
 
 import android.content.Context
+import androidx.core.content.edit
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -60,7 +61,7 @@ object I18n {
 
     fun select(context: Context, code: String) {
         val app = context.applicationContext
-        prefs(app).edit().putString(KEY_LANGUAGE, code).apply()
+        prefs(app).edit { putString(KEY_LANGUAGE, code) }
         load(app, code)
     }
 

@@ -102,16 +102,16 @@ internal class SlotEditing(val selected: ControlSlot?, val onSelect: (ControlSlo
 
 /** What fills [slot]: its element, or while customizing an empty frame to pick it by. */
 @Composable
-internal fun TraySlot(context: ElementContext, slot: ControlSlot, editing: SlotEditing?, size: Modifier) {
+internal fun TraySlot(context: ElementContext, slot: ControlSlot, editing: SlotEditing?, modifier: Modifier) {
     val arrangement = context.quick.arrangement
     // Minimal leaves the lenses, the shutter, the gallery and Photo/Video, also while customizing (it has no slots to edit).
     val element = if (arrangement.minimal) null else arrangement.slots(context.state.captureMode)[slot]
     if (editing != null) {
-        EditableSlot(slot, element, context, editing.selected == slot, size) { editing.onSelect(slot) }
+        EditableSlot(slot, element, context, editing.selected == slot, modifier) { editing.onSelect(slot) }
     } else if (element != null) {
-        ElementButton(element, context, size)
+        ElementButton(element, context, modifier)
     } else if (isPhotoFnSlot(context, slot)) {
-        FnShortcutPlaceholder(context, slot, size)
+        FnShortcutPlaceholder(context, slot, modifier)
     }
 }
 

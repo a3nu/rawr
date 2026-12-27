@@ -1,6 +1,7 @@
 package com.rawr.camera.settings.ui
 
 import android.graphics.Bitmap
+import androidx.core.graphics.scale
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -381,7 +382,7 @@ private fun RextoneSheet(stage: RextoneStageState, values: SettingsValues, onPic
             val (id, frame) = shown
             val tile = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                 val scale = 480f / maxOf(frame.width, frame.height)
-                if (scale >= 1f) frame else Bitmap.createScaledBitmap(frame, (frame.width * scale).toInt().coerceAtLeast(1), (frame.height * scale).toInt().coerceAtLeast(1), true)
+                if (scale >= 1f) frame else frame.scale((frame.width * scale).toInt().coerceAtLeast(1), (frame.height * scale).toInt().coerceAtLeast(1), filter = true)
             }
             tiles[id] = tile
         }
@@ -649,7 +650,7 @@ private fun ChangedDot() {
 
 /** A full-width outlined button with a plus, for adding a file. */
 @Composable
-private fun RextoneImportButton(label: String, testTag: String, onClick: () -> Unit, modifier: Modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), showPlus: Boolean = true) {
+private fun RextoneImportButton(label: String, testTag: String, onClick: () -> Unit, modifier: Modifier, showPlus: Boolean = true) {
     Row(
         modifier.height(40.dp).clip(RoundedCornerShape(9.dp))
             .border(1.dp, CaptureColors.Accent.copy(alpha = .6f), RoundedCornerShape(9.dp))
@@ -784,7 +785,7 @@ internal fun RextoneTabContent(tab: RextoneTab, state: SettingsUiState, dispatch
                             } else DropdownChoiceRow("Technical LUT", look.technicalLutId ?: "", technicalLuts, { lutName(it) },
                                 testTag = tag("technical_lut")) { set(look.copy(technicalLutId = it)) }
                             luts.firstOrNull { it.id == look.technicalLutId && it.id in technicalLuts }?.let { lut -> TechnicalLutSpaces(lut, dispatch, ::tag) }
-                            RextoneImportButton("Import .cube LUT", tag("technical_lut_import"), { importLut(true) })
+                            RextoneImportButton("Import .cube LUT", tag("technical_lut_import"), { importLut(true) }, Modifier.fillMaxWidth().padding(vertical = 8.dp))
                         }
                         LookTonemap.AgX -> {
                             DropdownChoiceRow("Variation", v.regularAgxPreset(), AgxPreset.entries, { it.lookLabel },
@@ -832,7 +833,7 @@ internal fun RextoneTabContent(tab: RextoneTab, state: SettingsUiState, dispatch
                                     testTag = tag("curve_preserve")) { set(look.copy(curvePreserve = it)) }
                             }
                             SettingDivider()
-                            RextoneImportButton("Edit curve", tag("curve_edit"), onEditBase, showPlus = false)
+                            RextoneImportButton("Edit curve", tag("curve_edit"), onEditBase, Modifier.fillMaxWidth().padding(vertical = 8.dp), showPlus = false)
                         }
                         LookTonemap.ProfileCurve -> ProfileCurveRows(look, ::set)
                         LookTonemap.Ntrl -> Unit
@@ -946,7 +947,7 @@ internal fun RextoneTabContent(tab: RextoneTab, state: SettingsUiState, dispatch
                 SettingsGroup(title = "Grading curves", description = "Luminance, red, green and blue curves in stops of scene light, applied before the tonemap.") {
                     val edited = listOf("Luminance", "Red", "Green", "Blue").filterIndexed { i, _ -> !look.curves.channel(i).all { it.x == it.y } }
                     SettingsRow("Edited", if (edited.isEmpty()) "No curve changed" else edited.joinToString(", "), testTag = tag("curves_summary"))
-                    RextoneImportButton("Edit curves", tag("curves_edit"), onEditCurves, showPlus = false)
+                    RextoneImportButton("Edit curves", tag("curves_edit"), onEditCurves, Modifier.fillMaxWidth().padding(vertical = 8.dp), showPlus = false)
                 }
             }
             RextoneTab.Film -> RextoneFilmContent(state, dispatch, filmPart, filmDetail, onFilmPart, onFilmDetail)
@@ -954,7 +955,7 @@ internal fun RextoneTabContent(tab: RextoneTab, state: SettingsUiState, dispatch
                 SettingsGroup(title = "Look LUT") {
                     DropdownChoiceRow("Look LUT", look.lookLutId ?: "", listOf("") + screenLuts, { lutName(it) },
                         testTag = tag("look_lut")) { set(look.copy(lookLutId = it.ifEmpty { null })) }
-                    RextoneImportButton("Import .cube LUT", tag("look_lut_import"), { importLut(false) })
+                    RextoneImportButton("Import .cube LUT", tag("look_lut_import"), { importLut(false) }, Modifier.fillMaxWidth().padding(vertical = 8.dp))
                     if (look.lookLutId != null) {
                         slider("Strength", look.lookLutStrength * 100f, 0f, 100f, 0.5f, 1, 100f, " %", tag("look_lut_strength")) {
                             set(look.copy(lookLutStrength = it / 100f))
