@@ -22,6 +22,21 @@ This fork focuses on still photography only. Upstream video code and changes are
 when integrated, but video recording and related workflows are not tested or actively supported
 by RAWR Frame. For video use, prefer the original RAWR project.
 
+## What's new in v0.3.4
+
+- Manual ISO and shutter speed adjustment in Default, 1/3-stop, 1/2-stop
+  or full-stop increments, without rounding existing MEM or auto-exposure values.
+- MEM compatibility with the experimental Rextone Engine, including unsaved
+  look adjustments and restoration on MEM OFF.
+- Upstream imaging updates: experimental Rexture bracketing, measured merged
+  DNG noise profiles, improved chroma denoising, per-lens colour matrix selection
+  and GPU Ultra HDR gain-map fitting.
+- Face detection and mains-aware auto anti-flicker settings, plus autofocus
+  reticle fading that respects RAWR Frame's composition viewfinder.
+
+Rextone Engine and Rexture bracketing are opt-in experimental upstream features.
+See the [v0.3.4 release notes](docs/releases/v0.3.4.md) for more details.
+
 ## Oppo Find X9 Ultra
 
 - Calibrated 14mm ultrawide distortion correction for both 12.5 MP and 50 MP
@@ -83,31 +98,39 @@ by RAWR Frame. For video use, prefer the original RAWR project.
 
 ## Memory Recall (MEM)
 
-- Assign MEM to Fn1 or Fn2 in Display & Controls.
+- Assign MEM to Fn1 or Fn2 in Display & Control.
 - Tap to cycle through saved memory slots and OFF.
 - Long-press to save, overwrite, rename or delete memory slots.
 - Supports up to five slots with custom names of up to eight characters.
-- Retains upstream photo-setting recall behaviour. Composition and multiframe
-  settings are independent. Changing physical lenses may reset exposure
-  settings; recalling a slot does not continuously enforce its saved values.
+- Recalls the selected Rextone library look when the experimental engine is on;
+  unsaved look adjustments are retained in the slot, and MEM OFF restores the
+  look used before recall. Existing legacy slots remain compatible. If a look
+  requires the other rendering engine, MEM restores the supported camera
+  settings and reports the mismatch without switching engines automatically.
+- Composition, multiframe and exposure-step preferences are independent of MEM.
+  Changing physical lenses may reset exposure settings; recalling a slot does
+  not continuously enforce its saved values.
 
 ## How to use
 
-1. In **Settings → Display & Controls → Aspect ratio**, configure up to three aspect presets.
+1. In **Settings → Display & Control → Aspect ratio**, configure up to three aspect presets.
    Drag to reorder, uncheck to temporarily disable, or tap a preset to edit it.
    Tap the Aspect Ratio shortcut to cycle through Native and enabled presets.
 2. Long-press a lens button, enable **Composition crop**, and configure its crop presets
    and labels. Double-tap the active lens to cycle through native 1× and enabled presets.
    On grouped lenses, a single tap on the active lens opens its variants.
-3. In **Display & Controls**, configure Fn1/Fn2 shortcuts, electronic level style,
+3. In **Display & Control**, configure Fn1/Fn2 shortcuts, electronic level style,
    framelines, grid alignment and optional per-lens composition memory.
    The selected global aspect persists across lens changes and relaunches.
 4. Long-press a shortcut to open its relevant settings. Assigning a function already
    placed elsewhere in the capture layout swaps the two controls.
-5. In **Display & Controls**, select OVF or EVF and configure Screen Brightness Boost.
+5. In **Display & Control**, select OVF or EVF and configure Screen Brightness Boost.
    Assign either function to an Fn shortcut for quick access. EVF follows the active
    aspect ratio and crop preset without changing RAW acquisition.
 6. In **JPEG** settings, use **Crop JPEG to framelines** (on by default) to control JPEG cropping.
+7. In **Display & Control → Exposure controls → Exposure step**, choose the manual
+   ISO and shutter adjustment increments. Default preserves the original behaviour;
+   the slowest shutter in Auto Exposure and recalled MEM values remain independent.
 
 | Photo output | JPEG cropping on | JPEG cropping off |
 | --- | --- | --- |
