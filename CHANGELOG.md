@@ -3,7 +3,7 @@
 RAWR Frame versions, newest first. Add a short entry here with each user-visible change; details go in
 `docs/releases/`. Signed APKs are on [GitHub Releases](https://github.com/a3nu/rawr/releases).
 
-## 0.3.6.1 (not yet released as a signed APK)
+## 0.3.6.1
 
 - Quick successive presses no longer fall back to a single frame.
 - Recovered bursts keep their look, Rexture colour setting and camera level.
