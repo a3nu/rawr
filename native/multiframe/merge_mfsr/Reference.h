@@ -1,6 +1,7 @@
 #pragma once
 #include "Noise.h"
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -50,8 +51,11 @@ struct Alignment { std::vector<Frame> frames; size_t anchor{}; };
 struct Decision { Scale scale=Scale::Native; size_t usable{}; float effective{},coverage{}; };
 // Call before outputSize; benchmarks may explicitly force a scale for comparison.
 Decision assess(const Alignment& aligned, Scale requested);
+// Frames register independently on up to `threads` threads (0 picks from the CPU, at most 6);
+// the result does not depend on the count. A set `cancel` returns false and publishes nothing.
 bool alignBurst(Size input, Bayer cfa, std::span<const Frame> frames, Alignment& result,
-                size_t preferred = 0, Geometry geometry = {});
+                size_t preferred = 0, Geometry geometry = {},
+                const std::atomic<bool>* cancel = nullptr, unsigned threads = 0);
 bool eligible(Size input);
 Size outputSize(Size input, Scale scale);
 // Small host fixtures bypass the camera size policy. Caller supplies an output row.

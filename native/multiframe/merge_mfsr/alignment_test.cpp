@@ -110,8 +110,32 @@ void registration(Bayer phase,bool moving=false,float shear=0) {
         benchmark(a,Scale::Double);
     }
 }
+// Exact equality on purpose: the thread count must not change a single bit.
+bool same(const Alignment& x,const Alignment& y) {
+    if(x.anchor!=y.anchor || x.frames.size()!=y.frames.size()) return false;
+    for(size_t i=0;i<x.frames.size();++i) {
+        const Frame &p=x.frames[i],&q=y.frames[i];
+        if(p.dx!=q.dx || p.dy!=q.dy || p.quality!=q.quality || p.sharpness!=q.sharpness ||
+           p.mesh.columns!=q.mesh.columns || p.mesh.rows!=q.mesh.rows ||
+           !std::equal(p.mesh.residual.begin(),p.mesh.residual.end(),q.mesh.residual.begin(),q.mesh.residual.end(),
+                       [](Offset u,Offset v) { return u.x==v.x && u.y==v.y; })) return false;
+    }
+    return true;
+}
+void threading() {
+    Burst b(Bayer::RGGB,true,.012f,16);
+    std::fill(b.data[5].begin(),b.data[5].end(),.4f);
+    Alignment serial,threaded;
+    require(alignBurst(size,Bayer::RGGB,b.frames,serial,0,{},nullptr,1) && !serial.frames[5].quality,"serial");
+    for(unsigned n:{0u,2u,5u,64u})
+        require(alignBurst(size,Bayer::RGGB,b.frames,threaded,0,{},nullptr,n) && same(serial,threaded),"threads");
+    std::atomic<bool> cancel{true};
+    Alignment untouched;
+    require(!alignBurst(size,Bayer::RGGB,b.frames,untouched,0,{},&cancel) && untouched.frames.empty(),"cancel");
+}
 }
 int main() {
+    threading();
     for(int i=0;i<4;++i) registration(Bayer(i));
     registration(Bayer::RGGB,true);
     registration(Bayer::RGGB,false,.012f);

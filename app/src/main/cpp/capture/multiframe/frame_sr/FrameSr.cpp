@@ -73,8 +73,8 @@ Status run(const Request& r,Result& result) {
     const double prepared=now();
     out.prepareMs=float(prepared-started);
     Alignment aligned;
-    if(!alignBurst(roi,phase,frames,aligned,0,{r.equivalentMm,1,{int(first.width),int(first.height)}}))
-        return Status::Failed;
+    if(!alignBurst(roi,phase,frames,aligned,0,{r.equivalentMm,1,{int(first.width),int(first.height)}},r.cancel))
+        return stopped(r)?Status::Cancelled:Status::Failed;
     auto info=assess(aligned,scale);
     const double registered=now();
     out.alignMs=float(registered-prepared);

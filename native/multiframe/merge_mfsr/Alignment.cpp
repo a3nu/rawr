@@ -2,7 +2,10 @@
 #include "Pair.h"
 #include <algorithm>
 #include <cmath>
+#include <exception>
 #include <limits>
+#include <mutex>
+#include <thread>
 
 namespace rawr::mfsr {
 double focalPixels(Size s,Geometry g) {
@@ -261,7 +264,8 @@ Offset Mesh::at(float x,float y) const {
     };
     return mix(line(int(y)),line(std::min(int(y)+1,rows-1)),y-int(y));
 }
-bool alignBurst(Size s,Bayer phase,std::span<const Frame> frames,Alignment& out,size_t preferred,Geometry geometry) {
+bool alignBurst(Size s,Bayer phase,std::span<const Frame> frames,Alignment& out,size_t preferred,Geometry geometry,
+                const std::atomic<bool>* cancel,unsigned threads) {
     if(s.w<48 || s.h<48 || int64_t(s.w)*s.h>16000000 || unsigned(phase)>3 ||
        frames.size()<minFrames || frames.size()>maxFrames || preferred>=frames.size()) return false;
     Alignment result;
@@ -277,9 +281,33 @@ bool alignBurst(Size s,Bayer phase,std::span<const Frame> frames,Alignment& out,
     if(result.anchor==a.size()) return false;
     auto ref=makePyramid(s,phase,a[result.anchor]);
     const int radius=searchRadius(s,geometry,1<<ref.size(),{ref.back().w,ref.back().h});
-    for(size_t i=0;i<a.size();++i)
-        if(i!=result.anchor && a[i].quality && !estimate(ref,makePyramid(s,phase,a[i]),a[i],radius))
-            a[i].quality=0;
+    // Each worker owns one frame at a time and only reads the reference pyramid.
+    auto stopped=[&]{ return cancel && cancel->load(std::memory_order_relaxed); };
+    std::atomic<size_t> next{0};
+    std::exception_ptr failure;
+    std::mutex failureLock;
+    auto work=[&]{
+        try {
+            for(size_t i;!stopped() && (i=next.fetch_add(1))<a.size();)
+                if(i!=result.anchor && a[i].quality && !estimate(ref,makePyramid(s,phase,a[i]),a[i],radius))
+                    a[i].quality=0;
+        } catch(...) {
+            std::lock_guard guard(failureLock);
+            if(!failure) failure=std::current_exception();
+            next=a.size();
+        }
+    };
+    if(!threads) threads=std::clamp(std::thread::hardware_concurrency(),1u,6u);
+    std::vector<std::thread> workers;
+    workers.reserve(std::min<size_t>(threads,a.size())-1);
+    // A thread which cannot start only costs speed: the caller takes its share.
+    try {
+        while(workers.size()<workers.capacity()) workers.emplace_back(work);
+    } catch(...) {}
+    work();
+    for(auto& t:workers) t.join();
+    if(failure) std::rethrow_exception(failure);
+    if(stopped()) return false;
     // Relative sharpness from matched-scale green gradients. A global score
     // is a soft prior only; it cannot identify an entirely blurred burst.
     std::vector<double> scores(a.size());
