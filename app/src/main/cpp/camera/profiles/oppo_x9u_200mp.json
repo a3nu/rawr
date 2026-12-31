@@ -2,7 +2,7 @@
   "id": "oppo_x9u_200mp",
   "schema": 2,
   "name": "OPPO X9U - 200 MP (requires root + patched lib)",
-  "version": 2,
+  "version": 3,
   "pickerOrder": 40,
   "match": {
     "models": [
@@ -34,6 +34,7 @@
         "defaults": "minimal"
       },
       "image": {
+        "superResolution": false,
         "distortion": {
           "model": "rational",
           "width": 4096,
@@ -78,6 +79,9 @@
       },
       "request": {
         "defaults": "minimal"
+      },
+      "image": {
+        "superResolution": false
       }
     },
     {
@@ -160,6 +164,9 @@
       },
       "request": {
         "defaults": "minimal"
+      },
+      "image": {
+        "superResolution": false
       }
     },
     {
@@ -242,6 +249,9 @@
       },
       "request": {
         "defaults": "minimal"
+      },
+      "image": {
+        "superResolution": false
       }
     }
   ],

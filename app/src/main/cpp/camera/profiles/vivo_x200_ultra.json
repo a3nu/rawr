@@ -2,7 +2,7 @@
   "id": "vivo_x200_ultra",
   "schema": 2,
   "name": "vivo X200 Ultra",
-  "version": 1,
+  "version": 2,
   "match": {
     "models": ["V2454A", "V2454", "V2454DA"],
     "verifiedModels": ["V2454DA"],
@@ -313,6 +313,7 @@
       },
       "vendorKeys": [],
       "image": {
+        "superResolution": true,
         "levels": {
           "static": false,
           "black": [0, 0, 0, 0],

@@ -13,6 +13,8 @@ object CaptureTestTags {
     const val VIEWFINDER = "capture_viewfinder"
     const val COMPOSITION_FRAMELINES = "capture_composition_framelines"
     const val LEVEL_METER = "capture_level_meter"
+    const val MFSR_STATUS = "capture_mfsr_status"
+    const val MFSR_GUIDE = "capture_mfsr_guide"
     const val DCP_PROFILE = "capture_dcp_profile"
     fun dcpOption(file: String?): String = "capture_dcp_${file ?: "default"}"
     const val SHUTTER = "capture_shutter"

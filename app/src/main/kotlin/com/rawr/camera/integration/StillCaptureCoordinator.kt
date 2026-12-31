@@ -15,6 +15,8 @@ import com.rawr.camera.settings.model.MultiframeMergeAlgorithm
 import com.rawr.camera.settings.model.SettingsValues
 import com.rawr.camera.settings.model.StillPath
 import com.rawr.camera.settings.model.describeFilm
+import com.rawr.camera.settings.model.mfsrSelected
+import com.rawr.camera.settings.model.withMergeForLens
 import com.rawr.camera.settings.model.resolve
 import com.rawr.camera.settings.model.toModesArray
 import com.rawr.camera.settings.model.toStrengthsArray
@@ -37,7 +39,8 @@ class StillCaptureCoordinator(
     private val onJpegPublished: (Uri) -> Unit = {},
     private val onDngPublished: () -> Unit = {},
     private val gpsSnapshot: () -> com.rawr.camera.location.CaptureGps?,
-    private val levelSnapshot: () -> CaptureLevel? = { null }
+    private val levelSnapshot: () -> CaptureLevel? = { null },
+    handMotion: HandMotion = HandMotion(application)
 ) {
     data class CompletionEvent(val requestId: Long, val artifact: Artifact, val success: Boolean, val jpegRequested: Boolean = false,
                                 val filmFallbackMemory: Boolean = false, val dngFailed: Boolean = false) {
@@ -57,6 +60,7 @@ class StillCaptureCoordinator(
     )
 
     private val outputs = StillOutputStore(application)
+    private val mfsrCollector = MfsrCollector(preview, handMotion)
     private val artifactExporter = ArtifactDiagnosticExporter(application)
 
     private data class ArtifactRequest(
@@ -106,6 +110,7 @@ class StillCaptureCoordinator(
         StillProcessingService.acquire(application, this)
         // lookResolved: with the look engine on, the profile fields carry the look's tonemap.
         val snapshot = settings().copy(dngEnabled = format.dng, jpegEnabled = format.jpeg).lookResolved()
+            .withMergeForLens(DeviceLensDefaults.lenses)
         val releaseAssets = com.rawr.camera.settings.preferences.CaptureLutPins.acquire(
             snapshot.userLutProfiles.firstOrNull { it.id == snapshot.selectedUserLutProfileId })
         queuedInputs.add(CaptureInput(snapshot, CaptureTime.snapshot(), releaseAssets,
@@ -212,18 +217,19 @@ class StillCaptureCoordinator(
         val multiframeFrames =
             if (current.experimentalMultiframeEnabled) {
                 val tuning = current.multiframeTuning
+                if (current.mfsrSelected) mfsrCollector.prepare(current.mfsr)
                 // With the flash on, native takes a burst of flash-lit frames instead of the ring's unlit ones
                 // (and returns 0 if that fails, which falls back to a single flash still below).
-                preview.prepareExperimentalMultiframe(
+                else preview.prepareExperimentalMultiframe(
                     tuning.maxFrames,
                     current.multiframeRextureBracket && tuning.mergeAlgorithm == MultiframeMergeAlgorithm.Rexture,
                     current.multiframeQuadMerge && tuning.mergeAlgorithm == MultiframeMergeAlgorithm.Rexture
-                ).also { frames ->
-                    check(frames >= 0) { "Full-resolution acquisition failed; no replacement capture was submitted" }
-                }.coerceAtMost(30)
+                )
             } else {
                 0
-            }
+            }.also { frames ->
+                check(frames >= 0) { "Full-resolution acquisition failed; no replacement capture was submitted" }
+            }.coerceAtMost(30)
         if (BuildConfig.DEBUG) Log.i(TAG, "CAPTURE_TIMING stage=acquire event=end token=${input.requestedAtNs} frames=$multiframeFrames " +
             "wallMs=${(android.os.SystemClock.elapsedRealtimeNanos() - acquireStartedNs) / 1e6}")
         // Device binding for ordinary correction only; never persist the hash.
@@ -231,6 +237,8 @@ class StillCaptureCoordinator(
             com.rawr.camera.settings.model.HotPixelCorrection.Off)
             runCatching { HotPixelCalibration.device(application) }.getOrNull() else null
         val multiframe = multiframeFrames >= 2
+        // A single photo in MFSR's place keeps the framing its scale promised.
+        val scaleFactor100 = if (current.mfsrSelected) current.mfsr.scale.factor100 else 100
         val namedFrames = multiframeFrames
         val bracketFrames = if (multiframe) preview.preparedBracketFrameCount() else 0
         if (current.experimentalMultiframeEnabled && !multiframe) {
@@ -353,6 +361,7 @@ class StillCaptureCoordinator(
                     jpegDisplayName = jpegDisplayName,
                     dumpRzslRequested = zslPersistRequested,
                     multiframeTuning = current.multiframeTuning,
+                    mfsr = current.mfsr,
                     multiframeBaseFrameMode = current.multiframeBaseFrameMode,
                     // One denoise switch (Image > Denoise) covers single frames, merges and video.
                     multiframeChromaDenoise = current.photoDenoise is com.rawr.camera.settings.model.DenoiseConfig.Wavelet,
@@ -400,8 +409,8 @@ class StillCaptureCoordinator(
                     wallClockMillis = now,
                     gps = input.gps,
                     level = input.level,
-                    compositionFactor100 = input.compositionFactor100,
-                    jpegCompositionFactor100 = if (input.settings.jpegCompositionCrop) input.compositionFactor100 else 100,
+                    compositionFactor100 = maxOf(input.compositionFactor100, scaleFactor100),
+                    jpegCompositionFactor100 = maxOf(if (input.settings.jpegCompositionCrop) input.compositionFactor100 else 100, scaleFactor100),
                     aspectNum = input.photoAspect.num,
                     aspectDen = input.photoAspect.den,
                     jpegAspectNum = if (input.settings.jpegCompositionCrop) input.photoAspect.num else 0,

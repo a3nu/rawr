@@ -122,7 +122,9 @@ internal class CaptureSettingsSync(
         // The next photo's merged frame count: the viewfinder's noise limit
         // on the local tone lift matches the still's.
         syncSetting({
-            if (!it.isVideo && it.experimentalMultiframeEnabled)
+            if (!it.isVideo && it.mfsrActive(DeviceLensDefaults.lenses))
+                if (it.mfsr.autoFrames) com.rawr.camera.settings.model.MfsrSettings.DEFAULT_FRAMES else it.mfsr.frames
+            else if (!it.isVideo && it.experimentalMultiframeEnabled)
                 it.multiframeTuning.maxFrames.coerceIn(1, 30)
             else 1
         }) { previewCoordinator.setExpectedMergeFrames(it) }

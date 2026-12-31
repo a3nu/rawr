@@ -2,7 +2,7 @@
   "id": "vivo_x300_pro",
   "schema": 2,
   "name": "vivo X300 Pro",
-  "version": 1,
+  "version": 2,
   "match": {
     "models": ["V2514", "V2502A", "V2502DA"],
     "verifiedModels": ["V2514"]
@@ -22,6 +22,7 @@
         }
       },
       "image": {
+        "superResolution": true,
         "levels": {
           "static": false,
           "black": [0, 0, 0, 0],
@@ -43,6 +44,7 @@
         }
       },
       "image": {
+        "superResolution": true,
         "levels": {
           "static": false,
           "black": [0, 0, 0, 0],
@@ -64,6 +66,7 @@
         }
       },
       "image": {
+        "superResolution": true,
         "levels": {
           "static": false,
           "black": [0, 0, 0, 0],

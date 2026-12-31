@@ -2,7 +2,7 @@
   "id": "oppo_x8u",
   "schema": 2,
   "name": "OPPO Find X8 Ultra",
-  "version": 1,
+  "version": 2,
   "match": {
     "models": [
       "PKJ110"
@@ -37,6 +37,9 @@
           "width": 4096,
           "height": 3072
         }
+      },
+      "image": {
+        "superResolution": true
       }
     },
     {
@@ -75,7 +78,10 @@
           ],
           "enabled": true
         }
-      ]
+      ],
+      "image": {
+        "superResolution": true
+      }
     },
     {
       "id": "3x",
@@ -88,6 +94,9 @@
           "width": 4096,
           "height": 3072
         }
+      },
+      "image": {
+        "superResolution": true
       }
     },
     {
@@ -101,6 +110,9 @@
           "width": 4096,
           "height": 3072
         }
+      },
+      "image": {
+        "superResolution": true
       }
     },
     {
@@ -125,7 +137,10 @@
           ],
           "enabled": true
         }
-      ]
+      ],
+      "image": {
+        "superResolution": true
+      }
     },
     {
       "id": "12x",
@@ -149,7 +164,10 @@
           ],
           "enabled": true
         }
-      ]
+      ],
+      "image": {
+        "superResolution": true
+      }
     },
     {
       "id": "H1x",

@@ -46,6 +46,7 @@ import com.rawr.camera.model.OverlayMode
 import com.rawr.camera.model.ScopeType
 import com.rawr.camera.model.TonemapControlContract
 import com.rawr.camera.settings.model.DenoiseConfig
+import com.rawr.camera.settings.model.MfsrSettings
 import com.rawr.camera.settings.model.MultiframeTuning
 import com.rawr.camera.settings.model.SettingsValues
 import com.rawr.camera.settings.model.KeyframeInterval
@@ -632,6 +633,13 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
                     mergeAlgorithm = enumOrDefault(p[Keys.multiframeMergeAlgorithm], d.multiframeTuning.mergeAlgorithm),
                     maxFrames = p[Keys.multiframeMaxFrames] ?: d.multiframeTuning.maxFrames
                 ).sanitized(d.multiframeTuning),
+            mfsr = MfsrSettings(
+                scale = enumOrDefault(p[Keys.mfsrScale], d.mfsr.scale),
+                autoFrames = p[Keys.mfsrAutoFrames] ?: d.mfsr.autoFrames,
+                frames = p[Keys.mfsrFrames] ?: d.mfsr.frames,
+                strict = p[Keys.mfsrStrict] ?: d.mfsr.strict,
+                guide = p[Keys.mfsrGuide] ?: d.mfsr.guide
+            ).sanitized(),
             customGpuDriverEnabled = p[Keys.customGpuDriverEnabled] ?: d.customGpuDriverEnabled,
             customGpuDriverName = p[Keys.customGpuDriverName] ?: d.customGpuDriverName,
             persistZslRingEnabled = p[Keys.persistZslRingEnabled] ?: d.persistZslRingEnabled,
@@ -904,6 +912,11 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         p.remove(Keys.camera2NoiseModelEnabled)
         p[Keys.multiframeMergeAlgorithm] = v.multiframeTuning.mergeAlgorithm.name
         p[Keys.multiframeMaxFrames] = v.multiframeTuning.maxFrames
+        p[Keys.mfsrScale] = v.mfsr.scale.name
+        p[Keys.mfsrAutoFrames] = v.mfsr.autoFrames
+        p[Keys.mfsrFrames] = v.mfsr.frames
+        p[Keys.mfsrStrict] = v.mfsr.strict
+        p[Keys.mfsrGuide] = v.mfsr.guide
         p[Keys.customGpuDriverEnabled] = v.customGpuDriverEnabled
         if (v.customGpuDriverName ==
             null
@@ -1279,6 +1292,11 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         val multiframeNoiseProfile = stringPreferencesKey("multiframe_noise_profile")
         val multiframeMergeAlgorithm = stringPreferencesKey("multiframe_merge_algorithm")
         val multiframeMaxFrames = intPreferencesKey("multiframe_max_frames")
+        val mfsrScale = stringPreferencesKey("multiframe_mfsr_scale")
+        val mfsrAutoFrames = booleanPreferencesKey("multiframe_mfsr_auto_frames")
+        val mfsrFrames = intPreferencesKey("multiframe_mfsr_frames")
+        val mfsrStrict = booleanPreferencesKey("multiframe_mfsr_strict")
+        val mfsrGuide = booleanPreferencesKey("multiframe_mfsr_guide")
         val customGpuDriverEnabled = booleanPreferencesKey("debug_custom_gpu_driver_enabled")
         val customGpuDriverName = stringPreferencesKey("debug_custom_gpu_driver_name")
         val retiredPersistentDiagnosticsEnabled = booleanPreferencesKey("debug_persistent_diagnostics_enabled")

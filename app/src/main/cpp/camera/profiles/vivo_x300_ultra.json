@@ -2,7 +2,7 @@
   "id": "vivo_x300_ultra",
   "schema": 2,
   "name": "vivo X300 Ultra",
-  "version": 12,
+  "version": 13,
   "match": {
     "models": ["V2562", "V2547A", "V2547DA"],
     "verifiedModels": ["V2562"],
@@ -251,6 +251,7 @@
         }
       ],
       "image": {
+        "superResolution": true,
         "levels": {
           "static": true,
           "black": [64, 64, 64, 64],
@@ -284,6 +285,7 @@
         }
       ],
       "image": {
+        "superResolution": true,
         "levels": {
           "static": true,
           "black": [64, 64, 64, 64],

@@ -1,5 +1,7 @@
 #include "capture/CaptureRequest.h"
 #include "capture/FullSizeFallbacks.h"
+#include "capture/multiframe/MemAvailable.h"
+#include "capture/multiframe/frame_sr/FrameSrMerge.h"
 
 #include <algorithm>
 #include <cmath>
@@ -98,6 +100,50 @@ void setPersistentDiagnosticsEnabled(EngineHandle h, bool v) noexcept {
 }
 void setPersistZslRingEnabled(EngineHandle h, bool v) noexcept {
     if (h) engine(h)->setPersistZslRingEnabled(v);
+}
+uint64_t beginMultiframeCollection(EngineHandle h) noexcept {
+    try {
+        return h ? engine(h)->beginMultiframeCollection() : 0u;
+    } catch (...) {
+        return 0u;
+    }
+}
+std::vector<int64_t> collectedMultiframeFrames(EngineHandle h, uint64_t afterNs) noexcept {
+    std::vector<int64_t> out;
+    try {
+        if (h)
+            for (const auto& m : engine(h)->collectedMultiframeFrames(afterNs))
+                out.insert(out.end(), {int64_t(m.timestampNs), m.exposureTimeNs, int64_t(m.sensitivity)});
+    } catch (...) {
+        out.clear();
+    }
+    return out;
+}
+uint32_t prepareCollectedMultiframe(EngineHandle h, const std::vector<uint64_t>& timestampsNs) noexcept {
+    try {
+        return h ? engine(h)->prepareCollectedMultiframe(timestampsNs) : 0u;
+    } catch (...) {
+        return 0u;
+    }
+}
+std::vector<float> mfsrScene(EngineHandle h, uint32_t scaleX2) noexcept {
+    try {
+        const auto m = h ? engine(h)->newestMultiframeMetadata() : std::nullopt;
+        if (!m || !m->cameraContext) return {};
+        const auto& context = *m->cameraContext;
+        const auto& array = context.geometry.activeArray;
+        const float width = float(array.right - array.left), height = float(array.bottom - array.top);
+        float sigma = 0.0f, focalPx = 0.0f;
+        if (m->sensorNoiseProfile.size() >= 2)
+            sigma = float(std::sqrt(std::max(0.0, m->sensorNoiseProfile[0] * 0.18 + m->sensorNoiseProfile[1])));
+        if (m->focalLengthMm && context.sensorPhysicalSizeMm[0] > 0.0f)
+            focalPx = *m->focalLengthMm / context.sensorPhysicalSizeMm[0] * width;
+        const auto frames = capture::multiframe::frameSrFrameLimit(uint32_t(width), uint32_t(height), scaleX2,
+                                                                   capture::multiframe::readMemAvailableBytes());
+        return {sigma, focalPx, std::min(width, height), float(frames)};
+    } catch (...) {
+        return {};
+    }
 }
 uint32_t prepareExperimentalMultiframe(EngineHandle h, uint32_t maxFrames, bool bracket, bool quadMerge) noexcept {
     if (!h) return 0u;

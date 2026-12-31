@@ -82,6 +82,7 @@ void MultiframeCaptureCoordinator::configure(uint32_t width, uint32_t height, ui
     mfsrService_->configure(config_, experimentalMultiframeEnabled_);
 }
 void MultiframeCaptureCoordinator::reset() noexcept {
+    endCollection();
     abandonActiveBracket();
     if (mfsrService_) mfsrService_->reset();
     resetZsl();
@@ -234,6 +235,73 @@ uint32_t MultiframeCaptureCoordinator::prepareExperimentalMultiframeOnShutter(ui
     return freezePreparedFrames(maxFrames, beforeNs, 0u, 2u);
 }
 
+uint32_t MultiframeCaptureCoordinator::adoptFrozen(std::optional<FrozenBurst> frozen, uint32_t minimum) {
+    auto& trace = rawrcam::diagnostics::RuntimeTraceRecorder::instance();
+    trace.record(rawrcam::diagnostics::RuntimeTraceStage::MultiframeSnapshot, 0, 0, -1, 0, 0,
+                 static_cast<uint32_t>(frozen ? frozen->refs.size() : 0),
+                 static_cast<int64_t>(multiframeFrameRing_->usedBytes()));
+    if (!frozen || frozen->frames.size() < minimum) {
+        trace.record(rawrcam::diagnostics::RuntimeTraceStage::MultiframeFail, 0, 0, -1, 0, 0, 4u, 0);
+        return 0u;
+    }
+    auto pending = std::make_unique<rawrcam::capture::multiframe::PendingMultiframeCapture>();
+    pending->snapshot = std::move(frozen->snapshot);
+    pending->refs = std::move(frozen->refs);
+    pending->frames = std::move(frozen->frames);
+    pending->metadata = std::move(frozen->metadata);
+    pending->colors = std::move(frozen->colors);
+    pending->referenceIndex = frozen->referenceIndex;
+    pending->referenceMetadata = frozen->referenceMetadata;
+    pending->referenceColor = frozen->referenceColor;
+    const uint32_t frameCount = static_cast<uint32_t>(pending->frames.size());
+    const std::uint64_t referenceId = pending->refs[pending->referenceIndex].frameId;
+    pendingMultiframeCapture_ = std::move(pending);
+    trace.record(rawrcam::diagnostics::RuntimeTraceStage::MultiframeTrigger, 0, referenceId, -1, 0, 0, 0u,
+                 frameCount);
+    return frameCount;
+}
+
+std::uint64_t MultiframeCaptureCoordinator::beginCollection() noexcept {
+    if (!experimentalMultiframeEnabled_ || calibrationCollecting_ || collecting_ || !multiframeFrameRing_ ||
+        pendingMultiframeCapture_ || config_.cfa > 3u)
+        return 0u;
+    const auto newest = multiframeFrameRing_->latestInputTimestampNs();
+    if (newest == 0u) return 0u;
+    collecting_ = true;
+    bracketHold_->opened.fetch_add(1, std::memory_order_acq_rel);
+    return newest;
+}
+
+std::vector<metadata::FrameMetadataSnapshot> MultiframeCaptureCoordinator::collectedFrames(
+    std::uint64_t afterNs) const noexcept {
+    try {
+        if (collecting_ && multiframeFrameRing_) return multiframeFrameRing_->framesAfter(afterNs);
+    } catch (const std::exception& e) {
+        LOGW("MULTIFRAME_COLLECT_LIST_FAIL %s", e.what());
+    }
+    return {};
+}
+
+std::uint32_t MultiframeCaptureCoordinator::prepareCollectedFrames(
+    const std::vector<std::uint64_t>& timestampsNs) noexcept {
+    if (!collecting_) return 0u;
+    endCollection();
+    try {
+        if (multiframeFrameRing_ && !pendingMultiframeCapture_)
+            return adoptFrozen(multiframeFrameRing_->freezeFrames(timestampsNs), 2u);
+    } catch (const std::exception& e) {
+        pendingMultiframeCapture_.reset();
+        LOGE("MULTIFRAME_COLLECT_PREPARE_FAIL %s", e.what());
+    }
+    return 0u;
+}
+
+void MultiframeCaptureCoordinator::endCollection() noexcept {
+    if (!collecting_) return;
+    collecting_ = false;
+    bracketHold_->done.fetch_add(1, std::memory_order_acq_rel);
+}
+
 uint32_t MultiframeCaptureCoordinator::freezePreparedFrames(uint32_t maxFrames, std::uint64_t beforeNs,
                                                             std::uint64_t afterNs, uint32_t minimum) noexcept {
     auto& trace = rawrcam::diagnostics::RuntimeTraceRecorder::instance();
@@ -245,29 +313,7 @@ uint32_t MultiframeCaptureCoordinator::freezePreparedFrames(uint32_t maxFrames, 
         return 0u;
     }
     try {
-        auto frozen = multiframeFrameRing_->freeze(maxFrames, beforeNs, afterNs);
-        trace.record(rawrcam::diagnostics::RuntimeTraceStage::MultiframeSnapshot, 0, 0, -1, 0, 0,
-                     static_cast<uint32_t>(frozen ? frozen->refs.size() : 0),
-                     static_cast<int64_t>(multiframeFrameRing_->usedBytes()));
-        if (!frozen || frozen->frames.size() < minimum) {
-            trace.record(rawrcam::diagnostics::RuntimeTraceStage::MultiframeFail, 0, 0, -1, 0, 0, 4u, 0);
-            return 0u;
-        }
-        auto pending = std::make_unique<rawrcam::capture::multiframe::PendingMultiframeCapture>();
-        pending->snapshot = std::move(frozen->snapshot);
-        pending->refs = std::move(frozen->refs);
-        pending->frames = std::move(frozen->frames);
-        pending->metadata = std::move(frozen->metadata);
-        pending->colors = std::move(frozen->colors);
-        pending->referenceIndex = frozen->referenceIndex;
-        pending->referenceMetadata = frozen->referenceMetadata;
-        pending->referenceColor = frozen->referenceColor;
-        const uint32_t frameCount = static_cast<uint32_t>(pending->frames.size());
-        const std::uint64_t referenceId = pending->refs[pending->referenceIndex].frameId;
-        pendingMultiframeCapture_ = std::move(pending);
-        trace.record(rawrcam::diagnostics::RuntimeTraceStage::MultiframeTrigger, 0, referenceId, -1, 0, 0, 0u,
-                     frameCount);
-        return frameCount;
+        return adoptFrozen(multiframeFrameRing_->freeze(maxFrames, beforeNs, afterNs), minimum);
     } catch (const std::exception& e) {
         pendingMultiframeCapture_.reset();
         LOGE("MULTIFRAME_GPU_PREPARE_FAIL %s", e.what());
@@ -280,6 +326,7 @@ uint32_t MultiframeCaptureCoordinator::freezePreparedFrames(uint32_t maxFrames, 
 }
 
 void MultiframeCaptureCoordinator::cancelPreparedMultiframeCapture() noexcept {
+    endCollection();
     abandonActiveBracket();
     pendingMultiframeCapture_.reset();
 }

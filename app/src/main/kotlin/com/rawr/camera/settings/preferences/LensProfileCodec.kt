@@ -384,6 +384,7 @@ internal object LensProfileCodec {
             }
             objectField(image, "compositionCrop")?.let { decodeComposition(it) }
             objectField(image, "distortion")
+            flags(image, "superResolution")
             choice(image, "mirror", LensMirror.entries.map { it.wireName })
             choice(image, "colourMatrix", LensColourMatrix.entries.map { it.wireName })
         }
@@ -490,6 +491,7 @@ internal object LensProfileCodec {
                 // UI-only configuration; never send this block to the Camera2/native route parser.
                 if (includeComposition && i.compositionCrop != CompositionCrop())
                     put("compositionCrop", encodeComposition(i.compositionCrop))
+                i.superResolution?.let { put("superResolution", it) }
                 i.distortion?.let { put("distortion", JSONObject(it)) }
                 if (i.mirror != LensMirror.None) put("mirror", i.mirror.wireName)
                 if (i.colourMatrix != LensColourMatrix.Auto) put("colourMatrix", i.colourMatrix.wireName)
@@ -641,6 +643,7 @@ internal object LensProfileCodec {
                     runCatching { decodeComposition(it) }.getOrDefault(CompositionCrop())
                 } ?: CompositionCrop(),
                 distortion = image?.optJSONObject("distortion")?.toString(),
+                superResolution = image?.takeIf { it.has("superResolution") }?.optBoolean("superResolution"),
                 mirror = LensMirror.fromWire(image?.optString("mirror")),
                 colourMatrix = LensColourMatrix.fromWire(image?.optString("colourMatrix")),
                 dcp = image?.optJSONObject("dcp")?.let { d ->

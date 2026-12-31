@@ -136,6 +136,12 @@ class SessionEngine {
     void setPersistentEngineEnabled(bool enabled);
     // quadMerge: Rexture merges a quad Photo CFA lens's full-size burst as quad (prepareFullSizeBurst).
     uint32_t prepareExperimentalMultiframe(uint32_t maxFrames, bool bracket, bool quadMerge = false);
+    // The press collects from the live frames itself (see MultiframeCaptureCoordinator::beginCollection), with rawr AE
+    // held. 0 when this shot needs its own requests (flash, long exposure, full-size photos) or the ring is off.
+    uint64_t beginMultiframeCollection();
+    std::vector<metadata::FrameMetadataSnapshot> collectedMultiframeFrames(uint64_t afterNs);
+    uint32_t prepareCollectedMultiframe(const std::vector<uint64_t>& timestampsNs);
+    std::optional<metadata::FrameMetadataSnapshot> newestMultiframeMetadata();
     uint64_t startCalibrationCapture(const std::string& nonce);
     uint32_t preparedBracketFrameCount();
     void setRextureBracketEnabled(bool enabled);

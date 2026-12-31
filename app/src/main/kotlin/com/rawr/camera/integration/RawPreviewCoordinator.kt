@@ -274,6 +274,22 @@ class RawPreviewCoordinator(application: Application) : AutoCloseable {
     fun prepareExperimentalMultiframe(maxFrames: Int, bracket: Boolean, quadMerge: Boolean): Int =
         native.prepareExperimentalMultiframe(nativeHandle, maxFrames.coerceIn(2, 30), bracket, quadMerge)
 
+    /**
+     * The press picks its frames from the live ones after it. Returns the newest frame's timestamp, or 0 when this shot
+     * needs its own requests; end with [prepareCollectedMultiframe] or [cancelPreparedMultiframeCapture].
+     */
+    fun beginMultiframeCollection(): Long = native.beginMultiframeCollection(nativeHandle)
+
+    fun collectedMultiframeFrames(afterNs: Long): List<CollectedFrame> =
+        native.collectedMultiframeFrames(nativeHandle, afterNs).toList().chunked(3) { CollectedFrame(it[0], it[1], it[2].toInt()) }
+
+    fun prepareCollectedMultiframe(timestampsNs: List<Long>): Int =
+        native.prepareCollectedMultiframe(nativeHandle, timestampsNs.toLongArray())
+
+    /** Null before the first frame. */
+    fun mfsrOptics(scaleX2: Int): MfsrOptics? = native.mfsrScene(nativeHandle, scaleX2).takeIf { it.size == 4 }
+        ?.let { MfsrOptics(noiseSigma = it[0], focalPx = it[1], shortSidePx = it[2], memoryFrames = it[3].toInt()) }
+
     fun preparedBracketFrameCount(): Int = native.preparedBracketFrameCount(nativeHandle)
 
     /** Gives the frame ring room for the bracket. */
@@ -601,6 +617,7 @@ class RawPreviewCoordinator(application: Application) : AutoCloseable {
         jpegDisplayName: String,
         dumpRzslRequested: Boolean,
         multiframeTuning: MultiframeTuning,
+        mfsr: com.rawr.camera.settings.model.MfsrSettings = com.rawr.camera.settings.model.MfsrSettings(),
         multiframeBaseFrameMode: com.rawr.camera.settings.model.MultiframeBaseFrameMode,
         multiframeChromaDenoise: Boolean = false,
         multiframeDetailRestore: Boolean = false,
@@ -666,12 +683,13 @@ class RawPreviewCoordinator(application: Application) : AutoCloseable {
             mergedDngDisplayName,
             jpegDisplayName,
             dumpRzslRequested,
-            // Tuning contract + chroma-denoise flag (JNI index 22) + merge values (23-28) + Rexture detail restoration (29; 0 off, 1 on, 2 on with the step at full strength) + CPU alignment mode (30) + Frame quality options (31-33) + MFSR (34).
+            // Tuning contract + chroma-denoise flag (JNI index 22) + merge values (23-28) + Rexture detail restoration (29; 0 off, 1 on, 2 on with the step at full strength) + CPU alignment mode (30) + Frame quality options (31-33) + MFSR, its scale in halves and strict selection (34-36).
             multiframeTuning.sanitized().let { tuning ->
                 tuning.nativeValues() + (if (multiframeChromaDenoise) 1f else 0f) + tuning.nativeMergeValues() +
                     (if (!multiframeDetailRestore) 0f else if (multiframeRextureFullStep) 2f else 1f) + multiframeCpuAlign.coerceIn(0, 2).toFloat() +
                     (if (rextureNarrowSearch) 1f else 0f) + (if (rextureHalfPyramid) 1f else 0f) +
-                    (if (rextureFitMotionCheck) 1f else 0f) + tuning.nativeMfsrValue()
+                    (if (rextureFitMotionCheck) 1f else 0f) + tuning.nativeMfsrValue() + mfsr.scale.scaleX2.toFloat() +
+                    (if (mfsr.strict) 1f else 0f)
             },
             multiframeBaseFrameMode.nativeId,
             distortionCorrectionEnabled,

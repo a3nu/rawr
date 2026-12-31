@@ -336,6 +336,38 @@ uint32_t SessionEngine::prepareExperimentalMultiframe(uint32_t maxFrames, bool b
     }
     return frames;
 }
+uint64_t SessionEngine::beginMultiframeCollection() {
+    if (const auto* controller = cameraControls_.controller();
+        !controller || controller->hasFullSizeCapture() || controller->deferredCaptureExposure() ||
+        controller->flashStillArmed())
+        return 0u;
+    std::lock_guard<std::mutex> lock(mu_);
+    const auto newest = capture_.multiframe().beginCollection();
+    if (newest != 0u) {
+        multiframePressInFlight_ = true;
+        pipelineCallbacks_.setRawrAeHold(true);
+    }
+    return newest;
+}
+std::vector<metadata::FrameMetadataSnapshot> SessionEngine::collectedMultiframeFrames(uint64_t afterNs) {
+    std::lock_guard<std::mutex> lock(mu_);
+    return capture_.multiframe().collectedFrames(afterNs);
+}
+uint32_t SessionEngine::prepareCollectedMultiframe(const std::vector<uint64_t>& timestampsNs) {
+    std::lock_guard<std::mutex> lock(mu_);
+    pipelineCallbacks_.setRawrAeHold(false);
+    const auto frames = capture_.multiframe().prepareCollectedFrames(timestampsNs);
+    // As in prepareExperimentalMultiframe: fewer than two frames is no merge.
+    if (frames < 2u) {
+        multiframePressInFlight_ = false;
+        applyMultiframeSwitchLocked();
+    }
+    return frames;
+}
+std::optional<metadata::FrameMetadataSnapshot> SessionEngine::newestMultiframeMetadata() {
+    std::lock_guard<std::mutex> lock(mu_);
+    return capture_.multiframe().newestRingMetadata();
+}
 uint32_t SessionEngine::collectMultiframeBurst(uint32_t maxFrames, bool bracket, bool quadMerge) {
     // Long exposure (shutter past the viewfinder cap): the ZSL ring holds only
     // viewfinder frames, so the merge takes a burst
@@ -614,6 +646,7 @@ uint64_t SessionEngine::startPreparedMultiframeCapture(
 }
 void SessionEngine::cancelPreparedMultiframeCapture() {
     std::lock_guard<std::mutex> lock(mu_);
+    pipelineCallbacks_.setRawrAeHold(false);
     capture_.multiframe().cancelPreparedMultiframeCapture();
     multiframePressInFlight_ = false;
     applyMultiframeSwitchLocked();

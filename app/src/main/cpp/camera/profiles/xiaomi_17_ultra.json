@@ -2,7 +2,7 @@
   "id": "xiaomi_17_ultra",
   "schema": 2,
   "name": "Xiaomi 17 Ultra",
-  "version": 3,
+  "version": 4,
   "match": {
     "models": [
       "25128PNA1G",
@@ -520,6 +520,7 @@
         }
       ],
       "image": {
+        "superResolution": true,
         "levels": {
           "static": false,
           "black": [
@@ -928,6 +929,7 @@
         }
       ],
       "image": {
+        "superResolution": true,
         "levels": {
           "static": false,
           "black": [
@@ -1613,6 +1615,7 @@
         }
       ],
       "image": {
+        "superResolution": true,
         "levels": {
           "static": false,
           "black": [
@@ -1644,6 +1647,7 @@
         }
       },
       "image": {
+        "superResolution": true,
         "levels": {
           "static": false,
           "black": [

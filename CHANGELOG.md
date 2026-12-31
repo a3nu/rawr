@@ -5,9 +5,10 @@ RAWR Frame versions, newest first. Add a short entry here with each user-visible
 
 ## Unreleased
 
-- New experimental merge: **Multiframe → Merge Algorithm → MFSR**, super resolution from hand movement, without AI.
-  With a 1.5× or 2× frameline the merged DNG and JPEG hold that area at close to full resolution. Rexture merges when
-  MFSR cannot be used.
+- New experimental merge: **Multiframe → Merge Algorithm → MFSR**, super resolution from hand movement, without AI,
+  for in-sensor zoom lenses and lenses with no 48/50 MP output. Its own settings: scale (1×, 1.5×, 2×, with a box in
+  the viewfinder), automatic frame count, strict frame selection and an alignment aid. The merged DNG holds all three
+  colours for every pixel. On other lenses Rexture merges and the viewfinder says so.
 
 ## 0.3.6.1
 

@@ -8,6 +8,9 @@ import com.rawr.camera.settings.model.RawrAeSettings
 import com.rawr.camera.settings.model.RawrMetering
 import com.rawr.camera.settings.model.SettingsValues
 import com.rawr.camera.settings.model.ScreenBrightnessBoost
+import com.rawr.camera.settings.model.effectiveLensProfiles
+import com.rawr.camera.settings.model.mfsrRunsOn
+import com.rawr.camera.settings.model.mfsrSelected
 
 /** Highlight reconstruction as the viewfinder rail presents it: off, or one of the two methods. */
 enum class HighlightQuickMode { Off, Propagation, Opposed }
@@ -43,6 +46,21 @@ data class DeviceAeQuickState(
 /** The look engine's Local tone on the capture screen: whether the look's Local tone runs. */
 data class LocalToneQuick(val on: Boolean)
 
+/** MFSR on the capture screen: its scale and the lenses it runs on. */
+data class MfsrQuickState(val scale: com.rawr.camera.settings.model.MfsrScale, val lenses: Set<String>) {
+    fun runsOn(state: CaptureUiState): Boolean = state.selectedLensId in lenses
+
+    /** The part of the frame the next photo shows; 100 is all of it. */
+    fun factor100(state: CaptureUiState): Int =
+        if (state.captureMode == CaptureMode.Photo && runsOn(state)) scale.factor100 else 100
+}
+
+internal fun SettingsValues.mfsrQuickState(deviceDefaults: List<com.rawr.camera.settings.model.LensProfile>): MfsrQuickState? =
+    if (!mfsrSelected || isVideo) null
+    else effectiveLensProfiles(deviceDefaults).let { all ->
+        MfsrQuickState(mfsr.scale, all.filter { mfsrRunsOn(it, all, deviceDefaults) }.map { it.name }.toSet())
+    }
+
 /** Capture-screen projection of the settings the elements and drawers edit, and of the user's arrangement. */
 data class ViewfinderQuickState(
     /** Every rawr AE setting; [RawrAeSettings.enabled] false means the camera's own AE runs. */
@@ -72,7 +90,9 @@ data class ViewfinderQuickState(
     val compositionGridInside: Boolean = false,
     val compositionAppearance: CompositionAppearance = CompositionAppearance(),
     /** The saved MEM places. */
-    val memSlots: List<com.rawr.camera.mem.MemSlot?> = emptyList()
+    val memSlots: List<com.rawr.camera.mem.MemSlot?> = emptyList(),
+    /** Null unless MFSR is the photo merge. */
+    val mfsr: MfsrQuickState? = null
 ) {
     val rawrAeEnabled: Boolean get() = rawrAe.enabled
     val metering: RawrMetering get() = rawrAe.metering
@@ -95,6 +115,7 @@ internal fun SettingsValues.toViewfinderQuickState(
         compositionProfiles = (lensProfiles ?: deviceDefaults).filter { it.enabled && it.image.compositionCrop.enabled }.associateBy { it.name },
         compositionGridInside = compositionGridInside,
         compositionAppearance = compositionAppearance,
+        mfsr = mfsrQuickState(deviceDefaults),
         memSlots = memSlots,
         dcps = (lensProfiles ?: deviceDefaults).map { DcpQuickState(it.name, it.image.availableDcps, it.image.dcp?.file) },
         screenBrightnessBoost = screenBrightnessBoost,

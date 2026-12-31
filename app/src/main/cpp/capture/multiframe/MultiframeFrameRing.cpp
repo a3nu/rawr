@@ -123,6 +123,65 @@ std::optional<FrozenBurst> MultiframeFrameRing::freezeFrame(std::uint64_t frameI
     return out;
 }
 
+bool MultiframeFrameRing::describe(FrozenBurst& out) const {
+    out.frames.reserve(out.refs.size());
+    out.metadata.reserve(out.refs.size());
+    out.colors.reserve(out.refs.size());
+    for (const auto& ref : out.refs) {
+        const auto meta = metadata_.find(ref.frameId);
+        const auto col = color_.find(ref.frameId);
+        const auto gpu = out.snapshot->gpuImage(ref.frameId);
+        if (meta == metadata_.end() || col == color_.end() || !gpu) return false;
+        rawr::raw_gpu_pipeline::BurstFrame frame{};
+        frame.raw = *gpu;
+        // raw_normalize indexes black by physical 2x2 position; metadata keeps
+        // it in R,G1,G2,B colour order.
+        const std::uint32_t cfa = meta->second.cameraContext ? meta->second.cameraContext->rawPreviewCfa : 0u;
+        frame.parameters.normalization.blackByPhase =
+            rawrcam::geometry::reorderRggbByCode(meta->second.blackLevelPhysicalRggb, cfa);
+        frame.parameters.normalization.whiteLevel = meta->second.effectiveWhiteLevel;
+        frame.parameters.whiteBalance = rawrcam::color::collapseRggbToRgb(col->second.baselineWbRggb);
+        out.frames.push_back(frame);
+        out.metadata.push_back(meta->second);
+        out.colors.push_back(col->second);
+    }
+    return true;
+}
+
+std::vector<rawrcam::metadata::FrameMetadataSnapshot> MultiframeFrameRing::framesAfter(std::uint64_t afterNs) const {
+    std::vector<rawrcam::metadata::FrameMetadataSnapshot> out;
+    if (!ring_) return out;
+    const auto snapshot = ring_->snapshot(0u);
+    if (!snapshot) return out;
+    for (const auto& ref : snapshot->refs()) {
+        const auto meta = metadata_.find(ref.frameId);
+        if (ref.timestampNs <= afterNs || meta == metadata_.end() ||
+            meta->second.optimizedStillRequestId.value_or(0) != 0)
+            continue;
+        out.push_back(meta->second);
+        out.back().timestampNs = ref.timestampNs;
+    }
+    return out;
+}
+
+std::optional<FrozenBurst> MultiframeFrameRing::freezeFrames(const std::vector<std::uint64_t>& timestampsNs) {
+    if (!ring_) return std::nullopt;
+    FrozenBurst out;
+    out.snapshot = ring_->snapshot(0u);
+    if (!out.snapshot) return std::nullopt;
+    for (const auto& ref : out.snapshot->refs()) {
+        if (std::find(timestampsNs.begin(), timestampsNs.end(), ref.timestampNs) != timestampsNs.end())
+            out.refs.push_back(ref);
+        else
+            out.snapshot->release(ref.frameId);
+    }
+    if (out.refs.size() < 2u || !describe(out)) return std::nullopt;
+    out.referenceIndex = static_cast<std::uint32_t>(out.frames.size() / 2u);
+    out.referenceMetadata = out.metadata[out.referenceIndex];
+    out.referenceColor = out.colors[out.referenceIndex];
+    return out;
+}
+
 std::optional<FrozenBurst> MultiframeFrameRing::freeze(std::size_t maxFrames, std::uint64_t beforeNs, std::uint64_t afterNs) {
     if (!ring_) return std::nullopt;
     FrozenBurst out;
@@ -161,27 +220,7 @@ std::optional<FrozenBurst> MultiframeFrameRing::freeze(std::size_t maxFrames, st
     const std::uint64_t newest = beforeNs != 0u ? beforeNs : latestInputTimestampNs_;
     if (newest > out.refs.back().timestampNs && newest - out.refs.back().timestampNs > kStaleNs)
         return std::nullopt;
-    out.frames.reserve(out.refs.size());
-    out.metadata.reserve(out.refs.size());
-    out.colors.reserve(out.refs.size());
-    for (const auto& ref : out.refs) {
-        const auto meta = metadata_.find(ref.frameId);
-        const auto col = color_.find(ref.frameId);
-        const auto gpu = out.snapshot->gpuImage(ref.frameId);
-        if (meta == metadata_.end() || col == color_.end() || !gpu) return std::nullopt;
-        rawr::raw_gpu_pipeline::BurstFrame frame{};
-        frame.raw = *gpu;
-        // raw_normalize indexes black by physical 2x2 position; metadata keeps
-        // it in R,G1,G2,B colour order.
-        const std::uint32_t cfa = meta->second.cameraContext ? meta->second.cameraContext->rawPreviewCfa : 0u;
-        frame.parameters.normalization.blackByPhase =
-            rawrcam::geometry::reorderRggbByCode(meta->second.blackLevelPhysicalRggb, cfa);
-        frame.parameters.normalization.whiteLevel = meta->second.effectiveWhiteLevel;
-        frame.parameters.whiteBalance = rawrcam::color::collapseRggbToRgb(col->second.baselineWbRggb);
-        out.frames.push_back(frame);
-        out.metadata.push_back(meta->second);
-        out.colors.push_back(col->second);
-    }
+    if (!describe(out)) return std::nullopt;
     // With a cutoff the reference is the frame next to it, the one closest in time to what follows.
     out.referenceIndex = static_cast<std::uint32_t>(beforeNs != 0u ? out.frames.size() - 1u : out.frames.size() / 2u);
     const auto referenceId = out.refs[out.referenceIndex].frameId;

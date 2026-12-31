@@ -36,9 +36,9 @@ support persistent calibration. See [hot pixel correction](docs/hot-pixel-tempor
 ## Multiframe super resolution (experimental)
 
 **Multiframe → Merge Algorithm → MFSR** combines the small hand movements within a burst into real detail, without
-AI. With a 1.5× or 2× frameline it reconstructs that area at close to full resolution; keep **Save Base DNG** on to
-keep the whole frame too. It suits static subjects and 12.5 MP class lenses, and Rexture merges whenever it cannot
-help. See [MFSR](docs/mfsr.md).
+AI. It runs on in-sensor zoom lenses and on lenses with no 48/50 MP output, at 1×, 1.5× or 2×; a box in the
+viewfinder shows the area. The merged DNG holds all three colours for every pixel. Keep subjects still, and keep
+**Save Base DNG** on to keep the whole frame too. See [MFSR](docs/mfsr.md).
 
 ## Oppo Find X9 Ultra
 

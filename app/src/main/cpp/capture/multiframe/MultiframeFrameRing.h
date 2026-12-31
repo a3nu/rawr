@@ -47,6 +47,11 @@ class MultiframeFrameRing {
     // when fewer than 2 ready frames exist or any metadata/color/gpu gap is found.
     // Pins immutable images shared by overlapping bursts; live storage remains bounded.
     std::optional<FrozenBurst> freeze(std::size_t maxFrames, std::uint64_t beforeNs = 0, std::uint64_t afterNs = 0);
+    // Ready untagged frames newer than `afterNs`, oldest first.
+    std::vector<rawrcam::metadata::FrameMetadataSnapshot> framesAfter(std::uint64_t afterNs) const;
+    // Freezes exactly these ready frames (sensor timestamps); those no longer held are left out. The reference is the
+    // middle one.
+    std::optional<FrozenBurst> freezeFrames(const std::vector<std::uint64_t>& timestampsNs);
     // Pins one ready frame (by ring frame id) as a single-frame burst.
     std::optional<FrozenBurst> freezeFrame(std::uint64_t frameId);
 
@@ -55,6 +60,8 @@ class MultiframeFrameRing {
     std::uint64_t usedBytes() const;
 
    private:
+    // Metadata, colours and GPU images for out.refs; false when any is missing.
+    bool describe(FrozenBurst& out) const;
     bool observe(std::uint64_t timestampNs, const rawrcam::metadata::FrameMetadataSnapshot& metadata,
                  const rawrcam::color::FrameColorTransform& color,
                  const std::function<std::optional<rawr::zsl_ring::RawImageRef>(std::uint64_t)>& push);

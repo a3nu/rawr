@@ -34,6 +34,10 @@ internal fun CaptureUiState.compositionFraming(lensId: String, config: Compositi
         compositionPreset(lensId, config)?.factor100 ?: 100, globalCompositionAspects.active)
     else CompositionFraming()
 
+/** This framing, no wider than a merge that keeps only the centre at [factor100]. */
+internal fun CompositionFraming.within(factor100: Int): CompositionFraming =
+    if (factor100 > this.factor100) copy(factor100 = factor100) else this
+
 /** Same fit as the portrait photo surface, with centre margins expressed as fractions. */
 internal data class CompositionBounds(val left: Float, val top: Float, val right: Float, val bottom: Float) {
     val width: Float get() = right - left

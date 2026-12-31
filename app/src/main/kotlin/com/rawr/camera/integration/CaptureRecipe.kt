@@ -266,6 +266,13 @@ internal object CaptureRecipe {
             put("rextureFitMotionCheck", v.rextureFitMotionCheck)
             put("rextureBracket",
                 v.multiframeRextureBracket && value.mergeAlgorithm == MultiframeMergeAlgorithm.Rexture)
+            if (value.mergeAlgorithm == MultiframeMergeAlgorithm.Mfsr) put("mfsr", JSONObject().apply {
+                put("scale", v.mfsr.scale.scaleX2 / 2.0)
+                put("autoFrames", v.mfsr.autoFrames)
+                if (!v.mfsr.autoFrames) put("frames", v.mfsr.frames)
+                put("strict", v.mfsr.strict)
+                put("guide", v.mfsr.guide)
+            })
             put("quadMerge", v.multiframeQuadMerge && value.mergeAlgorithm == MultiframeMergeAlgorithm.Rexture)
         })
     }.toString()

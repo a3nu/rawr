@@ -3,8 +3,9 @@
 The durable record of the MFSR work: goal, constraints, where the code is and what comes next. Stage reports with
 the detail are in [native/multiframe/merge_mfsr](../native/multiframe/merge_mfsr/).
 
-**In the app as an experimental choice** (Multiframe → Merge Algorithm → MFSR, Stage 21). It has not taken a real
-photograph on a phone yet; see [Next](#next).
+**In the app as a merge of its own** (Multiframe → Merge Algorithm → MFSR,
+[Stage 22](../native/multiframe/merge_mfsr/STAGE22.md)). It has not taken a real photograph on a phone yet; see
+[Next](#next).
 
 ## Goal and constraints (from the owner)
 
@@ -12,38 +13,61 @@ photograph on a phone yet; see [Next](#next).
   generated detail. Prefer rejecting a frame to inventing detail.
 - Keep the base DNG, colour, geometry, crop, calibration and the existing HDR+ Quality and Rexture paths unchanged.
 - Ordinary Bayer, 8 to 16 MP input, at most 12.5 MP output. 1×, 1.5× and 2× are centred field-of-view choices with
-  output near native dimensions. 50 MP and quad layouts are outside this work. Sensors above 12.5 MP that are
-  otherwise eligible still need a sizing rule.
+  output near native dimensions. Sensors above 12.5 MP that are otherwise eligible still need a sizing rule.
+- Only on in-sensor zoom lenses, and on lenses with no 48/50 MP output in the app.
+- With MFSR selected on such a lens it never hands over to Rexture: it adapts and always gives a usable photo.
 - Below about 6 GB total working memory including camera and GPU. No root.
 - Targets: Vivo X300 Ultra and Oppo Find X9 Ultra, 14 to 460 mm equivalent, ISO 50 to 12800. Handheld trials may
   use 1/4 s on wide lenses, sparingly at 35 mm, and prefer 1/8 s or faster on tele. Count a crop once. Do not
   hard-code an OIS policy.
-- Menu: Multiframe → Merge Algorithm → MFSR. 1.5× was favoured as default. Freeze uses the reference frame for
+- Menu: Multiframe → Merge Algorithm → MFSR, default 1.5×, frame count automatic by default (12 when chosen by hand).
+  The merged DNG is linear, three colours per pixel; its size is not a concern. Freeze uses the reference frame for
   moving areas; Blur and Remove are research modes.
 - Above 12.5 MP: the output cap is 12.6 MP, so that 4096 × 3072 readouts count as the 12.5 MP class.
 
 ## In the app
 
-- **Zoom comes from the framing guide.** A 1.5× or 2× frameline (or a stronger one) makes MFSR reconstruct that area
-  at close to full resolution; the composition crop keeps only what is left (a 1.8× guide becomes 1.5× pixels plus a
-  1.2× crop). No guide, or a JPEG saved uncropped, means 1×: nothing is cropped that the user did not frame. There is
-  no separate zoom setting.
-- With a zoom above 1× the merged DNG holds only the framed area. The base DNG keeps the whole frame, if Save Base
-  DNG is on.
-- **Fallback.** MFSR only reads the saved burst. When it declines or fails, Rexture merges the same burst and the
-  photo description says why (`MFSR not used: …`).
-- It declines for: quad or bracketed captures, a raw dump request, merges that need strips, frames outside 8 to 16 MP,
-  too few frames at the reference's exposure (4; 8 for 2×), too little sub-pixel movement, too little free memory, or
-  no GLES 3.1.
-- **Memory.** It reads one RAW frame at a time and plans 6 bytes per frame and crop pixel, 16 bytes per sensor pixel
-  and 256 MiB, within half of the available memory and at most 2.5 GiB. It takes the frames nearest the base if all
-  do not fit.
-- **A crash does not loop.** A marker file beside the saved burst is written before the attempt; if the process dies,
-  the recovered capture goes straight to Rexture.
-- **Metadata.** The output is a normal Bayer frame whose sensor geometry, lens shading map, lens distortion model and
-  EXIF focal length follow the crop. The DNG noise profile is measured from the output. Listed and calibrated hot
-  pixels are repaired in each frame before reconstruction.
-- Exposure differences are not normalised: frames that differ from the base's exposure are left out.
+**Settings** (shown while MFSR is the merge; `settings/model/Mfsr.kt`)
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| Scale | 1.5× | 1×, 1.5× or 2×; a box in the viewfinder shows the area. Not derived from framelines |
+| Auto frame count | on | Up to 30, from noise, hand movement and free memory; off shows a slider (4 to 30, default 12) |
+| Strict frame selection | off | Collects after the press; leaves out soft, drifted and differently exposed frames |
+| Alignment aid | off | Collects after the press and shows the drift in the viewfinder |
+
+- **Framing.** The tighter of the scale's box and the user's frameline wins; no crop counts twice (1.8× over 1.5×
+  leaves a 1.2× crop). The base DNG keeps the whole frame, if Save Base DNG is on.
+- **Lenses.** `image.superResolution` in the lens profile decides; the lens editor has a switch. A saved copy of a
+  built-in lens without the flag follows the built-in one. Any other lens qualifies as a 12 MP lens whose camera has
+  no larger output. On other lenses Rexture merges, and the viewfinder says so before the shot.
+- **It adapts, in this order, at the chosen framing.** Every step is noted in the photo's description.
+
+  | Situation | Result |
+  | --- | --- |
+  | Enough frames and movement | Full reconstruction |
+  | Four or more frames, too little movement | Same size, less noise, less added detail |
+  | One to three usable frames | Same size, little or no added detail |
+  | Little memory | Fewer frames, nearest the base; after a failed attempt four, then one |
+  | GPU fails | Processor, at most 8 frames, much slower |
+  | Both fail | The base frame cropped to the framing, not enlarged |
+
+  If the camera delivers fewer than two frames at all, the app takes its ordinary single photo with MFSR's framing
+  as crop metadata. If the saved burst cannot be read, the photo fails with `mfsr_failed`.
+- **A crash does not loop.** `<job>.mfsr` beside the saved burst names the running engine; a recovered capture starts
+  with the next one down.
+- **Collecting after the press** (`MfsrCollection.kt`). The gyroscope gives each frame's blur and drift. Strict takes
+  at most twice the target (28 at most), waits about 5 s for 12 frames of 1/8 s, and drops frames past 1.6 times the
+  typical blur or 12% of the short side. The gyroscope sees turning, not sideways movement, and repeated frames are
+  not detected. In-sensor zoom modes may report the lens's full focal length; the drift is then underestimated.
+  Flash and long exposures keep their own collection.
+- **Files.** The merged DNG is LinearRaw with one gain map over three planes and a noise profile measured from the
+  output. LibRaw reads it. The app's own DNG viewer and converter only read mosaics and refuse it. The JPEG is
+  developed from a mosaic sampled from the reconstruction, through the normal demosaic, so the DNG holds slightly
+  more colour detail.
+- **Memory.** One RAW frame is read at a time: 6 bytes per frame and crop pixel, 24 bytes per sensor pixel and
+  256 MiB, within half of the available memory and at most 2.5 GiB.
+- Captures journaled by the first MFSR build carry no scale and are finished at 1×.
 
 ## Code
 
@@ -52,7 +76,10 @@ photograph on a phone yet; see [Next](#next).
 | CPU reference and alignment | `native/multiframe/merge_mfsr/{Reference,Alignment,Coverage}.cpp` |
 | GLES 3.1 kernel and variants | `native/multiframe/merge_mfsr/Freeze.{h,cpp,glsl.inc}` |
 | RAW16 adapter, app step and crop metadata | `app/src/main/cpp/capture/multiframe/frame_sr/` |
-| Call site and fallback | `app/src/main/cpp/capture/multiframe/mfsr/MfsrCaptureJob.cpp` |
+| Call site | `app/src/main/cpp/capture/multiframe/mfsr/MfsrCaptureJob.cpp` (`runMfsr`) |
+| Settings, lens rule, automatic frame count | `settings/model/Mfsr.kt` |
+| Collection after the press, gyroscope | `integration/MfsrCollection.kt`, `integration/HandMotion.kt` |
+| Viewfinder | `ui/viewfinder/MfsrViewfinderOverlay.kt` |
 | Host replay and benchmark | `tools/frame_sr/` |
 | Phone benchmark APK | [gpu-tests/freeze](../gpu-tests/freeze/README.md) |
 
@@ -69,7 +96,7 @@ bash tools/frame_sr/build_gles.sh                 # then tmp/s17/replay_gles; FR
 All synthetic. None of it shows optical resolution gain or handheld success on a phone.
 
 - A request for 2× needs effective frame count 7.5 and phase coverage 0.32; 1.5× needs 3.5 and 0.13, with at least
-  four usable frames. Otherwise the adapter declines and publishes nothing. There is no automatic reframe.
+  four usable frames. Below that the result is labelled as limited.
 - At a fixed shutter in simulation, 30 frames against 12 cut median flat noise 38.5% and texture error 1.4%. 32
   added almost nothing over 30. Fine-detail passes did not change with count. Keep 12 as the short default and offer
   24 or 30 for static low light. At 1/8 s, 30 exposures alone take 3.75 s.
@@ -79,11 +106,14 @@ All synthetic. None of it shows optical resolution gain or handheld success on a
 
 ## Next
 
-1. First photographs on the two target phones: framing (compare the merged DNG with the base DNG), orientation,
-   colour, lens shading in the corners, distortion correction, processing time and the fallback reasons.
-2. Taking another photo while MFSR processes: it holds the burst's ring frames for longer than Rexture does.
-3. Real-scene comparisons with Rexture: text, motion, highlights and seams.
-4. Cancel MFSR when the capture service shuts down (the aligner and kernel accept a flag; nothing sets it yet).
-5. Move to Vulkan only if GLES proves too slow or unstable inside the app.
+1. First photographs on the two target phones: framing against the box, orientation, colour, corners, distortion
+   correction, processing time, the notes in the description, and the drift dot's direction.
+2. Quad data: the Oppo in-sensor zoom lenses give quad frames that are remosaiced before MFSR sees them. Keep the
+   original samples in capture and reconstruction, and compare on the phone.
+3. Taking another photo while MFSR processes: it holds the burst's ring frames for longer than Rexture does.
+4. Real-scene comparisons with Rexture: text, motion, highlights and seams. Then tune the automatic frame count,
+   whose noise target and movement floors are estimates.
+5. Cancel MFSR when the capture service shuts down (the aligner and kernel accept a flag; nothing sets it yet).
+6. Move to Vulkan only if GLES proves too slow or unstable inside the app.
 
 The version goal mentioned for this is 0.4.0. Bump it when the phone photographs confirm MFSR is usable, not before.

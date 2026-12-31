@@ -12,10 +12,10 @@ belongs in Git and [CHANGELOG.md](../CHANGELOG.md).
 
 ## MFSR (experimental, in the app)
 
-Branch `claude/relaxed-brahmagupta-xdacuo` carries the MFSR work through Stage 21; see [mfsr.md](mfsr.md). It is a
-third choice under Multiframe → Merge Algorithm and falls back to Rexture
-([Stage 21](../native/multiframe/merge_mfsr/STAGE21.md)). **No real photograph has gone through it on a phone.**
-Next: that test, then the 0.4.0 bump.
+Branch `claude/relaxed-brahmagupta-xdacuo` carries the MFSR work through Stage 22; see [mfsr.md](mfsr.md). It is a
+merge of its own with its own settings, runs only on marked lenses, never hands over to Rexture and writes linear
+DNGs. The owner signed this design off. **No real photograph has gone through it on a phone.** Next: that test, then
+quad data for the Oppo in-sensor zoom lenses, and the 0.4.0 bump once the photographs look right.
 
 Cloud build notes: the SDK hosts are allowed in the owner's Default environment. Maven Central answered HTTP 429;
 `https://maven-central.storage-download.googleapis.com/maven2/` through a `-I` init script outside the repository
@@ -55,6 +55,7 @@ single-frame DNG, white wall, per pixel):
 - Host tests that also fail on unmodified 0.3.6 in a Linux cloud container (software Vulkan):
   `renderer_bayer_bin`, `camera_session_policy`, `vendor_gate_preset`, `raw_still_capture_manager`,
   `ultrahdr_map_fit`, `mov_muxer`, `camera_profile`, `raw_denoise_shading_vulkan`,
-  `multiframe_site_chroma_bias_vulkan`, `raw_reader_drain`.
+  `multiframe_site_chroma_bias_vulkan`, `raw_reader_drain`. Some only trip over `-Werror` with GCC 13: after changing
+  a lens profile, build `camera_profile_test` without it and run it.
 - CI debug builds are signed with a new key each run unless the repository secrets in
   [build.md](build.md#debug-signing) are set, so installing one over another needs an uninstall.

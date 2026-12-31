@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "capture/CaptureRequest.h"
 #include "capture/multiframe/MultiframeBaseFrame.h"
@@ -48,6 +49,13 @@ void setPersistentDiagnosticsEnabled(EngineHandle handle, bool enabled) noexcept
 void setPersistZslRingEnabled(EngineHandle handle, bool enabled) noexcept;
 uint32_t prepareExperimentalMultiframe(EngineHandle handle, uint32_t maxFrames, bool bracket,
                                        bool quadMerge = false) noexcept;
+uint64_t beginMultiframeCollection(EngineHandle handle) noexcept;
+// Timestamp, exposure time and ISO of each frame collected after `afterNs`.
+std::vector<int64_t> collectedMultiframeFrames(EngineHandle handle, uint64_t afterNs) noexcept;
+uint32_t prepareCollectedMultiframe(EngineHandle handle, const std::vector<uint64_t>& timestampsNs) noexcept;
+// What MFSR's frame count and drift limit follow: noise of one frame at mid grey as a fraction of white, focal length
+// and short side in sensor pixels, frames the memory allows at scaleX2 / 2. Empty without a frame; 0 where unknown.
+std::vector<float> mfsrScene(EngineHandle handle, uint32_t scaleX2) noexcept;
 uint64_t startCalibrationCapture(EngineHandle handle, const std::string& nonce) noexcept;
 void setFlashMode(EngineHandle handle, int mode) noexcept;
 uint64_t startPreparedMultiframeCapture(EngineHandle handle, rawrcam::encoding::dng::DngCaptureContext baseDng,

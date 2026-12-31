@@ -2,7 +2,7 @@
   "id": "oppo_x9u_50mp_native_raw",
   "schema": 2,
   "name": "OPPO X9U - 50 MP native RAW",
-  "version": 4,
+  "version": 5,
   "pickerOrder": 20,
   "match": {
     "models": [
@@ -34,6 +34,7 @@
         "defaults": "minimal"
       },
       "image": {
+        "superResolution": false,
         "distortion": {
           "model": "rational",
           "width": 4096,
@@ -170,6 +171,9 @@
       },
       "request": {
         "defaults": "minimal"
+      },
+      "image": {
+        "superResolution": false
       }
     },
     {
@@ -269,6 +273,7 @@
         }
       ],
       "image": {
+        "superResolution": true,
         "sensorLayout": {
           "block": 2,
           "liveRemosaic": "standard",
@@ -296,6 +301,9 @@
       },
       "request": {
         "defaults": "minimal"
+      },
+      "image": {
+        "superResolution": false
       }
     },
     {
@@ -395,6 +403,7 @@
         }
       ],
       "image": {
+        "superResolution": true,
         "sensorLayout": {
           "block": 2,
           "liveRemosaic": "standard",
@@ -422,6 +431,9 @@
       },
       "request": {
         "defaults": "minimal"
+      },
+      "image": {
+        "superResolution": false
       }
     },
     {
@@ -521,6 +533,7 @@
         }
       ],
       "image": {
+        "superResolution": true,
         "sensorLayout": {
           "block": 2,
           "liveRemosaic": "standard",

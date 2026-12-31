@@ -461,6 +461,32 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_rawr_camera_integration_NativePreviewEngine_setPersistZslRingEnabled(JNIEnv*, jobject, jlong h, jboolean v) {
     rawrcam::session::setPersistZslRingEnabled(handle(h), v == JNI_TRUE);
 }
+extern "C" JNIEXPORT jlong JNICALL
+Java_com_rawr_camera_integration_NativePreviewEngine_beginMultiframeCollection(JNIEnv*, jobject, jlong h) {
+    return static_cast<jlong>(rawrcam::session::beginMultiframeCollection(handle(h)));
+}
+extern "C" JNIEXPORT jlongArray JNICALL
+Java_com_rawr_camera_integration_NativePreviewEngine_collectedMultiframeFrames(JNIEnv* env, jobject, jlong h, jlong afterNs) {
+    const auto values = rawrcam::session::collectedMultiframeFrames(handle(h), static_cast<uint64_t>(afterNs));
+    static_assert(sizeof(jlong) == sizeof(int64_t));
+    jlongArray out = env->NewLongArray(static_cast<jsize>(values.size()));
+    if (out) env->SetLongArrayRegion(out, 0, static_cast<jsize>(values.size()), reinterpret_cast<const jlong*>(values.data()));
+    return out;
+}
+extern "C" JNIEXPORT jint JNICALL
+Java_com_rawr_camera_integration_NativePreviewEngine_prepareCollectedMultiframe(JNIEnv* env, jobject, jlong h, jlongArray timestamps) {
+    std::vector<jlong> values(timestamps ? static_cast<size_t>(env->GetArrayLength(timestamps)) : 0u);
+    if (!values.empty()) env->GetLongArrayRegion(timestamps, 0, static_cast<jsize>(values.size()), values.data());
+    return static_cast<jint>(rawrcam::session::prepareCollectedMultiframe(
+        handle(h), std::vector<uint64_t>(values.begin(), values.end())));
+}
+extern "C" JNIEXPORT jfloatArray JNICALL
+Java_com_rawr_camera_integration_NativePreviewEngine_mfsrScene(JNIEnv* env, jobject, jlong h, jint scaleX2) {
+    const auto values = rawrcam::session::mfsrScene(handle(h), static_cast<uint32_t>(std::clamp(scaleX2, 2, 4)));
+    jfloatArray out = env->NewFloatArray(static_cast<jsize>(values.size()));
+    if (out) env->SetFloatArrayRegion(out, 0, static_cast<jsize>(values.size()), values.data());
+    return out;
+}
 extern "C" JNIEXPORT jint JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_prepareExperimentalMultiframe(
     JNIEnv*, jobject, jlong h, jint maxFrames, jboolean bracket, jboolean quadMerge) {
     return static_cast<jint>(rawrcam::session::prepareExperimentalMultiframe(

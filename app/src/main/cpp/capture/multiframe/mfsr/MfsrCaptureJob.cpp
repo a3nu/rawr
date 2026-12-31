@@ -2,6 +2,7 @@
 #include "capture/CalibratedCaptureDefects.h"
 #include "capture/multiframe/frame_sr/FrameSrGeometry.h"
 #include "capture/multiframe/frame_sr/FrameSrCapture.h"
+#include "capture/multiframe/MemAvailable.h"
 #include "diagnostics/timing/CaptureStageTimer.h"
 #include "capture/multiframe/MultiframeReadbackPolicy.h"
 
@@ -152,16 +153,6 @@ void vkCheck(VkResult r, const char* what) {
     if (r != VK_SUCCESS) {
         throw std::runtime_error(std::string(what) + " VkResult=" + std::to_string(r));
     }
-}
-
-// /proc MemAvailable; 0 when unreadable (callers log it, never gate on 0).
-std::uint64_t readMemAvailableBytes() {
-    std::ifstream in("/proc/meminfo");
-    std::string key, unit;
-    std::uint64_t kb = 0;
-    while (in >> key >> kb >> unit)
-        if (key == "MemAvailable:") return kb * 1024u;
-    return 0;
 }
 
 }  // namespace

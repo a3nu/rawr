@@ -226,6 +226,17 @@ internal fun LensEditorScreen(state: SettingsUiState, lensName: String?, dispatc
                     "DNG files keep the sensor pixels and store the flip in their orientation.",
                 onSelect = { draft = draft.image { copy(mirror = it) } }
             )
+            SettingDivider()
+            DropdownChoiceRow(
+                title = "MFSR",
+                selected = draft.image.superResolution,
+                values = listOf(null, true, false),
+                label = { if (it == null) "Automatic" else if (it) "On" else "Off" },
+                supportingText = "Whether the MFSR merge can be used on this lens. Meant for in-sensor zoom lenses and " +
+                    "for lenses with no 48/50 MP output; Rexture merges on the others.",
+                testTag = lensEditorTag("super_resolution"),
+                onSelect = { draft = draft.image { copy(superResolution = it) } }
+            )
         }
         CaptureGroup(draft, camera, onPickStream = { pickStream = true }) { draft = it }
         SettingsGroup {

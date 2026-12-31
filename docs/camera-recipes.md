@@ -140,7 +140,10 @@ session parameters) and the viewfinder's lens distance with AF off; the gate pre
 `levels` (static or dynamic black/white), `sensorLayout` (`block`, `colourOrder`, `liveRemosaic`,
 `photoRemosaic`, `photoBlock`, `photoOutput`, `photoPhaseFit`), `distortion`
 (rational model on its own frame size), `mirror`, `dcp` (camera profile file), `exposure` (requests
-beyond the advertised ISO and shutter ranges), `cropEdges` and `cropEdgesHighFps`.
+beyond the advertised ISO and shutter ranges), `superResolution`, `cropEdges` and `cropEdgesHighFps`.
+
+`superResolution` (`true` or `false`) says whether the MFSR merge runs on this lens. Without it the app decides: a 12 MP
+lens whose camera has no larger output qualifies. Set it on in-sensor zoom lenses. See [mfsr.md](mfsr.md).
 
 `cropEdges` (`left`, `top`, `right`, `bottom`, in raw pixels) names rows or columns a vendor mode delivers with no
 image in them (for example a dual-gain readout that leaves 512 blank rows at the bottom). They are dropped from the

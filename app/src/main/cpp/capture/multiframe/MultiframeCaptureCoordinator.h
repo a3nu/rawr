@@ -85,6 +85,13 @@ class MultiframeCaptureCoordinator final {
     std::uint32_t preparedBracketFrameCount() const noexcept;
     // The newest ready frame in the ring, without freezing a burst.
     std::optional<metadata::FrameMetadataSnapshot> newestRingMetadata() noexcept;
+    // Collecting after the press (MFSR's strict selection and alignment aid): the caller picks from the ring's own
+    // frames while they arrive. Begin returns the timestamp of the newest frame so far, 0 when the ring cannot serve;
+    // the camera holds still until it is ended by preparing the chosen frames or by a cancel.
+    std::uint64_t beginCollection() noexcept;
+    std::vector<metadata::FrameMetadataSnapshot> collectedFrames(std::uint64_t afterNs) const noexcept;
+    std::uint32_t prepareCollectedFrames(const std::vector<std::uint64_t>& timestampsNs) noexcept;
+    void endCollection() noexcept;
     // Sensor timestamps of the prepared burst's frames, oldest first.
     std::vector<std::uint64_t> preparedTimestampsNs() const;
     std::uint32_t dropPreparedOffExposure(double toleranceEv) noexcept;
@@ -103,6 +110,7 @@ class MultiframeCaptureCoordinator final {
    private:
     uint32_t freezePreparedFrames(uint32_t count, std::uint64_t beforeNs, std::uint64_t afterNs,
                                   uint32_t minimum) noexcept;
+    uint32_t adoptFrozen(std::optional<FrozenBurst> frozen, uint32_t minimum);
     void initializeZslIfNeeded() noexcept;
     void resetZsl() noexcept;
     vulkan::VulkanContext& vulkanContext_;
@@ -118,6 +126,7 @@ class MultiframeCaptureCoordinator final {
     std::unique_ptr<MultiframeFrameRing> multiframeFrameRing_;
     std::size_t ringCapacity_ = 0;
     bool rextureBracketEnabled_ = false;
+    bool collecting_ = false;
     std::unique_ptr<MfsrCaptureService> mfsrService_;
     std::unique_ptr<PendingMultiframeCapture> pendingMultiframeCapture_;
     // Collector awaiting tagged post-shutter frames, under the session lock like the ring.

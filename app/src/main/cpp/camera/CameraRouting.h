@@ -247,6 +247,8 @@ struct LensRoute {
     // Mirror of the corrected image (geometry::kLensMirror* bits): photo,
     // video and viewfinder flip it, the DNG composes it into Orientation.
     uint32_t mirror = 0;
+    // Whether the app offers MFSR on this lens (image.superResolution): carried for the app, not read natively.
+    std::optional<bool> superResolution;
     // Camera profile (.dcp) replacing the camera's colour calibration for the
     // DNG and the render: its file, and the profile read from it (null when
     // the file is missing or unusable; dcpError says why, the lens still opens).

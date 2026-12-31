@@ -774,6 +774,17 @@ int main() {
             assert(rawrcam::geometry::mirroredOrientation(orientation, mirror) == expected[mirror][orientation - 1]);
     }
     assert(!rawrcam::camera::parseCameraProfile(R"({"lenses":[{"id":"a","cameraId":"0","mirror":"invalid"}]})"));
+    // The MFSR flag passes through with its three states.
+    for (const char* flag : {"", R"("superResolution":true)", R"("superResolution":false)"}) {
+        const auto profile = rawrcam::camera::parseCameraProfile(
+            std::string(R"({"schema":2,"lenses":[{"id":"a","camera":{"id":"0"},"image":{)") + flag + "}}]}");
+        assert(profile);
+        const auto again = rawrcam::camera::parseCameraProfile(rawrcam::camera::serializeCameraProfile(*profile));
+        const std::optional<bool> expectedFlag =
+            *flag ? std::optional<bool>(std::string(flag).find("true") != std::string::npos) : std::nullopt;
+        assert(profile->lenses.front().superResolution == expectedFlag);
+        assert(again && again->lenses.front().superResolution == expectedFlag);
+    }
     // Output capability follows processing resolution, not just capture size.
     {
         const auto p = rawrcam::camera::parseCameraProfile(R"({"lenses":[{"id":"r","cameraId":"2","captureStream":{"format":"RAW16","width":16320,"height":12288},"cfa":{"photoBlock":4,"photoOutput":"reduced"}}]})");

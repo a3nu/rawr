@@ -723,6 +723,7 @@ std::string serializeCameraProfile(const CameraProfile& profile) {
             appendDistortion(distortion, *r.distortion);  // ,"distortion":{...}
             image.raw("distortion", distortion.substr(distortion.find(':') + 1));
         }
+        if (r.superResolution) image.flag("superResolution", *r.superResolution);
         if (r.mirror) image.text("mirror", mirrorName(r.mirror));
         if (r.colourMatrix != "auto") image.text("colourMatrix", r.colourMatrix);
         if (!r.dcpPath.empty()) {
@@ -1235,6 +1236,7 @@ std::optional<LensRoute> readLens(const Json& l, std::string* error) {
         if (error) *error = "invalid distortion for lens " + r.lensId;
         return std::nullopt;
     }
+    if (image.get("superResolution")) r.superResolution = image.flag("superResolution", false);
     if (!readMirror(image.str("mirror"), r.mirror)) {
         if (error) *error = "invalid mirror for lens " + r.lensId;
         return std::nullopt;

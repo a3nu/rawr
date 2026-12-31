@@ -315,7 +315,9 @@ data class LensImage(
     val exposure: LensExposure = LensExposure(),
     /** Imported choices retained even while camera colour is selected. */
     val dcpProfiles: List<LensDcp> = emptyList(),
-    val compositionCrop: CompositionCrop = CompositionCrop()
+    val compositionCrop: CompositionCrop = CompositionCrop(),
+    /** Whether MFSR runs on this lens; null decides by its output size ([mfsrRunsOn]). */
+    val superResolution: Boolean? = null
 ) {
     /** Includes the selection from older settings that stored only one profile. */
     val availableDcps: List<LensDcp> get() = (dcpProfiles + listOfNotNull(dcp)).distinctBy { it.file }

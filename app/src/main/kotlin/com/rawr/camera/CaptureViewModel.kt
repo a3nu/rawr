@@ -8,6 +8,8 @@ import com.rawr.camera.architecture.CaptureQuickEvent
 import com.rawr.camera.architecture.CaptureScreenController
 import com.rawr.camera.architecture.SyncToneControls
 import com.rawr.camera.integration.DeviceLensDefaults
+import com.rawr.camera.model.mfsrQuickState
+import com.rawr.camera.settings.model.mfsrActive
 import com.rawr.camera.settings.model.effectiveLensProfiles
 import com.rawr.camera.settings.model.validCompositionSelections
 import com.rawr.camera.settings.model.filmNumericBase
@@ -82,9 +84,12 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
     private val latestSettings: SettingsValues get() = settingsEditor.state.value
     val cameraLocation = com.rawr.camera.location.CameraLocation.get(application)
     private val levelSensor = com.rawr.camera.integration.CaptureLevelSensor(application)
+    private val handMotion = com.rawr.camera.integration.HandMotion(application)
+    private val inForeground = MutableStateFlow(false)
     val foreground = com.rawr.camera.integration.CaptureForeground { active ->
         cameraLocation.setForeground(active)
         levelSensor.setActive(active)
+        inForeground.value = active
     }
     fun videoImageSettings(): com.rawr.camera.video.VideoImageSettings = latestSettings.toVideoImageSettings()
     fun videoEncoderConfig(): com.rawr.camera.settings.model.VideoEncoderConfig = latestSettings.videoEncoder.sanitized()
@@ -129,7 +134,8 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
             onJpegPublished = ::onJpegPublished,
             onDngPublished = ::refreshLatestGalleryImage,
             gpsSnapshot = cameraLocation::snapshot,
-            levelSnapshot = levelSensor::snapshot
+            levelSnapshot = levelSensor::snapshot,
+            handMotion = handMotion
         )
     val controller: CaptureScreenController =
         NativeCaptureScreenController(
@@ -213,6 +219,11 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
         refreshLatestGalleryImage()
         viewModelScope.launch { recordingBackend.recoverInterrupted() }
         viewModelScope.launch {
+            combine(inForeground, settingsEditor.values) { active, settings ->
+                active && !settings.isVideo && settings.mfsrActive(DeviceLensDefaults.lenses)
+            }.distinctUntilChanged().collect { handMotion.setActive(it) }
+        }
+        viewModelScope.launch {
             settingsEditor.values.map { it.manualExposureStep }.distinctUntilChanged().collect {
                 controller.dispatch(com.rawr.camera.architecture.SetManualExposureStepPreference(it))
             }
@@ -251,7 +262,8 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
             combine(settingsEditor.state, controller.state) { settings, state ->
                 val config = settings.effectiveLensProfiles(DeviceLensDefaults.lenses)
                     .firstOrNull { it.enabled && it.name == state.selectedLensId }?.image?.compositionCrop
-                compositionPreviewRequest(settings.compositionViewfinderMode, state, config)
+                compositionPreviewRequest(settings.compositionViewfinderMode, state, config,
+                    settings.mfsrQuickState(DeviceLensDefaults.lenses))
             }.distinctUntilChanged().collect { previewCoordinator.setCompositionPreviewCrop(it) }
         }
         settingsSync.start()
