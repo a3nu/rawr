@@ -49,7 +49,12 @@ changes which frames the motion test accepts. `mixed_tap` keeps the guide in FP3
   publish nothing and the next call works. Cancel during a render returns without partial output (control and
   `exact_combined`).
 - The benchmark's quick preset passes on the host, with registration on 1024×768 synthetic bursts (all 12 and all 30
-  frames aligned). The full preset has not been run to completion anywhere.
+  frames aligned).
+- The full preset passes on the host: 12, 24 and 30 frames at 2× and 1.5× through the whole adapter.
+  `exact_combined` gives the same output codes as control, `mixed_combined` differs by at most one code, and at
+  12 frames 2× the GPU control and the CPU also differ by at most one code. The first run exposed a benchmark fixture
+  fault: its shifts left too little phase coverage for 2× at 12 frames. After the fix, that block and the quick preset
+  were run again; the 24 and 30 frame and 1.5× cases were not.
 - Android: the benchmark APK builds (SDK 36, NDK 29.0.14206865). The app's debug APK builds, and its native library
   also builds with `RAWR_FRAME_SR_PROTOTYPE` and `RAWR_FRAME_SR_GLES` on. This is the first Android compile of the
   adapter and kernel. Neither APK has run on a device.

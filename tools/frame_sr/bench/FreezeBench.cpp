@@ -201,11 +201,12 @@ float scene(float x, float y) {
            .16f * lattice(x / 3.1f, y / 3.1f, 3);
 }
 constexpr float kShot = .0002f, kRead = 1e-6f;
-// Subpixel shifts from a low-discrepancy sequence, up to 1.5 pixels.
+// Subpixel shifts from a low-discrepancy sequence, up to one pixel. The range
+// matters: it gives phase coverage above 0.75 for 12, 24 and 30 frames.
 Offset shiftOf(int i) {
     auto fraction = [](double v) { return v - std::floor(v); };
     if (!i) return {};
-    return {float(fraction(i * .7548776662466927) * 3 - 1.5), float(fraction(i * .5698402909980532) * 3 - 1.5)};
+    return {float(fraction(i * .7548776662466927) * 2 - 1), float(fraction(i * .5698402909980532) * 2 - 1)};
 }
 float noisy(int x, int y, int frame) {
     const Offset d = shiftOf(frame);
@@ -667,7 +668,10 @@ struct Runner {
                             const char* names[] = {"ok", "invalid", "low support", "cancelled", "failed"};
                             if (status != frame_sr::Status::Cancelled)
                                 note("  " + std::string(v.name) + " " + label + ": declined, " + names[int(status)]);
-                            if (status == frame_sr::Status::Failed) passed = false;
+                            // The fixture is built to qualify, so the control must produce output.
+                            if (status == frame_sr::Status::Failed ||
+                                (!v.flags && status != frame_sr::Status::Cancelled))
+                                fail(label + ": " + v.name + " produced no output");
                         }
                     }
                 note("full " + label + " (last sample; median total of " + std::to_string(rounds) + "):");
