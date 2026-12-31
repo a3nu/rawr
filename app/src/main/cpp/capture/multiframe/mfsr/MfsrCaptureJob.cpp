@@ -1047,9 +1047,8 @@ void MfsrCaptureJob::runStages(Published& published) {
                 // frames.
                 mergedDng.measureNoiseProfile = true;
                 if (tuning.mergeAlgorithm == kMergeAlgorithmRexture && mergedNoiseSlope() > 0.0f) {
-                    const float scale = projection.valueScale;
-                    mergedDng.mergedNoiseModel = {{mergedNoiseSlope() * scale,
-                                                   std::max(mergedNoiseOffset() * scale * scale, 1e-10f)}};
+                    // In normal-white units, like the sensor profile: the DNG writer applies the stored data's scale.
+                    mergedDng.mergedNoiseModel = {{mergedNoiseSlope(), std::max(mergedNoiseOffset(), 1e-10f)}};
                 }
                 if (tuning.mergeAlgorithm != kMergeAlgorithmRexture && job->metadata.size() == job->frames.size()) {
                     mergedDng.noiseVarianceScale = mergedNoiseVarianceScale(job->metadata, job->referenceIndex);
