@@ -1,0 +1,191 @@
+R"GLSL(#version 310 es
+precision highp float;
+precision highp int;
+layout(local_size_x=8,local_size_y=8) in;
+layout(location=0) uniform ivec4 shape; // input and output sizes
+layout(location=1) uniform ivec4 tile;  // output origin and extent
+layout(location=2) uniform ivec4 opt;   // count, CFA, anchor, pass
+struct Meta {
+    vec4 shift; // dx, dy, quality, sharpness
+    vec4 shot,readVar;
+    ivec4 rect; // input origin, pitch, first sample
+    ivec4 mesh; // dimensions, offset in float array, ISO
+};
+struct Tap {
+    vec4 guide;   // RGB and local sigma
+    vec4 wide;    // RGB and variance
+    vec4 sum;     // RGB and gradient x
+    vec4 mass;    // RGB and gradient y
+    vec4 point;   // source coordinates, quality, vote
+};
+layout(std430,binding=0) readonly buffer InputData {float src[];};
+layout(std430,binding=1) readonly buffer Geometry {Meta meta[];};
+layout(std430,binding=2) buffer Gathered {Tap taps[];};
+layout(std430,binding=3) writeonly buffer OutputData {vec4 outputData[];};
+float luma(vec3 v){return dot(v,vec3(.25,.5,.25));}
+float peak(vec3 v){return max(v.r,max(v.g,v.b));}
+int colour(ivec2 p){
+    int i=(((p.y&1)*2)+(p.x&1))^opt.y;
+    return (i>>1)+(i&1);
+}
+vec2 residual(ivec4 m,ivec2 q){
+    int i=m.z+2*(q.y*m.x+q.x);
+    return vec2(src[i],src[i+1]);
+}
+vec2 localShift(ivec4 m,vec2 p){
+    if(m.x==0)return vec2(0);
+    vec2 q=clamp((p+.5)/32.-.5,vec2(0),vec2(m.xy-1));
+    ivec2 a=ivec2(q),b=min(a+1,m.xy-1);
+    vec2 t=fract(q);
+    return mix(mix(residual(m,a),residual(m,ivec2(b.x,a.y)),t.x),
+               mix(residual(m,ivec2(a.x,b.y)),residual(m,b),t.x),t.y);
+}
+float sampleAt(ivec4 r,ivec2 p){
+    ivec2 d=p-r.xy;
+    return src[r.w+d.y*r.z+d.x];
+}
+void collect(int id,int frame,vec2 p){
+    Meta m=meta[frame];
+    vec2 u=p+(m.shift.xy+localShift(m.mesh,p));
+    taps[id].point=vec4(0);
+    if(m.shift.z==0. || any(lessThan(u,vec2(-.5))) ||
+       any(greaterThan(u,vec2(shape.xy)-.5)))return;
+    ivec2 cell=ivec2(floor(u));
+    vec3 guide=vec3(0),den=vec3(0),sum=vec3(0),mass=vec3(0),wide=vec3(0),wd=vec3(0);
+    vec2 grad=vec2(0);
+    float second=0.;
+    vec2 kernel[12];
+    for(int k=0;k<12;k++){
+        vec2 d=u-vec2(cell+k-5);
+        kernel[k]=exp(-.18*d*d);
+    }
+    for(int y=max(0,cell.y-5);y<=min(shape.y-1,cell.y+6);y++)
+    for(int x=max(0,cell.x-5);x<=min(shape.x-1,cell.x+6);x++){
+        ivec2 q=ivec2(x,y);
+        float v=sampleAt(m.rect,q);
+        int c=colour(q);
+        vec2 d=vec2(q)-u;
+        float r=dot(d,d);
+        float broad=kernel[x-cell.x+5].x*kernel[y-cell.y+5].y;
+        float w=sqrt(broad);
+        grad+=d*broad*v*.021;
+        wide[c]+=w*v;wd[c]+=w;
+        guide[c]+=broad*v;den[c]+=broad;
+        second+=broad*v*v;
+        if(r<10.){
+            float k=exp(-3.125*r);
+            sum[c]+=k*v;mass[c]+=k;
+        }
+    }
+    if(any(lessThanEqual(mass,vec3(0))))return;
+    guide/=den;
+    float variance=max(0.,(second-dot(den,guide*guide))/dot(den,vec3(1)));
+    float noise=0.;
+    for(int k=0;k<4;k++)noise+=m.shot[k]*max(0.,guide[colour(ivec2(k%2,k/2))])+m.readVar[k];
+    taps[id]=Tap(vec4(guide,sqrt(.25*noise)),vec4(wide/wd,variance),
+                 vec4(sum,grad.x),vec4(mass,grad.y),vec4(u,m.shift.z,0.));
+}
+void combine(int pix,int stride){
+    int ref=-1,count=0;
+    for(int f=0;f<opt.x;f++)if(taps[pix+stride*f].point.z>0.){
+        if(ref<0||f==opt.z)ref=f;
+        count++;
+    }
+    outputData[pix]=vec4(0);
+    if(ref<0)return;
+    vec4 anchor=taps[pix+stride*ref].guide;
+    vec3 rgb=vec3(0),den=vec3(0);
+    float support=0.,var=0.,total=0.;
+    for(int f=0;f<opt.x;f++){
+        int i=pix+stride*f;
+        if(taps[i].point.z<=0.)continue;
+        Tap a=taps[i];
+        float tol=.035+4.*min(.02,length(vec2(a.guide.w,anchor.w))*.70710678);
+        float d=max(.31*peak(abs(a.guide.xyz-anchor.xyz)),abs(luma(a.guide.xyz)-luma(anchor.xyz)));
+        float e=min(1.,d/tol);
+        float w=a.point.z*(1.-e*e)*(1.-e*e);
+        rgb+=w*a.sum.xyz;den+=w*a.mass.xyz;support+=w;
+        w*=meta[f].shift.w;
+        taps[i].point.w=w;
+        var+=w*max(1.e-10,a.guide.w*a.guide.w);total+=w;
+    }
+    rgb/=den;
+    if(count==1){outputData[pix]=vec4(rgb,support);return;}
+    float meanVar=var/total;
+    float sw=0.,sq=0.,ind=0.,textureEnergy=0.;
+    vec3 guide=vec3(0),wide=vec3(0);
+    vec2 grad=vec2(0),cs=vec2(0),sn=vec2(0);
+    for(int f=0;f<opt.x;f++){
+        int i=pix+stride*f;
+        if(taps[i].point.w<=0.)continue;
+        Tap a=taps[i];
+        float v=a.guide.w*a.guide.w;
+        float w=a.point.w*clamp(meanVar/max(1.e-10,v),.25,4.);
+        taps[i].point.w=w;
+        sw+=w;sq+=w*w;ind+=w*w*v;textureEnergy+=w*(a.wide.w-v);
+        guide+=w*a.guide.xyz;wide+=w*a.wide.xyz;
+        grad+=w*vec2(a.sum.w,a.mass.w);
+        vec2 angle=6.283185307*fract(a.point.xy);
+        cs+=w*cos(angle);sn+=w*sin(angle);
+    }
+    guide/=sw;wide/=sw;
+    float residualVar=ind/(sw*sw);
+    float snr=max(0.,textureEnergy/sw)/max(1.e-10,residualVar);
+    float sigma=mix(sqrt(residualVar),min(sqrt(residualVar),.004),snr/(snr+1.));
+    float coverage=clamp((2.-(length(vec2(cs.x,sn.x))+length(vec2(cs.y,sn.y)))/sw)*1.35,0.,1.)
+                  *clamp((sw*sw/sq-1.)/3.,0.,1.);
+    float spread=.31+.17*(1.-coverage)+min(.12,2.5*sigma);
+    float inv=.5/(spread*spread),anis=.22/(dot(grad,grad)+.0016*sw*sw);
+    float mid=luma(guide),lo=1.e30,hi=-1.e30;
+    vec3 nearSum=vec3(0),mass=vec3(0);
+    float weight=0.,z=0.;
+    vec2 mu=vec2(0),xz=vec2(0);
+    vec3 moment=vec3(0);
+    for(int f=0;f<opt.x;f++){
+        vec4 pt=taps[pix+stride*f].point;
+        if(pt.w<=0.)continue;
+        ivec2 cell=ivec2(floor(pt.xy));
+        for(int y=max(0,cell.y-1);y<=min(shape.y-1,cell.y+2);y++)
+        for(int x=max(0,cell.x-1);x<=min(shape.x-1,cell.x+2);x++){
+            ivec2 q=ivec2(x,y);
+            int c=colour(q);
+            float v=sampleAt(meta[f].rect,q);
+            vec2 u=vec2(q)-pt.xy;
+            float g=dot(grad,u),r=dot(u,u);
+            float k=pt.w*exp(-inv*(r+anis*g*g));
+            float h=v-guide[c]+mid;
+            weight+=k;mu+=k*u;moment+=k*u.xxy*u.xyy;
+            z+=k*h;xz+=k*u*h;
+            lo=min(lo,h);hi=max(hi,h);
+            float wc=pt.w*exp(-1.5*r);
+            nearSum[c]+=wc*v;mass[c]+=wc;
+        }
+    }
+    if(weight>=1.e-9){
+        vec3 cov=moment-mu.xxy*mu.xyy/weight;
+        cov.xz+=(.006+sigma)*weight;
+        vec2 rhs=xz-mu*z/weight;
+        vec2 slope=vec2(cov.z*rhs.x-cov.y*rhs.y,cov.x*rhs.y-cov.y*rhs.x)/(cov.x*cov.z-cov.y*cov.y);
+        float light=clamp((z-dot(mu,slope))/weight,lo,hi);
+        vec3 col=mix(guide,nearSum/max(mass,vec3(1.e-20)),greaterThan(mass,vec3(.03*sw)));
+        vec3 diff=col-luma(col)-(guide-mid);
+        rgb=mix(rgb,light+guide-mid+clamp((abs(diff)-.025-2.*sigma)*9.,0.,.9)*diff,.7+.3*coverage);
+    }
+    float t=1./(1.+snr);
+    rgb=mix(rgb,guide,.35*t*t);
+    if(sw*sw>=4.*sq){
+        float gate=max(0.,1.-peak(abs(wide-guide))/max(1.e-6,sigma));
+        rgb=mix(rgb,wide+(luma(rgb)-luma(wide)),.32*t*t*t*gate);
+    }
+    outputData[pix]=vec4(rgb,support);
+}
+void main(){
+    ivec2 q=ivec2(gl_GlobalInvocationID.xy);
+    if(any(greaterThanEqual(q,tile.zw)))return;
+    int pix=q.y*tile.z+q.x,stride=tile.z*tile.w;
+    if(opt.w==0){
+        int f=int(gl_GlobalInvocationID.z);
+        collect(pix+stride*f,f,(vec2(tile.xy+q)+.5)*vec2(shape.xy)/vec2(shape.zw)-.5);
+    }else combine(pix,stride);
+}
+)GLSL"
