@@ -32,7 +32,12 @@ internal fun MultiframeSettings(state: SettingsUiState, dispatch: SettingsDispat
             description = "Both merges use the sharpest frame of the last quarter second before the shutter as the base. " +
                 "HDR+ Quality: per-frequency merge, cleaner with mild sharpening; a frame is left out of the tiles where it moved, so moving subjects stay sharp. " +
                 "Rexture: kernel-regression merge of the whole burst at native resolution, aligned and weighted per pixel. Up to about 56 MP it merges the whole frame (JPEG and DNG); above that it merges in strips and saves DNG only. " +
-                "(Native resolution only.)"
+                "(Native resolution only.) " +
+                "MFSR (experimental): combines the burst's hand movement into real detail, without AI. With a 1.5× or 2× " +
+                "frameline selected, the merged DNG and JPEG hold just that area at about full resolution; keep Save Base " +
+                "DNG on to keep the whole frame, and turn on Crop JPEG to framelines when saving JPEGs. Without one it " +
+                "merges the whole frame. Use 12 frames or more (2× needs at least 8), static subjects and a 12 MP class " +
+                "lens. When it cannot be used, Rexture merges instead and the photo information says why."
         ) {
             MultiframeMergeAlgorithm.entries.forEachIndexed { index, candidate ->
                 if (index > 0) SettingDivider()

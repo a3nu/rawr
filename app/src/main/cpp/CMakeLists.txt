@@ -462,25 +462,19 @@ set_source_files_properties(capture/persistence/BurstJob.cpp capture/persistence
 set_source_files_properties(session/SessionEngine.cpp capture/ReducedRaw.cpp capture/BlockRemosaicGpu.cpp
   PROPERTIES COMPILE_OPTIONS "$<$<CONFIG:Debug>:-O2>")
 
-# Stage 16 host-verified adapter. No capture dispatch or UI yet.
+# MFSR (experimental): the adapter, the reference aligner and the GLES reconstruction.
 # Keep the C++20 implementation isolated from the app's C++17 targets.
-option(RAWR_FRAME_SR_PROTOTYPE "Compile experimental Frame SR adapter for Debug" OFF)
-option(RAWR_FRAME_SR_GLES "Enable optional experimental GLES Freeze backend" OFF)
-if(RAWR_FRAME_SR_PROTOTYPE AND CMAKE_BUILD_TYPE STREQUAL "Debug")
-    set(frame_sr_dir "${CMAKE_CURRENT_SOURCE_DIR}/../../../../native/multiframe/merge_mfsr")
-    add_library(rawrcam_frame_sr OBJECT
-        capture/multiframe/frame_sr/FrameSr.cpp
-        ${frame_sr_dir}/Reference.cpp
-        ${frame_sr_dir}/Alignment.cpp
-        ${frame_sr_dir}/Coverage.cpp)
-    target_compile_features(rawrcam_frame_sr PRIVATE cxx_std_20)
-    if(RAWR_FRAME_SR_GLES)
-        target_sources(rawrcam_frame_sr PRIVATE ${frame_sr_dir}/Freeze.cpp)
-        target_compile_definitions(rawrcam_frame_sr PRIVATE FRAME_SR_GLES)
-        target_link_libraries(rawrcam_native PRIVATE GLESv3)
-    endif()
-    target_compile_options(rawrcam_frame_sr PRIVATE -O3)
-    set_target_properties(rawrcam_frame_sr PROPERTIES POSITION_INDEPENDENT_CODE ON)
-    target_include_directories(rawrcam_frame_sr PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${frame_sr_dir})
-    target_sources(rawrcam_native PRIVATE $<TARGET_OBJECTS:rawrcam_frame_sr>)
-endif()
+set(frame_sr_dir "${CMAKE_CURRENT_SOURCE_DIR}/../../../../native/multiframe/merge_mfsr")
+add_library(rawrcam_frame_sr OBJECT
+    capture/multiframe/frame_sr/FrameSr.cpp
+    ${frame_sr_dir}/Reference.cpp
+    ${frame_sr_dir}/Alignment.cpp
+    ${frame_sr_dir}/Coverage.cpp
+    ${frame_sr_dir}/Freeze.cpp)
+target_compile_features(rawrcam_frame_sr PRIVATE cxx_std_20)
+target_compile_definitions(rawrcam_frame_sr PRIVATE FRAME_SR_GLES)
+target_compile_options(rawrcam_frame_sr PRIVATE -O3)
+set_target_properties(rawrcam_frame_sr PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(rawrcam_frame_sr PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${frame_sr_dir})
+target_sources(rawrcam_native PRIVATE $<TARGET_OBJECTS:rawrcam_frame_sr> capture/multiframe/frame_sr/FrameSrMerge.cpp)
+target_link_libraries(rawrcam_native PRIVATE EGL GLESv3)

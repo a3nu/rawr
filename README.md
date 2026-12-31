@@ -33,6 +33,13 @@ of light may resemble a sensor defect. Native Quad/4×4, reduced RAW and incompa
 support persistent calibration. See [hot pixel correction](docs/hot-pixel-temporal-validation.md) and
 [Rexture quality controls](docs/rexture-quality-controls.md).
 
+## Multiframe super resolution (experimental)
+
+**Multiframe → Merge Algorithm → MFSR** combines the small hand movements within a burst into real detail, without
+AI. With a 1.5× or 2× frameline it reconstructs that area at close to full resolution; keep **Save Base DNG** on to
+keep the whole frame too. It suits static subjects and 12.5 MP class lenses, and Rexture merges whenever it cannot
+help. See [MFSR](docs/mfsr.md).
+
 ## Oppo Find X9 Ultra
 
 - Calibrated 14mm ultrawide distortion correction for both 12.5 MP and 50 MP

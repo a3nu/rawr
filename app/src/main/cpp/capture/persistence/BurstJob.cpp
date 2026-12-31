@@ -386,6 +386,10 @@ std::unique_ptr<multiframe::MultiframeWorkItem> loadBurst(const std::string& pat
             source->buffer = {};  // whole-frame capacity no longer needed
         };
         burst->readJournalFrame = journalFrameReader(path);
+        burst->repairFrame = [source, height, requestId = job.frame.requestId](std::size_t i, uint8_t* data,
+                                                                              std::size_t size) {
+            source->repairUpload(i, data, size, height, requestId);
+        };
         burst->loadSummary = [source, uploaded]() -> std::string {
             if (source->loads == 0) return {};
             double fillMs = 0.0, gpuMs = 0.0;

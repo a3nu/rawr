@@ -18,6 +18,7 @@ struct MultiframeTuningView {
     std::uint32_t mergeAlgorithm = 4;  // 2 = HDR+ Quality (frequency merge), 4 = Rexture
     MultiframeBaseFrameMode baseFrameMode = MultiframeBaseFrameMode::Sharpest;
     bool bracketed = false;
+    bool mfsr = false;  // the output is the MFSR (experimental) reconstruction, not a merge of mergeAlgorithm
 };
 
 // A bracketed capture as the description shows it.
@@ -44,6 +45,7 @@ struct MultiframeOutputInfo : encoding::OutputParameters {
     MultiframeOutputInfo() { chromaDenoiseLabel = "off"; }
     std::string noiseProfile = "Default";
     std::string jpegInput = "merged CFA";
+    std::string mergeNote;  // one extra line under the merge, such as why MFSR was not used
 };
 
 // Tonemap UI values, mapped from tonemap::TonemapParams in run() so this

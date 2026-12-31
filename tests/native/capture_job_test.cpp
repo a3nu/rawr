@@ -110,6 +110,7 @@ int main(int argc, char** argv) {
     j.tuning.rextureNarrowSearch = 1;
     j.tuning.rextureHalfPyramid = 1;
     j.tuning.rextureFitMotionCheck = 0;
+    j.tuning.mfsr = 1;
     j.jpeg.singleJpegHotPixelCorrection = rawrcam::develop::BayerDefectSensitivity::Low;
     j.jpeg.calibratedSites = {34, 68};
     j.jpeg.correctCalibratedBaseDng = true; // irrelevant for single
@@ -258,6 +259,7 @@ int main(int argc, char** argv) {
     assert(restored.tuning.rextureNarrowSearch == 1u);
     assert(restored.tuning.rextureHalfPyramid == 1u);
     assert(restored.tuning.rextureFitMotionCheck == 0u);
+    assert(restored.tuning.mfsr == 1u);
     // Jobs written before the Rexture detail-restoration flag carry the tuning up to bracketCurveEv: they read it as on.
     {
         std::ifstream in(path, std::ios::binary);
@@ -293,6 +295,21 @@ int main(int argc, char** argv) {
         const auto recent = load(oldPath);
         assert(recent.tuning.rextureDetailRestore == 1u && recent.tuning.rextureLongFrameCount == 2u);
         assert(recent.tuning.rextureNarrowSearch == 0u && recent.tuning.rextureHalfPyramid == 0u && recent.tuning.rextureFitMotionCheck == 1u);
+        // And the v0.3.6 prefix, before MFSR: the Frame quality controls are kept, MFSR reads off.
+        std::ifstream shippedIn(path, std::ios::binary);
+        std::string shippedBytes((std::istreambuf_iterator<char>(shippedIn)), {});
+        const uint32_t shippedSize = uint32_t(offsetof(rawrcam::capture::multiframe::MultiframeTuning, mfsr));
+        const auto shippedPos = shippedBytes.find(record);
+        assert(shippedPos != std::string::npos);
+        shippedBytes.erase(shippedPos + sizeof(fullSize) + shippedSize, fullSize - shippedSize);
+        std::memcpy(shippedBytes.data() + shippedPos, &shippedSize, sizeof(shippedSize));
+        {
+            std::ofstream out(oldPath, std::ios::binary);
+            out.write(shippedBytes.data(), shippedBytes.size());
+        }
+        const auto shipped = load(oldPath);
+        assert(shipped.tuning.rextureNarrowSearch == 1u && shipped.tuning.rextureFitMotionCheck == 0u);
+        assert(shipped.tuning.mfsr == 0u);
         std::filesystem::remove(oldPath);
     }
     markFilmFallback(path);

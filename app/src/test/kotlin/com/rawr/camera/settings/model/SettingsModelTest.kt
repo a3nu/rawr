@@ -681,7 +681,10 @@ class SettingsModelTest {
         var persisted: SettingsValues? = null
         val controller = PersistentSettingsController(onValuesChanged = { persisted = it })
         assertEquals(MultiframeMergeAlgorithm.Rexture, controller.state.value.values.multiframeTuning.mergeAlgorithm)
-        assertEquals(listOf(MultiframeMergeAlgorithm.HdrPlusQuality, MultiframeMergeAlgorithm.Rexture), MultiframeMergeAlgorithm.entries)
+        assertEquals(
+            listOf(MultiframeMergeAlgorithm.HdrPlusQuality, MultiframeMergeAlgorithm.Rexture, MultiframeMergeAlgorithm.Mfsr),
+            MultiframeMergeAlgorithm.entries
+        )
 
         controller.dispatch(SetMultiframeMergeAlgorithm(MultiframeMergeAlgorithm.HdrPlusQuality))
 
@@ -694,6 +697,13 @@ class SettingsModelTest {
         assertEquals(4, MultiframeMergeAlgorithm.Rexture.nativeId)
         controller.dispatch(SetMultiframeMergeAlgorithm(MultiframeMergeAlgorithm.Rexture))
         assertEquals(4f, controller.state.value.values.multiframeTuning.nativeMergeValues()[0])
+        assertEquals(0f, controller.state.value.values.multiframeTuning.nativeMfsrValue())
+
+        // MFSR travels as Rexture, which merges when it cannot be used, plus its own flag.
+        controller.dispatch(SetMultiframeMergeAlgorithm(MultiframeMergeAlgorithm.Mfsr))
+        assertEquals(MultiframeMergeAlgorithm.Mfsr, persisted?.multiframeTuning?.mergeAlgorithm)
+        assertEquals(4f, controller.state.value.values.multiframeTuning.nativeMergeValues()[0])
+        assertEquals(1f, controller.state.value.values.multiframeTuning.nativeMfsrValue())
     }
 
     @Test fun multiframeDefaultsFollowResearchedOperatingPoint() {

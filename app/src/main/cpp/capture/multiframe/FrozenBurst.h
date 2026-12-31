@@ -55,6 +55,8 @@ struct FrozenBurst {
     // need the bytes on the CPU anyway (the base DNG): no GPU upload + readback. Live bursts: valid once the journal
     // is durable (after awaitDurable). Unset: no journal to read.
     std::function<void(std::size_t, std::vector<std::uint8_t>&)> readJournalFrame;
+    // Applies that private input repair to frame i's packed RAW16 as read from the journal. Unset: no repair planned.
+    std::function<void(std::size_t, std::uint8_t*, std::size_t)> repairFrame;
     // A planned private input repair means GPU reference bytes may differ
     // from the original journal. Never use GPU readback for the saved base.
     bool mergeDefectsPlanned = false;

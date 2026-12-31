@@ -134,6 +134,12 @@ rawrcam::capture::multiframe::MultiframeTuning multiframeTuning(JNIEnv* env, jfl
         out.rextureHalfPyramid = static_cast<std::uint32_t>(quality[1]);
         out.rextureFitMotionCheck = static_cast<std::uint32_t>(quality[2]);
     }
+    if (count >= 35) {
+        jfloat mfsr = 0.0f;
+        env->GetFloatArrayRegion(values, 34, 1, &mfsr);
+        if (!(mfsr == 0.0f || mfsr == 1.0f)) return {};
+        out.mfsr = static_cast<std::uint32_t>(mfsr);
+    }
     return out;
 }
 

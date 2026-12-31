@@ -44,13 +44,16 @@ std::string buildParametersBlock(const MultiframeTuningView& tuning, const Multi
         mp << std::fixed << std::setprecision(1) << megapixels;
         out << "- Output: " << outWidth << 'x' << outHeight << " (" << scale.str() << "x, ~" << mp.str() << " MP)\n";
     }
-    if (tuning.mergeAlgorithm == 4u) {
+    if (tuning.mfsr) {
+        out << "- Merge: MFSR, experimental (aligned kernel reconstruction; moving areas from the base frame)\n";
+    } else if (tuning.mergeAlgorithm == 4u) {
         out << "- Merge: Rexture (kernel-regression merge of the whole burst; base = "
             << (tuning.bracketed ? "last frame before the bracket" : "best of the last 0.25 s") << ")\n";
     } else {
         out << "- Merge: HDR+ frequency (tile alignment + per-frequency Wiener merge; frames that moved are gated out per tile; "
                "base = best of the last 0.25 s)\n";
     }
+    if (!output.mergeNote.empty()) out << "- " << output.mergeNote << '\n';
     out << "\nMultiframe Reconstruction inputs:\n"
         << "- Noise profile: " << output.noiseProfile << '\n'
         << "- JPEG input: " << output.jpegInput << '\n';

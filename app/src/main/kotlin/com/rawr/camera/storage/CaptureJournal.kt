@@ -135,6 +135,7 @@ internal class CaptureJournal(private val directory: File, private val syncDirec
         File(directory, entry.name + ".job.tmp").delete()
         File(directory, entry.name + ".job.fallback").delete()
         File(directory, entry.name + ".job.fallback.tmp").delete()
+        File(directory, entry.name + ".job.mfsr").delete()  // native MFSR attempt marker
         File(directory, entry.name + ".properties").delete()
         File(directory, entry.name + SKIPPED_SUFFIX).delete()
         File(directory, entry.name + ATTEMPTS_SUFFIX).delete()

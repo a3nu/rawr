@@ -508,7 +508,12 @@ enum class CaptureSharpeningLevel(val label: String, val iterations: Int) {
 enum class MultiframeMergeAlgorithm(val nativeId: Int, val label: String) {
     HdrPlusQuality(2, "HDR+ Quality"),
     /** Kernel-regression Bayer merge for equal-exposure bursts, native resolution only (native/multiframe/merge_rexture). */
-    Rexture(4, "Rexture")
+    Rexture(4, "Rexture"),
+    /**
+     * Super resolution (native/multiframe/merge_mfsr). The native side tries it first and merges with Rexture when it
+     * cannot, so it travels as Rexture plus its own flag.
+     */
+    Mfsr(4, "MFSR (experimental)")
 }
 
 enum class MultiframeBaseFrameMode(val nativeId: Int, val label: String) {
@@ -608,6 +613,9 @@ data class MultiframeTuning(
     fun nativeValues(): FloatArray = floatArrayOf(
         1f, 5f, 1e-10f, .15f, 5f, .71f, 1f, 2f, 8f, 1f, .15f, 1f, 1f, 3f, .01f, .04f, .08f, 1.5f, 9f, .65f, 4f, 2f
     )
+
+    /** Native index 34: whether MFSR is tried before the merge. */
+    fun nativeMfsrValue(): Float = if (mergeAlgorithm == MultiframeMergeAlgorithm.Mfsr) 1f else 0f
 
     // Appended after the multiframe chroma-denoise flag (native indices 23-28); the bracket slots are unused.
     fun nativeMergeValues(): FloatArray =

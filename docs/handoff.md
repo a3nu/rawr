@@ -10,16 +10,18 @@ belongs in Git and [CHANGELOG.md](../CHANGELOG.md).
   later release must match: `8f5b5820de343f92142959050ce80c52ce9c7465f2af121c9fb5c31fed51aa13`.
 - The owner shoots Rexture 8-frame merges. Judge image changes on that first.
 
-## MFSR (experimental, not in the app)
+## MFSR (experimental, in the app)
 
-Branch `claude/relaxed-brahmagupta-xdacuo` carries the MFSR work through Stage 20; see [mfsr.md](mfsr.md). The
-Freeze benchmark passed on both target phones ([results](../native/multiframe/merge_mfsr/STAGE20.md#phone-results)).
-Next: threaded alignment, then app integration with `exact_combined`. The benchmark uses synthetic input; no real
-photograph has gone through MFSR on a phone.
+Branch `claude/relaxed-brahmagupta-xdacuo` carries the MFSR work through Stage 21; see [mfsr.md](mfsr.md). It is a
+third choice under Multiframe → Merge Algorithm and falls back to Rexture
+([Stage 21](../native/multiframe/merge_mfsr/STAGE21.md)). **No real photograph has gone through it on a phone.**
+Next: that test, then the 0.4.0 bump.
 
 Cloud build notes: the SDK hosts are allowed in the owner's Default environment. Maven Central answered HTTP 429;
 `https://maven-central.storage-download.googleapis.com/maven2/` through a `-I` init script outside the repository
-worked. The app build also needs a JDK 17 toolchain.
+worked. The app build also needs a JDK 17 toolchain. Robolectric fetches from Maven Central too: set the test system
+properties `robolectric.dependency.repo.url` and `robolectric.dependency.repo.id` in the same init script. Host tests
+need `libvulkan-dev` and `glslc`.
 
 ## Phone checks not yet reported
 

@@ -259,7 +259,7 @@ internal object CaptureRecipe {
             put("mergeAlgorithm", value.mergeAlgorithm.name)
             put("maxFrames", value.maxFrames)
             put("rextureDetailRestore",
-                v.multiframeRextureDetailRestore && value.mergeAlgorithm == MultiframeMergeAlgorithm.Rexture)
+                v.multiframeRextureDetailRestore && value.mergeAlgorithm != MultiframeMergeAlgorithm.HdrPlusQuality)
             put("rextureGrain", v.multiframeRextureGrain.name)
             put("rextureNarrowSearch", v.rextureNarrowSearch)
             put("rextureHalfPyramid", v.rextureHalfPyramid)

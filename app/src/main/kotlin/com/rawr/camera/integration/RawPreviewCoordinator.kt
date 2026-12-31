@@ -666,12 +666,12 @@ class RawPreviewCoordinator(application: Application) : AutoCloseable {
             mergedDngDisplayName,
             jpegDisplayName,
             dumpRzslRequested,
-            // Tuning contract + chroma-denoise flag (JNI index 22) + merge values (23-28) + Rexture detail restoration (29; 0 off, 1 on, 2 on with the step at full strength) + CPU alignment mode (30) + Frame quality options (31-33).
+            // Tuning contract + chroma-denoise flag (JNI index 22) + merge values (23-28) + Rexture detail restoration (29; 0 off, 1 on, 2 on with the step at full strength) + CPU alignment mode (30) + Frame quality options (31-33) + MFSR (34).
             multiframeTuning.sanitized().let { tuning ->
                 tuning.nativeValues() + (if (multiframeChromaDenoise) 1f else 0f) + tuning.nativeMergeValues() +
                     (if (!multiframeDetailRestore) 0f else if (multiframeRextureFullStep) 2f else 1f) + multiframeCpuAlign.coerceIn(0, 2).toFloat() +
                     (if (rextureNarrowSearch) 1f else 0f) + (if (rextureHalfPyramid) 1f else 0f) +
-                    (if (rextureFitMotionCheck) 1f else 0f)
+                    (if (rextureFitMotionCheck) 1f else 0f) + tuning.nativeMfsrValue()
             },
             multiframeBaseFrameMode.nativeId,
             distortionCorrectionEnabled,

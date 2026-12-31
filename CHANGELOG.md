@@ -3,6 +3,12 @@
 RAWR Frame versions, newest first. Add a short entry here with each user-visible change; details go in
 `docs/releases/`. Signed APKs are on [GitHub Releases](https://github.com/a3nu/rawr/releases).
 
+## Unreleased
+
+- New experimental merge: **Multiframe → Merge Algorithm → MFSR**, super resolution from hand movement, without AI.
+  With a 1.5× or 2× frameline the merged DNG and JPEG hold that area at close to full resolution. Rexture merges when
+  MFSR cannot be used.
+
 ## 0.3.6.1
 
 - Quick successive presses no longer fall back to a single frame.

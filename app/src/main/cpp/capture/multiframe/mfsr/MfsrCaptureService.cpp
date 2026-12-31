@@ -726,7 +726,9 @@ void MfsrCaptureService::spoolLoop() {
                 auto journalJob = persistence::makeBurstJob(*pending->work);
                 auto* liveBurst = pending->work->capture.get();
                 // The journal's frame copies also feed the CPU alignment; set before the worker owns the burst.
-                const auto cpuFlow = makeCpuFlowAligner(*liveBurst, pending->work->tuning.mergeAlgorithm, pending->work->tuning.cpuAlignMode);
+                const auto cpuFlow = makeCpuFlowAligner(*liveBurst, pending->work->tuning.mergeAlgorithm,
+                                                        // MFSR aligns on the CPU itself; the fallback merge aligns on the GPU.
+                                                        pending->work->tuning.mfsr ? 2u : pending->work->tuning.cpuAlignMode);
                 liveBurst->cpuFlow = cpuFlow;
                 liveBurst->readJournalFrame = persistence::journalFrameReader(pending->path);
                 {
