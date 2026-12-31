@@ -6,6 +6,7 @@
 #include "capture/multiframe/frame_sr/FrameSr.h"
 #include "encoding/dng/DngMetadataAdapter.h"
 #include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <iostream>
 #include <cstring>
@@ -121,6 +122,8 @@ int main(int argc,char** argv) try {
     if(!context.start())throw std::runtime_error("EGL unavailable");
     std::cout<<"GLES "<<glGetString(0x1F01)<<std::endl;
     req.useGles=true;
+    // Experiment flags from Freeze.h, for comparing variants on the same journal.
+    if(const char* v=std::getenv("FRAME_SR_GLES_VARIANT"))req.glesVariant=std::stoul(v);
 #endif
     req.scaleX2=std::stoul(argv[3]); req.equivalentMm=std::stof(argv[4]);
     if(!std::isfinite(req.equivalentMm)||req.equivalentMm<=0||req.equivalentMm>460||

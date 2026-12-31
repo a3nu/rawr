@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <vector>
 
+namespace rawr::mfsr { struct FreezeStats; }
 namespace rawrcam::frame_sr {
 enum class Status { Ok, Invalid, LowSupport, Cancelled, Failed };
 struct Request {
@@ -15,11 +16,15 @@ struct Request {
     bool ordinaryBayer = false;
     const std::atomic<bool>* cancel = nullptr;
     bool useGles = false; // caller owns a dedicated current GLES 3.1 context
+    unsigned glesVariant = 0; // rawr::mfsr::FreezeVariant flags, 0 is the control
+    rawr::mfsr::FreezeStats* glesStats = nullptr; // optional, filled on success
 };
 struct Result {
     unsigned width{}, height{}, left{}, top{}, cropWidth{}, cropHeight{};
     unsigned usable{}, reference{};
     float coverage{};
+    // Wall time per phase. The CPU path reports conversion inside renderMs.
+    float prepareMs{}, alignMs{}, renderMs{}, convertMs{};
     // Same CFA and sensor black/white codes as the reference.
     // The caller must transform crop, lens shading and distortion metadata.
     std::vector<std::uint8_t> pixels;

@@ -1,39 +1,63 @@
 #include <cmath>
 #include "Freeze.h"
 #include <algorithm>
+#include <bit>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <string>
+#include <type_traits>
 #ifdef __ANDROID__
 #include <GLES3/gl31.h>
+#include <android/log.h>
 #else
 #include "HostGL.h"
 #endif
 namespace rawr::mfsr {
 namespace {
 constexpr unsigned ssbo=0x90D2, dynamicCopy=0x88EA, storageBarrier=0x2000, updateBarrier=0x0200;
+constexpr unsigned fenceDone=0x9117, alreadySignaled=0x911A, conditionSatisfied=0x911C, flushCommands=1;
+constexpr uint32_t noSupport=0xffffffffu;
 const char* source=
 #include "Freeze.glsl.inc"
 ;
+double now(){
+    return std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
-Freeze::Freeze() {
+}
+Freeze::Freeze(unsigned variant):variant_(variant) {
+    if(variant&~unsigned(kFreezeAllVariants) || ((variant&kFreezeCompactTap) && (variant&kFreezeMixedTap)))return;
+    const double start=now();
+    std::string header="#version 310 es\n";
+    if(variant&kFreezeCfaOutput)header+="#define CFA_OUTPUT\n";
+    if(variant&kFreezeCompactTap)header+="#define TAP_COMPACT\n";
+    if(variant&kFreezeMixedTap)header+="#define TAP_MIXED\n";
     unsigned shader=glCreateShader(0x91B9);
     if(!shader) return;
-    glShaderSource(shader,1,&source,nullptr);
+    const char* parts[]={header.c_str(),source};
+    glShaderSource(shader,2,parts,nullptr);
     glCompileShader(shader);
     int ok=0;
     glGetShaderiv(shader,0x8B81,&ok);
+    char log[2048]{};
     if(ok) {
         program=glCreateProgram();
         glAttachShader(program,shader);
         glLinkProgram(program);
         glGetProgramiv(program,0x8B82,&ok);
-        if(!ok){glDeleteProgram(program);program=0;}
-    } else {
-        char log[1024]{};
-        glGetShaderInfoLog(shader,sizeof log,nullptr,log);
-        std::fprintf(stderr,"%s\n",log);
+        if(!ok){
+            glGetProgramInfoLog(program,sizeof log,nullptr,log);
+            glDeleteProgram(program);program=0;
+        }
+    } else glGetShaderInfoLog(shader,sizeof log,nullptr,log);
+    if(!program){
+        std::fprintf(stderr,"Freeze shader: %s\n",log);
+#ifdef __ANDROID__
+        __android_log_print(ANDROID_LOG_ERROR,"RawrFreeze","shader: %s",log);
+#endif
     }
     glDeleteShader(shader);
+    compileMs=now()-start;
 }
 Freeze::~Freeze(){ if(program) glDeleteProgram(program); }
 namespace {
@@ -43,22 +67,54 @@ struct Meta {
     int rect[4],mesh[4];
 };
 static_assert(sizeof(Meta)==80);
+// One tile in flight: its inputs, its result and the fence that guards them.
+struct Slot {
+    unsigned input{}, meta{}, output{};
+    size_t inputSize{}, metaSize{}, outputSize{};
+    GLsync fence{};
+    int x{}, y{}, w{}, h{};
+    bool busy{};
+};
 struct Buffers {
-    unsigned ids[4]{};
-    ~Buffers(){glUseProgram(0);glDeleteBuffers(4,ids);}
-    void upload(int i,size_t bytes,const void* data=nullptr){
-        glBindBuffer(ssbo,ids[i]);
-        glBufferData(ssbo,bytes,data,dynamicCopy);
-        glBindBufferBase(ssbo,i,ids[i]);
+    std::array<Slot,3> slots{};
+    unsigned taps{};
+    size_t tapSize{};
+    bool reuse{};
+    ~Buffers(){
+        glUseProgram(0);
+        for(auto& s:slots){
+            if(s.fence)glDeleteSync(s.fence);
+            unsigned ids[3]={s.input,s.meta,s.output};
+            glDeleteBuffers(3,ids);
+        }
+        glDeleteBuffers(1,&taps);
+    }
+    // Without reuse every call reallocates, which is the Stage 19 behaviour.
+    void fill(unsigned id,size_t& size,unsigned binding,size_t bytes,const void* data=nullptr){
+        glBindBuffer(ssbo,id);
+        if(!reuse || bytes>size){
+            glBufferData(ssbo,bytes,data,dynamicCopy);
+            size=bytes;
+        } else if(data) glBufferSubData(ssbo,0,bytes,data);
+        glBindBufferBase(ssbo,binding,id);
+    }
+    size_t bytes() const {
+        size_t n=tapSize;
+        for(auto& s:slots)n+=s.inputSize+s.metaSize+s.outputSize;
+        return n;
     }
 };
 }
-bool Freeze::render(Size s,Bayer phase,Scale scale,const Alignment& a,
-                    std::vector<std::array<float,4>>& output,const std::atomic<bool>* cancel) try {
+template<class T>
+bool Freeze::run(Size s,Bayer phase,Scale scale,const Alignment& a,std::vector<T>& output,
+                 const std::atomic<bool>* cancel,FreezeStats* stats) try {
+    constexpr bool cfa=std::is_same_v<T,float>;
+    static_assert(sizeof(T)==(cfa?4:16));
+    const double start=now();
     auto out=outputSize(s,scale);
     auto n=a.frames.size();
-    if(!program || !out.w || int64_t(out.w)*out.h>12500000 || unsigned(phase)>3 ||
-       n<minFrames || n>maxFrames || a.anchor>=n || glGetError())return false;
+    if(!program || cfa!=bool(variant_&kFreezeCfaOutput) || !out.w || int64_t(out.w)*out.h>12500000 ||
+       unsigned(phase)>3 || n<minFrames || n>maxFrames || a.anchor>=n || glGetError())return false;
     std::vector<Meta> meta(n);
     std::vector<float> input;
     for(size_t i=0;i<n;i++){
@@ -79,14 +135,59 @@ bool Freeze::render(Size s,Bayer phase,Scale scale,const Alignment& a,
         }
     }
     const size_t prefix=input.size();
-    std::vector<std::array<float,4>> candidate(size_t(out.w)*out.h);
+    std::vector<T> candidate(size_t(out.w)*out.h);
+    const bool async=variant_&kFreezeAsyncReadback;
+    const int depth=async?3:1;
+    const int tileW=(variant_&kFreezeSmallTiles)?64:128, tileH=(variant_&kFreezeSmallTiles)?32:64;
+    const size_t tapStride=(variant_&kFreezeMixedTap)?48:(variant_&kFreezeCompactTap)?64:80;
+    FreezeStats local{};
+    local.compileMs=compileMs;
     Buffers buffers;
-    glGenBuffers(4,buffers.ids);
+    buffers.reuse=async || (variant_&kFreezeReuseBuffers);
+    for(int i=0;i<depth;i++){
+        auto& slot=buffers.slots[i];
+        unsigned ids[3];
+        glGenBuffers(3,ids);
+        slot.input=ids[0];slot.meta=ids[1];slot.output=ids[2];
+    }
+    glGenBuffers(1,&buffers.taps);
     glUseProgram(program);
     glUniform4i(0,s.w,s.h,out.w,out.h);
-    for(int y=0;y<out.h;y+=64)for(int x=0;x<out.w;x+=128){
+    // Wait for a tile, then copy it into the private candidate.
+    auto retrieve=[&](Slot& slot){
+        double t=now();
+        if(slot.fence){
+            unsigned state=0;
+            // One second steps, so a stuck or lost device cannot block forever.
+            for(int i=0;i<10;i++){
+                state=glClientWaitSync(slot.fence,flushCommands,1000000000ull);
+                if(state==alreadySignaled || state==conditionSatisfied)break;
+                if(cancel && cancel->load(std::memory_order_relaxed))return false;
+            }
+            glDeleteSync(slot.fence);slot.fence={};
+            if(state!=alreadySignaled && state!=conditionSatisfied)return false;
+        }
+        double ready=now();
+        local.waitMs+=ready-t;
+        glBindBuffer(ssbo,slot.output);
+        const size_t row=size_t(slot.w)*sizeof(T), bytes=row*slot.h;
+        auto ptr=static_cast<const char*>(glMapBufferRange(ssbo,0,bytes,1));
+        if(!ptr)return false;
+        for(int j=0;j<slot.h;j++)
+            std::memcpy(candidate.data()+size_t(slot.y+j)*out.w+slot.x,ptr+j*row,row);
+        if(!glUnmapBuffer(ssbo) || glGetError())return false;
+        slot.busy=false;
+        local.readbackBytes+=bytes;
+        local.readbackMs+=now()-ready;
+        return true;
+    };
+    size_t next=0;
+    for(int y=0;y<out.h;y+=tileH)for(int x=0;x<out.w;x+=tileW){
         if(cancel && cancel->load(std::memory_order_relaxed))return false;
-        const int w=std::min(128,out.w-x),h=std::min(64,out.h-y);
+        Slot& slot=buffers.slots[next++%depth];
+        if(slot.busy && !retrieve(slot))return false;
+        const int w=std::min(tileW,out.w-x),h=std::min(tileH,out.h-y);
+        double t=now();
         input.resize(prefix);
         // Pack only the shifted rectangle and its interpolation halo per frame.
         // Ten pixels cover radius six, mesh offsets up to two and rounding.
@@ -105,11 +206,19 @@ bool Freeze::render(Size s,Bayer phase,Scale scale,const Alignment& a,
             }
         }
         if(input.empty())return false;
-        buffers.upload(0,input.size()*4,input.data());
-        buffers.upload(1,n*sizeof(Meta),meta.data());
-        buffers.upload(2,n*w*h*80);
-        buffers.upload(3,w*h*16);
+        double packed=now();
+        local.packMs+=packed-t;
+        buffers.fill(slot.input,slot.inputSize,0,input.size()*4,input.data());
+        buffers.fill(slot.meta,slot.metaSize,1,n*sizeof(Meta),meta.data());
+        buffers.fill(buffers.taps,buffers.tapSize,2,n*w*h*tapStride);
+        buffers.fill(slot.output,slot.outputSize,3,w*h*sizeof(T));
         if(glGetError())return false;
+        double uploaded=now();
+        local.uploadMs+=uploaded-packed;
+        local.uploadBytes+=input.size()*4+n*sizeof(Meta);
+        local.tapBytes+=uint64_t(n)*w*h*tapStride;
+        local.peakBufferBytes=std::max<uint64_t>(local.peakBufferBytes,buffers.bytes());
+        local.tiles++;
         glUniform4i(1,x,y,w,h);
         for(int pass=0;pass<2;pass++){
             glUniform4i(2,int(n),int(phase),int(a.anchor),pass);
@@ -117,14 +226,42 @@ bool Freeze::render(Size s,Bayer phase,Scale scale,const Alignment& a,
             glMemoryBarrier(storageBarrier|updateBarrier);
             if(glGetError())return false;
         }
-        auto ptr=static_cast<const float*>(glMapBufferRange(ssbo,0,w*h*16,1));
-        if(!ptr)return false;
-        for(int j=0;j<h;j++)
-            std::memcpy(candidate.data()+size_t(y+j)*out.w+x,ptr+j*w*4,w*16);
-        if(!glUnmapBuffer(ssbo) || glGetError())return false;
+        slot.x=x;slot.y=y;slot.w=w;slot.h=h;slot.busy=true;
+        // The plain mapped path needs no fence; timing wants the wait apart.
+        if(async || stats){
+            slot.fence=glFenceSync(fenceDone,0);
+            if(!slot.fence)return false;
+            glFlush();
+        }
+        local.submitMs+=now()-uploaded;
+        if(!async && !retrieve(slot))return false;
     }
-    for(auto& p:candidate)if(!(p[3]>0) || !std::all_of(p.begin(),p.end(),[](float v){return std::isfinite(v);}))return false;
+    for(int i=0;i<depth;i++){
+        Slot& slot=buffers.slots[next++%depth];
+        if(cancel && cancel->load(std::memory_order_relaxed))return false;
+        if(slot.busy && !retrieve(slot))return false;
+    }
+    double checking=now();
+    for(auto& p:candidate){
+        if constexpr(cfa){
+            if(std::bit_cast<uint32_t>(p)==noSupport || !std::isfinite(p))return false;
+        } else {
+            if(!(p[3]>0) || !std::all_of(p.begin(),p.end(),[](float v){return std::isfinite(v);}))return false;
+        }
+    }
     output.swap(candidate);
+    local.checkMs=now()-checking;
+    local.totalMs=now()-start;
+    if(stats)*stats=local;
     return true;
 } catch(...){return false;}
+
+bool Freeze::render(Size s,Bayer phase,Scale scale,const Alignment& a,std::vector<std::array<float,4>>& output,
+                    const std::atomic<bool>* cancel,FreezeStats* stats) {
+    return run(s,phase,scale,a,output,cancel,stats);
+}
+bool Freeze::renderCfa(Size s,Bayer phase,Scale scale,const Alignment& a,std::vector<float>& output,
+                       const std::atomic<bool>* cancel,FreezeStats* stats) {
+    return run(s,phase,scale,a,output,cancel,stats);
+}
 }

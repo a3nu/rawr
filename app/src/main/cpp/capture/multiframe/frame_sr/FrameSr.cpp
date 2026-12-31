@@ -8,6 +8,7 @@
 #include "geometry/CfaPattern.h"
 #include "Reference.h"
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <thread>
 
@@ -16,6 +17,9 @@ using namespace rawr::mfsr;
 namespace {
 bool stopped(const Request& r) {
     return r.cancel && r.cancel->load(std::memory_order_relaxed);
+}
+double now(){
+    return std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 Status run(const Request& r,Result& result) {
     if(stopped(r))return Status::Cancelled;
@@ -34,6 +38,7 @@ Status run(const Request& r,Result& result) {
     const Size size=outputSize(roi,scale);
     if(int64_t(size.w)*size.h>12500000)return Status::Invalid;
     Result out{};
+    const double started=now();
     out.width=size.w; out.height=size.h;
     out.left=(first.width-roi.w)/4*2; out.top=(first.height-roi.h)/4*2;
     out.cropWidth=roi.w; out.cropHeight=roi.h;
@@ -65,10 +70,14 @@ Status run(const Request& r,Result& result) {
         f.noise=Noise::fromProfile(meta.sensitivity,meta.sensorNoiseProfile);
         frames.push_back(f);
     }
+    const double prepared=now();
+    out.prepareMs=float(prepared-started);
     Alignment aligned;
     if(!alignBurst(roi,phase,frames,aligned,0,{r.equivalentMm,1,{int(first.width),int(first.height)}}))
         return Status::Failed;
     auto info=assess(aligned,scale);
+    const double registered=now();
+    out.alignMs=float(registered-prepared);
 #ifdef FRAME_SR_HOST_REPORT
     std::fprintf(stderr,"aligned %zu effective %.3f coverage %.5f supported_scale_x2 %d\n",
                  info.usable,info.effective,info.coverage,int(info.scale)+2);
@@ -80,20 +89,26 @@ Status run(const Request& r,Result& result) {
     out.pixels.resize(size_t(size.w)*size.h*2);
     if(r.useGles){
 #ifdef FRAME_SR_GLES
-        Freeze device;
+        Freeze device(r.glesVariant);
         std::vector<std::array<float,4>> rgb;
-        if(!device.render(roi,phase,scale,aligned,rgb,r.cancel))
-            return stopped(r)?Status::Cancelled:Status::Failed;
+        std::vector<float> mosaic;
+        const bool direct=r.glesVariant&kFreezeCfaOutput;
+        const bool drawn=direct ? device.renderCfa(roi,phase,scale,aligned,mosaic,r.cancel,r.glesStats)
+                                : device.render(roi,phase,scale,aligned,rgb,r.cancel,r.glesStats);
+        if(!drawn)return stopped(r)?Status::Cancelled:Status::Failed;
+        const double rendered=now();
+        out.renderMs=float(rendered-registered);
         for(int y=0;y<size.h;++y){
             if(stopped(r))return Status::Cancelled;
             for(int x=0;x<size.w;++x){
                 unsigned site=2*(y&1)+(x&1), k=site^r.cfa;
                 size_t p=size_t(y)*size.w+x;
-                float v=rgb[p][(k>>1)+(k&1)];
+                float v=direct ? mosaic[p] : rgb[p][(k>>1)+(k&1)];
                 int code=int(std::clamp(black[site]+v*(metadata.effectiveWhiteLevel-black[site]),0.f,metadata.effectiveWhiteLevel)+.5f);
                 out.pixels[2*p]=uint8_t(code);out.pixels[2*p+1]=uint8_t(code>>8);
             }
         }
+        out.convertMs=float(now()-rendered);
         result=std::move(out);return Status::Ok;
 #else
         return Status::Failed;
@@ -131,6 +146,7 @@ Status run(const Request& r,Result& result) {
     for(auto& t:workers)t.join();
     if(stopped(r))return Status::Cancelled;
     if(failed)return Status::Failed;
+    out.renderMs=float(now()-registered);
     result=std::move(out);
     return Status::Ok;
 }

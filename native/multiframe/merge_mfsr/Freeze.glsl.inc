@@ -1,5 +1,4 @@
-R"GLSL(#version 310 es
-precision highp float;
+R"GLSL(precision highp float;
 precision highp int;
 layout(local_size_x=8,local_size_y=8) in;
 layout(location=0) uniform ivec4 shape; // input and output sizes
@@ -20,8 +19,25 @@ struct Tap {
 };
 layout(std430,binding=0) readonly buffer InputData {float src[];};
 layout(std430,binding=1) readonly buffer Geometry {Meta meta[];};
+#if defined(TAP_COMPACT) || defined(TAP_MIXED)
+// The vote is transient and the source position is cheap to recompute, so
+// neither is stored. guide.w (sigma) below zero marks a rejected sample.
+#ifdef TAP_MIXED
+// guide decides motion agreement and stays FP32. The rest are FP16 pairs and
+// wide.w is stored as a deviation. 48 bytes with std430 alignment.
+struct Stored { vec4 guide; uvec2 wide,sum,mass; };
+#else
+struct Stored { vec4 guide,wide,sum,mass; };
+#endif
+layout(std430,binding=2) buffer Gathered {Stored taps[];};
+#else
 layout(std430,binding=2) buffer Gathered {Tap taps[];};
+#endif
+#ifdef CFA_OUTPUT
+layout(std430,binding=3) writeonly buffer OutputData {uint outputBits[];};
+#else
 layout(std430,binding=3) writeonly buffer OutputData {vec4 outputData[];};
+#endif
 float luma(vec3 v){return dot(v,vec3(.25,.5,.25));}
 float peak(vec3 v){return max(v.r,max(v.g,v.b));}
 int colour(ivec2 p){
@@ -40,14 +56,81 @@ vec2 localShift(ivec4 m,vec2 p){
     return mix(mix(residual(m,a),residual(m,ivec2(b.x,a.y)),t.x),
                mix(residual(m,ivec2(a.x,b.y)),residual(m,b),t.x),t.y);
 }
+vec2 sourcePosition(Meta m,vec2 p){
+    return p+(m.shift.xy+localShift(m.mesh,p));
+}
+vec2 outputPosition(ivec2 q){
+    return (vec2(tile.xy+q)+.5)*vec2(shape.xy)/vec2(shape.zw)-.5;
+}
 float sampleAt(ivec4 r,ivec2 p){
     ivec2 d=p-r.xy;
     return src[r.w+d.y*r.z+d.x];
 }
+#if defined(TAP_COMPACT) || defined(TAP_MIXED)
+float votes[32];
+#ifdef TAP_MIXED
+uvec2 pack4(vec4 v){return uvec2(packHalf2x16(v.xy),packHalf2x16(v.zw));}
+vec4 unpack4(uvec2 v){return vec4(unpackHalf2x16(v.x),unpackHalf2x16(v.y));}
+void reject(int id){taps[id].guide=vec4(0,0,0,-1);}
+void store(int id,vec4 guide,vec4 wide,vec4 sum,vec4 mass){
+    wide.w=sqrt(wide.w);
+    taps[id]=Stored(guide,pack4(wide),pack4(sum),pack4(mass));
+}
+float sigmaAt(int i){return taps[i].guide.w;}
+#else
+void reject(int id){taps[id].guide=vec4(0,0,0,-1);}
+void store(int id,vec4 guide,vec4 wide,vec4 sum,vec4 mass){
+    taps[id]=Stored(guide,wide,sum,mass);
+}
+float sigmaAt(int i){return taps[i].guide.w;}
+#endif
+float quality(int i,int f){return sigmaAt(i)<0.?0.:meta[f].shift.z;}
+float vote(int i,int f){return votes[f];}
+void setVote(int i,int f,float w){votes[f]=w;}
+// Recomputed exactly as in the gathering pass.
+vec4 pointAt(int i,int f){
+    ivec2 q=ivec2(gl_GlobalInvocationID.xy);
+    return vec4(sourcePosition(meta[f],outputPosition(q)),quality(i,f),votes[f]);
+}
+Tap loadTap(int i,int f){
+    Stored s=taps[i];
+#ifdef TAP_MIXED
+    vec4 wide=unpack4(s.wide);
+    wide.w*=wide.w;
+    return Tap(s.guide,wide,unpack4(s.sum),unpack4(s.mass),pointAt(i,f));
+#else
+    return Tap(s.guide,s.wide,s.sum,s.mass,pointAt(i,f));
+#endif
+}
+#else
+void reject(int id){taps[id].point=vec4(0);}
+void store(int id,vec4 guide,vec4 wide,vec4 sum,vec4 mass){
+    taps[id].guide=guide;taps[id].wide=wide;taps[id].sum=sum;taps[id].mass=mass;
+}
+float quality(int i,int f){return taps[i].point.z;}
+float vote(int i,int f){return taps[i].point.w;}
+void setVote(int i,int f,float w){taps[i].point.w=w;}
+vec4 pointAt(int i,int f){return taps[i].point;}
+Tap loadTap(int i,int f){return taps[i];}
+#endif
+void storePoint(int id,vec4 point){
+#if !defined(TAP_COMPACT) && !defined(TAP_MIXED)
+    taps[id].point=point;
+#endif
+}
+#ifdef CFA_OUTPUT
+// Only the channel which the CFA site keeps is written. All ones means no support.
+void emit(int pix,vec3 rgb,float support){
+    ivec2 q=ivec2(gl_GlobalInvocationID.xy);
+    outputBits[pix]=support>0.?floatBitsToUint(rgb[colour(tile.xy+q)]):0xffffffffu;
+}
+#else
+void emit(int pix,vec3 rgb,float support){outputData[pix]=vec4(rgb,support);}
+#endif
 void collect(int id,int frame,vec2 p){
     Meta m=meta[frame];
-    vec2 u=p+(m.shift.xy+localShift(m.mesh,p));
-    taps[id].point=vec4(0);
+    vec2 u=sourcePosition(m,p);
+    reject(id);
     if(m.shift.z==0. || any(lessThan(u,vec2(-.5))) ||
        any(greaterThan(u,vec2(shape.xy)-.5)))return;
     ivec2 cell=ivec2(floor(u));
@@ -82,46 +165,50 @@ void collect(int id,int frame,vec2 p){
     float variance=max(0.,(second-dot(den,guide*guide))/dot(den,vec3(1)));
     float noise=0.;
     for(int k=0;k<4;k++)noise+=m.shot[k]*max(0.,guide[colour(ivec2(k%2,k/2))])+m.readVar[k];
-    taps[id]=Tap(vec4(guide,sqrt(.25*noise)),vec4(wide/wd,variance),
-                 vec4(sum,grad.x),vec4(mass,grad.y),vec4(u,m.shift.z,0.));
+    store(id,vec4(guide,sqrt(.25*noise)),vec4(wide/wd,variance),
+          vec4(sum,grad.x),vec4(mass,grad.y));
+    storePoint(id,vec4(u,m.shift.z,0.));
 }
 void combine(int pix,int stride){
     int ref=-1,count=0;
-    for(int f=0;f<opt.x;f++)if(taps[pix+stride*f].point.z>0.){
+    for(int f=0;f<opt.x;f++)if(quality(pix+stride*f,f)>0.){
         if(ref<0||f==opt.z)ref=f;
         count++;
     }
-    outputData[pix]=vec4(0);
+    emit(pix,vec3(0),0.);
     if(ref<0)return;
-    vec4 anchor=taps[pix+stride*ref].guide;
+    vec4 anchor=loadTap(pix+stride*ref,ref).guide;
     vec3 rgb=vec3(0),den=vec3(0);
     float support=0.,var=0.,total=0.;
     for(int f=0;f<opt.x;f++){
         int i=pix+stride*f;
-        if(taps[i].point.z<=0.)continue;
-        Tap a=taps[i];
+#if defined(TAP_COMPACT) || defined(TAP_MIXED)
+        votes[f]=0.;
+#endif
+        if(quality(i,f)<=0.)continue;
+        Tap a=loadTap(i,f);
         float tol=.035+4.*min(.02,length(vec2(a.guide.w,anchor.w))*.70710678);
         float d=max(.31*peak(abs(a.guide.xyz-anchor.xyz)),abs(luma(a.guide.xyz)-luma(anchor.xyz)));
         float e=min(1.,d/tol);
         float w=a.point.z*(1.-e*e)*(1.-e*e);
         rgb+=w*a.sum.xyz;den+=w*a.mass.xyz;support+=w;
         w*=meta[f].shift.w;
-        taps[i].point.w=w;
+        setVote(i,f,w);
         var+=w*max(1.e-10,a.guide.w*a.guide.w);total+=w;
     }
     rgb/=den;
-    if(count==1){outputData[pix]=vec4(rgb,support);return;}
+    if(count==1){emit(pix,rgb,support);return;}
     float meanVar=var/total;
     float sw=0.,sq=0.,ind=0.,textureEnergy=0.;
     vec3 guide=vec3(0),wide=vec3(0);
     vec2 grad=vec2(0),cs=vec2(0),sn=vec2(0);
     for(int f=0;f<opt.x;f++){
         int i=pix+stride*f;
-        if(taps[i].point.w<=0.)continue;
-        Tap a=taps[i];
+        if(quality(i,f)<=0. || vote(i,f)<=0.)continue;
+        Tap a=loadTap(i,f);
         float v=a.guide.w*a.guide.w;
         float w=a.point.w*clamp(meanVar/max(1.e-10,v),.25,4.);
-        taps[i].point.w=w;
+        setVote(i,f,w);
         sw+=w;sq+=w*w;ind+=w*w*v;textureEnergy+=w*(a.wide.w-v);
         guide+=w*a.guide.xyz;wide+=w*a.wide.xyz;
         grad+=w*vec2(a.sum.w,a.mass.w);
@@ -142,8 +229,9 @@ void combine(int pix,int stride){
     vec2 mu=vec2(0),xz=vec2(0);
     vec3 moment=vec3(0);
     for(int f=0;f<opt.x;f++){
-        vec4 pt=taps[pix+stride*f].point;
-        if(pt.w<=0.)continue;
+        int i=pix+stride*f;
+        if(quality(i,f)<=0. || vote(i,f)<=0.)continue;
+        vec4 pt=pointAt(i,f);
         ivec2 cell=ivec2(floor(pt.xy));
         for(int y=max(0,cell.y-1);y<=min(shape.y-1,cell.y+2);y++)
         for(int x=max(0,cell.x-1);x<=min(shape.x-1,cell.x+2);x++){
@@ -177,7 +265,7 @@ void combine(int pix,int stride){
         float gate=max(0.,1.-peak(abs(wide-guide))/max(1.e-6,sigma));
         rgb=mix(rgb,wide+(luma(rgb)-luma(wide)),.32*t*t*t*gate);
     }
-    outputData[pix]=vec4(rgb,support);
+    emit(pix,rgb,support);
 }
 void main(){
     ivec2 q=ivec2(gl_GlobalInvocationID.xy);
@@ -185,7 +273,7 @@ void main(){
     int pix=q.y*tile.z+q.x,stride=tile.z*tile.w;
     if(opt.w==0){
         int f=int(gl_GlobalInvocationID.z);
-        collect(pix+stride*f,f,(vec2(tile.xy+q)+.5)*vec2(shape.xy)/vec2(shape.zw)-.5);
+        collect(pix+stride*f,f,outputPosition(q));
     }else combine(pix,stride);
 }
 )GLSL"

@@ -20,8 +20,18 @@ void check(bool ok,int line){
 #include <cmath>
 #include <random>
 #include <iomanip>
+// Variant output in the control layout. CFA variants carry one channel per site.
+struct Output { std::vector<std::array<float,4>> rgb; std::vector<float> cfa; };
+bool render(Freeze& gpu,Size s,Bayer phase,Scale scale,const Alignment& a,Output& out,
+            const std::atomic<bool>* cancel=nullptr){
+    if(gpu.variant()&kFreezeCfaOutput)return gpu.renderCfa(s,phase,scale,a,out.cfa,cancel);
+    return gpu.render(s,phase,scale,a,out.rgb,cancel);
+}
+int channelAt(int x,int y,Bayer phase){
+    int k=(2*(y&1)+(x&1))^int(phase);
+    return (k>>1)+(k&1);
+}
 void run(){
-    Freeze gpu; CHECK(gpu.ready());
     Size s{90,70};
     std::mt19937 gen(190);
     std::vector<std::vector<float>> raw(32,std::vector<float>(s.w*s.h));
@@ -45,41 +55,67 @@ void run(){
         if(i==3)f.quality=0;
         a.frames.push_back(f);
     }
-    std::vector<std::array<float,4>> result;
-    for(int n:{4,12,30,32})for(int k=0;k<3;k++){
-        auto phase=Bayer((n/2+k)%4);
-        auto scale=Scale(k);
-        auto out=outputSize(s,scale);
-        Alignment burst=a;burst.frames.resize(n);
-        burst.anchor=k==1?1:0;
-        CHECK(gpu.render(s,phase,scale,burst,result));
-        std::vector<Pixel> row(out.w);
-        double sq=0,peak=0,support=0;
-        for(int y=0;y<out.h;y++){
-            CHECK(reconstructRow(s,phase,burst.frames,scale,Blend::Freeze,.004f,y,row,burst.anchor));
-            for(int x=0;x<out.w;x++){
-                auto& p=result[y*out.w+x];
-                support=std::max(support,std::abs(double(p[3])-row[x].support));
-                for(int c=0;c<3;c++){
-                    double e=std::abs(double(p[c])-row[x].linear[c]);
-                    sq+=e*e;peak=std::max(peak,e);
+    // Control first: every bit-exact variant is compared with its output.
+    constexpr unsigned variants[]={kFreezeControl,kFreezeReuseBuffers,kFreezeCfaOutput,kFreezeCompactTap,
+        kFreezeMixedTap,kFreezeAsyncReadback,kFreezeSmallTiles,
+        kFreezeCfaOutput|kFreezeCompactTap|kFreezeAsyncReadback,
+        kFreezeCfaOutput|kFreezeMixedTap|kFreezeAsyncReadback|kFreezeSmallTiles};
+    std::vector<std::vector<std::array<float,4>>> control;
+    for(unsigned variant:variants){
+        Freeze gpu(variant); CHECK(gpu.ready());
+        const bool cfa=variant&kFreezeCfaOutput;
+        double worstRms=0,worstPeak=0,worstSupport=0,worstControl=0;
+        size_t index=0;
+        Output result;
+        for(int n:{4,12,30,32})for(int k=0;k<3;k++){
+            auto phase=Bayer((n/2+k)%4);
+            auto scale=Scale(k);
+            auto out=outputSize(s,scale);
+            Alignment burst=a;burst.frames.resize(n);
+            burst.anchor=k==1?1:0;
+            CHECK(render(gpu,s,phase,scale,burst,result));
+            CHECK((cfa?result.cfa.size():result.rgb.size())==size_t(out.w)*out.h);
+            if(!variant)control.push_back(result.rgb);
+            const auto& base=control[index++];
+            std::vector<Pixel> row(out.w);
+            double sq=0,peak=0,support=0;
+            size_t values=0;
+            for(int y=0;y<out.h;y++){
+                CHECK(reconstructRow(s,phase,burst.frames,scale,Blend::Freeze,.004f,y,row,burst.anchor));
+                for(int x=0;x<out.w;x++){
+                    const size_t i=size_t(y)*out.w+x;
+                    if(!cfa)support=std::max(support,std::abs(double(result.rgb[i][3])-row[x].support));
+                    for(int c=0;c<3;c++){
+                        if(cfa && c!=channelAt(x,y,phase))continue;
+                        float v=cfa?result.cfa[i]:result.rgb[i][c];
+                        double e=std::abs(double(v)-row[x].linear[c]);
+                        sq+=e*e;peak=std::max(peak,e);++values;
+                        worstControl=std::max(worstControl,std::abs(double(v)-base[i][c]));
+                    }
                 }
             }
+            double rms=std::sqrt(sq/values);
+            if(!variant)std::cout<<"n="<<n<<" scale="<<1+.5*k<<" cfa="<<int(phase)<<" pixels="<<size_t(out.w)*out.h
+                                 <<" rmse="<<rms<<" peak="<<peak<<" support_delta="<<support<<std::endl;
+            worstRms=std::max(worstRms,rms);worstPeak=std::max(worstPeak,peak);
+            worstSupport=std::max(worstSupport,support);
+            CHECK(rms<1.e-4 && peak<.002 && support<.002);
         }
-        double rms=std::sqrt(sq/(3*result.size()));
-        std::cout<<"n="<<n<<" scale="<<1+.5*k<<" cfa="<<int(phase)<<" pixels="<<result.size()
-                 <<" rmse="<<rms<<" peak="<<peak<<" support_delta="<<support<<std::endl;
-        CHECK(rms<1.e-4 && peak<.002 && support<.002);
+        // Declines leave the previous output alone and the context stays usable.
+        Output prev=result;
+        auto unchanged=[&]{return result.rgb==prev.rgb && result.cfa==prev.cfa;};
+        std::atomic<bool> stop{true};
+        CHECK(!render(gpu,s,Bayer::BGGR,Scale::Double,a,result,&stop) && unchanged());
+        auto invalid=a;invalid.frames[1].mesh.residual[0].x=3.f;
+        CHECK(!render(gpu,s,Bayer::BGGR,Scale::Double,invalid,result) && unchanged());
+        for(auto& f:invalid.frames){f.quality=0;f.mesh={};}
+        CHECK(!render(gpu,s,Bayer::BGGR,Scale::Double,invalid,result) && unchanged());
+        auto unprofiled=a;unprofiled.frames[0].noise={};
+        CHECK(!render(gpu,s,Bayer::BGGR,Scale::Double,unprofiled,result) && unchanged());
+        CHECK(render(gpu,s,Bayer::BGGR,Scale::Double,a,result));
+        std::cout<<"variant="<<variant<<" worst_rmse="<<worstRms<<" worst_peak="<<worstPeak
+                 <<" support_delta="<<worstSupport<<" max_delta_to_control="<<worstControl<<std::endl;
     }
-    auto prev=result;
-    std::atomic<bool> stop{true};
-    CHECK(!gpu.render(s,Bayer::BGGR,Scale::Double,a,result,&stop) && result==prev);
-    auto invalid=a;invalid.frames[1].mesh.residual[0].x=3.f;
-    CHECK(!gpu.render(s,Bayer::BGGR,Scale::Double,invalid,result) && result==prev);
-    for(auto& f:invalid.frames){f.quality=0;f.mesh={};}
-    CHECK(!gpu.render(s,Bayer::BGGR,Scale::Double,invalid,result) && result==prev);
-    a.frames[0].noise={};
-    CHECK(!gpu.render(s,Bayer::BGGR,Scale::Double,a,result) && result==prev);
     std::cout<<"PASS"<<std::endl;
 }
 int main(int,char**){
