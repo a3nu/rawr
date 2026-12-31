@@ -1807,7 +1807,9 @@ tinydng_status tinydng_writer_create(tinydng_context *ctx,
            single value is legal DNG but some renderers mishandle count 1
            with a 2x2 repeat dim. */
         if (raw->has_black_level_exact) {
-          td_add_rationals(&w->w, TD_TAG_BLACK_LEVEL, raw->black_level_exact, 4);
+          /* Rawr: LinearRaw RGB has one level per plane, not per CFA site. */
+          td_add_rationals(&w->w, TD_TAG_BLACK_LEVEL, raw->black_level_exact,
+                           spp == 3u ? 3u : 4u);
         } else {
           uint32_t bl[4];
           uint32_t k, n = (cfa && cfa->pattern_size) ? 1u : spp;
@@ -1832,7 +1834,12 @@ tinydng_status tinydng_writer_create(tinydng_context *ctx,
         uint32_t wl = (uint32_t)(raw->white_level[0] < 0
                                      ? 0
                                      : raw->white_level[0]);
-        td_add_long(&w->w, TD_TAG_WHITE_LEVEL, wl);
+        if (spp > 1u && spp <= 4u) {
+          uint32_t wls[4] = {wl, wl, wl, wl}; /* Rawr: one per sample */
+          td_add_longs(&w->w, TD_TAG_WHITE_LEVEL, wls, spp);
+        } else {
+          td_add_long(&w->w, TD_TAG_WHITE_LEVEL, wl);
+        }
       }
       if (raw->has_active_area) {
         td_add_longs(&w->w, TD_TAG_ACTIVE_AREA, raw->active_area, 4);

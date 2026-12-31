@@ -16,6 +16,9 @@ struct RawSnapshot {
     uint32_t width = 0;
     uint32_t height = 0;
     uint32_t packedRowStrideBytes = 0;
+    // 1: a CFA mosaic. 3: linear R, G, B per pixel (an MFSR reconstruction), black from the RGGB levels with both
+    // greens equal. Never journaled.
+    uint32_t samplesPerPixel = 1;
     int32_t sourceRowStrideBytes = 0;
     int32_t sourcePixelStrideBytes = 0;
     metadata::FrameMetadataSnapshot metadata{};

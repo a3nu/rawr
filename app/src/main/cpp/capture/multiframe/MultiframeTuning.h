@@ -69,9 +69,13 @@ struct MultiframeTuning {
     std::uint32_t rextureNarrowSearch = 0;
     std::uint32_t rextureHalfPyramid = 0;
     std::uint32_t rextureFitMotionCheck = 1;
-    // Appended (journal prefix-compatible): 1 = try MFSR (experimental super resolution) first. mergeAlgorithm stays
-    // Rexture, which merges the burst when MFSR cannot use it.
+    // Appended (journal prefix-compatible): 1 = MFSR (super resolution) makes the photo and mergeAlgorithm, sent as
+    // Rexture for the capture's base choice, is not run.
     std::uint32_t mfsr = 0;
+    // Appended (journal prefix-compatible), MFSR only: scale in halves (2, 3, 4 = 1x, 1.5x, 2x; anything else is 1x)
+    // and strict frame selection.
+    std::uint32_t mfsrScaleX2 = 0;
+    std::uint32_t mfsrStrict = 0;
 };
 
 }  // namespace rawrcam::capture::multiframe

@@ -269,7 +269,10 @@ std::optional<TinyDngWriteParams> makeTinyDngWriteParams(const rawrcam::imaging:
     }
     using rawrcam::geometry::shiftCfaPatternCode;
     const uint32_t storedPattern = shiftCfaPatternCode(sensorCode, gm->sensorOriginX, gm->sensorOriginY);
-    const uint32_t activePattern = shiftCfaPatternCode(storedPattern, gm->activeLeft, gm->activeTop);
+    // A linear RGB frame has no mosaic: colour code 0 (RGGB) only orders its per-colour levels below.
+    const bool linear = frame.samplesPerPixel == 3u;
+    const uint32_t activePattern =
+        linear ? 0u : shiftCfaPatternCode(storedPattern, gm->activeLeft, gm->activeTop);
 
     const auto& color = ctx.color;
     const auto illum1 = illuminant(color.referenceIlluminant1);
@@ -281,7 +284,7 @@ std::optional<TinyDngWriteParams> makeTinyDngWriteParams(const rawrcam::imaging:
     TinyDngWriteParams p{};
 
     // --- CFA ---
-    p.cfa.present = 1;
+    p.cfa.present = linear ? 0 : 1;
     p.cfa.pattern_dim[0] = 2;
     p.cfa.pattern_dim[1] = 2;
     const auto bytes = rawrcam::geometry::cfaColorIndices(activePattern);
@@ -305,11 +308,17 @@ std::optional<TinyDngWriteParams> makeTinyDngWriteParams(const rawrcam::imaging:
         captureContext.deviceMake + " " + captureContext.deviceModel + " / " + ctx.lensId + " / camera " + ctx.cameraId;
     raw.has_black_level_exact = 1;
     const auto black = rawrcam::geometry::reorderRggbByCode(frame.metadata.blackLevelPhysicalRggb, activePattern);
-    for (int i = 0; i < 4; ++i) raw.black_level_exact[i] = black[size_t(i)];
+    if (linear) {
+        // One level per colour plane (R, G, B), with no spatial repeat.
+        raw.black_level_exact[0] = black[0];
+        raw.black_level_exact[1] = 0.5 * (black[1] + black[2]);
+        raw.black_level_exact[2] = black[3];
+    } else {
+        for (int i = 0; i < 4; ++i) raw.black_level_exact[i] = black[size_t(i)];
+    }
     raw.black_level_present = 1;
     raw.has_black_level_repeat = 1;
-    raw.black_level_repeat[0] = 2;
-    raw.black_level_repeat[1] = 2;
+    raw.black_level_repeat[0] = raw.black_level_repeat[1] = linear ? 1 : 2;
     raw.white_level_present = 1;
     raw.white_level[0] = std::max(1, int(std::round(frame.metadata.effectiveWhiteLevel)));
     raw.has_active_area = 1;
@@ -409,14 +418,15 @@ std::optional<TinyDngWriteParams> makeTinyDngWriteParams(const rawrcam::imaging:
     const double storedScale =
         captureContext.shadowScale && *captureContext.shadowScale > 0.0f ? *captureContext.shadowScale : 1.0;
     if (captureContext.measureNoiseProfile && gm->activeRight > gm->activeLeft &&
-        gm->activeBottom > gm->activeTop && frame.packedRowStrideBytes >= frame.width * 2u &&
+        gm->activeBottom > gm->activeTop && frame.packedRowStrideBytes >= frame.width * 2u * frame.samplesPerPixel &&
         frame.raw16.size() >= size_t(frame.packedRowStrideBytes) * frame.height) {
         CfaNoiseInput input;
         input.data = frame.raw16.data() + size_t(gm->activeTop) * frame.packedRowStrideBytes +
-                     size_t(gm->activeLeft) * 2u;
+                     size_t(gm->activeLeft) * 2u * frame.samplesPerPixel;
         input.width = gm->activeRight - gm->activeLeft;
         input.height = gm->activeBottom - gm->activeTop;
         input.rowStrideBytes = frame.packedRowStrideBytes;
+        input.samplesPerPixel = frame.samplesPerPixel;
         input.colors = rawrcam::geometry::cfaColorIndices(activePattern);
         input.black = rawrcam::geometry::reorderRggbByCode(frame.metadata.blackLevelPhysicalRggb, activePattern);
         input.white = float(input.black[0] + (frame.metadata.effectiveWhiteLevel - input.black[0]) * storedScale);
@@ -481,7 +491,7 @@ std::optional<TinyDngWriteParams> makeTinyDngWriteParams(const rawrcam::imaging:
     // DNG always describes the correction. Both flags are recorded in provenance.
     if (!frame.metadata.lensShadingMap.empty()) {
         const DngGainMapArea area{gm->activeTop, gm->activeLeft, gm->activeBottom - gm->activeTop,
-                                  gm->activeRight - gm->activeLeft, storedPattern};
+                                  gm->activeRight - gm->activeLeft, storedPattern, linear};
         if (!appendLensShadingGainMaps(p, frame.metadata, area, error)) return std::nullopt;
     }
     // Lens profile distortion as WarpRectilinear (OpcodeList3), under the

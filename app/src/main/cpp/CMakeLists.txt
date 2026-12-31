@@ -476,5 +476,6 @@ target_compile_definitions(rawrcam_frame_sr PRIVATE FRAME_SR_GLES)
 target_compile_options(rawrcam_frame_sr PRIVATE -O3)
 set_target_properties(rawrcam_frame_sr PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(rawrcam_frame_sr PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${frame_sr_dir})
-target_sources(rawrcam_native PRIVATE $<TARGET_OBJECTS:rawrcam_frame_sr> capture/multiframe/frame_sr/FrameSrMerge.cpp)
+target_sources(rawrcam_native PRIVATE $<TARGET_OBJECTS:rawrcam_frame_sr> capture/multiframe/frame_sr/FrameSrMerge.cpp
+    capture/multiframe/frame_sr/FrameSrCapture.cpp)
 target_link_libraries(rawrcam_native PRIVATE EGL GLESv3)

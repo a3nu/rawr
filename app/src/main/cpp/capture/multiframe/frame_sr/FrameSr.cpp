@@ -8,8 +8,10 @@
 #include "geometry/CfaPattern.h"
 #include "Reference.h"
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
+#include <new>
 #include <thread>
 
 namespace rawrcam::frame_sr {
@@ -23,26 +25,68 @@ double now(){
 }
 // The 12.5 MP class includes 4096 x 3072 readouts.
 constexpr int64_t maxOutputPixels=12'600'000;
+// The CPU needs seconds per frame at this size: it takes the frames nearest the reference.
+constexpr size_t maxCpuFrames=8;
+constexpr float softSharpness=.7f;
+constexpr size_t minStrictFrames=8;
+
+// A frame without a usable noise profile gets a typical one for its ISO: the GPU needs a model, and
+// it only sets how strongly flat areas are pooled and how much difference counts as movement.
+Noise noiseOf(const metadata::FrameMetadataSnapshot& meta){
+    if(auto n=Noise::fromProfile(meta.sensitivity,meta.sensorNoiseProfile);n.iso)return n;
+    const double shot=std::clamp(meta.sensitivity/100.*2.5e-5,1e-6,.05);
+    double pairs[8];
+    for(int k=0;k<4;++k){pairs[2*k]=shot;pairs[2*k+1]=9*shot*shot;}
+    return Noise::fromProfile(meta.sensitivity,pairs);
+}
+// The reconstruction takes four frames or more: fill up with frames it ignores.
+void pad(std::vector<Frame>& frames){
+    while(frames.size()<minFrames){
+        Frame unused=frames.front();
+        unused.quality=0; unused.mesh={};
+        frames.push_back(unused);
+    }
+}
+size_t usable(const Alignment& a){
+    return size_t(std::count_if(a.frames.begin(),a.frames.end(),[](const Frame& f){return f.quality>0;}));
+}
+// One frame: the kernel's colour-guided interpolation needs a pair, so the frame stands in for its own
+// partner, each with twice the noise. Together they weigh exactly what the one frame knows.
+Alignment alone(const Frame& frame){
+    Alignment out;
+    Frame f=frame;
+    f.dx=f.dy=0; f.mesh={}; f.quality=1; f.sharpness=1;
+    for(float& v:f.noise.shot)v=std::min(1.f,2*v);
+    for(float& v:f.noise.read)v=std::min(1.f,2*v);
+    out.frames={f,f};
+    pad(out.frames);
+    return out;
+}
 Status run(const Request& r,Result& result) {
     if(stopped(r))return Status::Cancelled;
     const size_t count=r.load?r.loadCount:r.frames.size();
-    if(!r.ordinaryBayer || r.cfa>3 || count<minFrames || count>maxFrames || r.preferred>=count ||
+    if(!r.ordinaryBayer || r.cfa>3 || count<1 || count>maxFrames || r.preferred>=count ||
        !(r.equivalentMm>0 && r.equivalentMm<=1000) || r.scaleX2<2 || r.scaleX2>4 ||
        !(r.codeScale>0 && r.codeScale<=65535))return Status::Invalid;
     const auto phase=Bayer(r.cfa);
     const auto scale=Scale(r.scaleX2-2);
     const double started=now();
     Result out{};
-    std::vector<std::vector<float>> planes(count);
-    std::vector<metadata::FrameMetadataSnapshot> metadata(count);
+    std::vector<std::vector<float>> planes;
+    std::vector<metadata::FrameMetadataSnapshot> metadata;
+    std::vector<size_t> source; // index in the request of each loaded frame
+    planes.reserve(count);
     std::vector<Frame> frames;
     unsigned width=0,height=0,areaLeft=0,areaTop=0,areaWidth=0,areaHeight=0;
     Size roi{},size{};
     for(size_t i=0;i<count;++i){
         if(stopped(r))return Status::Cancelled;
         const auto* src=r.load?r.load(i):r.frames[i];
-        if(!src)return r.load?Status::Failed:Status::Invalid;
-        if(i==0){
+        if(!src){
+            if(r.load)continue; // one unreadable frame is not worth the photo
+            return Status::Invalid;
+        }
+        if(frames.empty()){
             width=src->width; height=src->height;
             if(width<256 || height<256 || width>16384 || height>16384 ||
                !eligible({int(width),int(height)}))return Status::Invalid;
@@ -66,7 +110,8 @@ Status run(const Request& r,Result& result) {
            src->packedRowStrideBytes<src->width*2 ||
            uint64_t(src->packedRowStrideBytes)*src->height>src->raw16.size())return Status::Invalid;
         const auto& meta=src->metadata;
-        metadata[i]=meta;
+        metadata.push_back(meta);
+        source.push_back(i);
         const auto& first=metadata[0];
         if(meta.exposureTimeNs<=0 || meta.exposureTimeNs!=first.exposureTimeNs ||
            meta.sensitivity<=0 || meta.sensitivity!=first.sensitivity ||
@@ -74,7 +119,7 @@ Status run(const Request& r,Result& result) {
         const auto black=geometry::reorderRggbByCode(meta.blackLevelPhysicalRggb,r.cfa);
         const float white=meta.effectiveWhiteLevel;
         for(float b:black)if(!(b>=0 && b+1<=white && white<=65535))return Status::Invalid;
-        auto& plane=planes[i];
+        auto& plane=planes.emplace_back();
         plane.resize(size_t(roi.w)*roi.h);
         for(int y=0;y<roi.h;++y){
             const auto* row=src->raw16.data()+size_t(y+out.top)*src->packedRowStrideBytes+2*out.left;
@@ -84,58 +129,129 @@ Status run(const Request& r,Result& result) {
             }
         }
         Frame f{plane};
-        f.noise=Noise::fromProfile(meta.sensitivity,meta.sensorNoiseProfile);
+        f.noise=noiseOf(meta);
         frames.push_back(f);
     }
+    if(frames.empty())return Status::Failed;
+    // The requested reference, or the readable frame nearest to it.
+    size_t preferred=0;
+    const auto away=[&](size_t i){return source[i]>r.preferred?source[i]-r.preferred:r.preferred-source[i];};
+    for(size_t i=1;i<source.size();++i)if(away(i)<away(preferred))preferred=i;
     const double prepared=now();
     out.prepareMs=float(prepared-started);
     Alignment aligned;
-    if(!alignBurst(roi,phase,frames,aligned,r.preferred,{r.equivalentMm,1,{int(areaWidth),int(areaHeight)}},r.cancel))
-        return stopped(r)?Status::Cancelled:Status::Failed;
-    auto info=assess(aligned,scale);
+    if(frames.size()>1){
+        pad(frames);
+        if(!alignBurst(roi,phase,frames,aligned,preferred,{r.equivalentMm,1,{int(areaWidth),int(areaHeight)}},r.cancel)){
+            if(stopped(r))return Status::Cancelled;
+            aligned={};
+        }
+    }
+    if(r.strict && usable(aligned)>minStrictFrames){
+        // Softest first, while enough frames remain.
+        std::vector<size_t> soft;
+        for(size_t i=0;i<aligned.frames.size();++i)
+            if(i!=aligned.anchor && aligned.frames[i].quality>0 && aligned.frames[i].sharpness<softSharpness)soft.push_back(i);
+        std::sort(soft.begin(),soft.end(),[&](size_t a,size_t b){return aligned.frames[a].sharpness<aligned.frames[b].sharpness;});
+        size_t left=usable(aligned);
+        for(size_t i:soft)if(left>minStrictFrames){aligned.frames[i].quality=0;--left;}
+    }
+    size_t reference=aligned.frames.empty()?preferred:aligned.anchor;
+    size_t kept=usable(aligned);
+    Decision info{};
+    if(kept>=2){
+        info=assess(aligned,scale);
+        out.support=kept<4?Support::Few:scale!=Scale::Native && info.scale!=scale?Support::Limited:Support::Full;
+    }else{
+        kept=1;
+        aligned=alone(frames[reference]);
+        out.support=Support::Single;
+    }
     const double registered=now();
     out.alignMs=float(registered-prepared);
 #ifdef FRAME_SR_HOST_REPORT
-    std::fprintf(stderr,"aligned %zu effective %.3f coverage %.5f supported_scale_x2 %d\n",
-                 info.usable,info.effective,info.coverage,int(info.scale)+2);
+    std::fprintf(stderr,"aligned %zu effective %.3f coverage %.5f supported_scale_x2 %d support %d\n",
+                 kept,info.effective,info.coverage,int(info.scale)+2,int(out.support));
 #endif
-    if(info.usable<4 || info.scale!=scale)return Status::LowSupport;
-    out.usable=unsigned(info.usable); out.reference=unsigned(aligned.anchor); out.coverage=info.coverage;
-    const auto& reference=metadata[aligned.anchor];
-    const auto black=geometry::reorderRggbByCode(reference.blackLevelPhysicalRggb,r.cfa);
-    const float white=reference.effectiveWhiteLevel;
+    out.usable=unsigned(kept); out.reference=unsigned(source[reference]); out.coverage=info.coverage;
+    const auto& rggb=metadata[reference].blackLevelPhysicalRggb;
+    const auto black=geometry::reorderRggbByCode(rggb,r.cfa);
+    const std::array<float,3> blackRgb{rggb[0],.5f*(rggb[1]+rggb[2]),rggb[3]};
+    const float white=metadata[reference].effectiveWhiteLevel;
     const float maxCode=std::min(65535.f,white*r.codeScale);
-    // Linear value at an output CFA site to its stored code.
-    const auto code=[&](unsigned site,float value){
-        return int(std::clamp((black[site]+value*(white-black[site]))*r.codeScale,0.f,maxCode)+.5f);
+    const auto code=[&](float zero,float value){
+        return int(std::clamp((zero+value*(white-zero))*r.codeScale,0.f,maxCode)+.5f);
     };
-    out.pixels.resize(size_t(size.w)*size.h*2);
-    if(r.useGles){
+    const size_t samples=r.linearRgb?3:1;
+    out.pixels.resize(size_t(size.w)*size.h*2*samples);
+    // One output pixel from its three linear colours. False when a value is not a number.
+    const auto store=[&](int x,int y,const auto& rgb){
+        auto* p=out.pixels.data()+(size_t(y)*size.w+x)*2*samples;
+        const auto put=[&](size_t i,int v){p[2*i]=uint8_t(v);p[2*i+1]=uint8_t(v>>8);};
+        if(r.linearRgb){
+            for(size_t c=0;c<3;++c){
+                if(!std::isfinite(rgb[c]))return false;
+                put(c,code(blackRgb[c],rgb[c]));
+            }
+            return true;
+        }
+        const unsigned site=2*(y&1)+(x&1), k=site^r.cfa;
+        const float v=rgb[(k>>1)+(k&1)];
+        if(!std::isfinite(v))return false;
+        put(0,code(black[site],v));
+        return true;
+    };
 #ifdef FRAME_SR_GLES
-        Freeze device(r.glesVariant);
+    if(r.useGles){
+        const bool direct=(r.glesVariant&kFreezeCfaOutput)!=0;
+        if(direct && r.linearRgb)return Status::Invalid;
         std::vector<std::array<float,4>> rgb;
         std::vector<float> mosaic;
-        const bool direct=r.glesVariant&kFreezeCfaOutput;
-        const bool drawn=direct ? device.renderCfa(roi,phase,scale,aligned,mosaic,r.cancel,r.glesStats)
-                                : device.render(roi,phase,scale,aligned,rgb,r.cancel,r.glesStats);
-        if(!drawn)return stopped(r)?Status::Cancelled:Status::Failed;
+        bool drawn=false;
+        // Out of memory here must not lose the photo: the CPU path needs far less.
+        try{
+            Freeze device(r.glesVariant);
+            drawn=direct ? device.renderCfa(roi,phase,scale,aligned,mosaic,r.cancel,r.glesStats)
+                         : device.render(roi,phase,scale,aligned,rgb,r.cancel,r.glesStats);
+        }catch(const std::bad_alloc&){}
+        if(stopped(r))return Status::Cancelled;
         const double rendered=now();
-        out.renderMs=float(rendered-registered);
-        for(int y=0;y<size.h;++y){
-            if(stopped(r))return Status::Cancelled;
-            for(int x=0;x<size.w;++x){
-                unsigned site=2*(y&1)+(x&1), k=site^r.cfa;
-                size_t p=size_t(y)*size.w+x;
-                float v=direct ? mosaic[p] : rgb[p][(k>>1)+(k&1)];
-                const int stored=code(site,v);
-                out.pixels[2*p]=uint8_t(stored);out.pixels[2*p+1]=uint8_t(stored>>8);
+        for(int y=0;drawn && y<size.h;++y)
+            for(int x=0;drawn && x<size.w;++x){
+                const size_t p=size_t(y)*size.w+x;
+                if(direct){
+                    const float v=mosaic[p];
+                    drawn=store(x,y,std::array<float,3>{v,v,v});
+                }else drawn=store(x,y,rgb[p]);
             }
+        if(drawn){
+            out.renderMs=float(rendered-registered);
+            out.convertMs=float(now()-rendered);
+            result=std::move(out);
+            return Status::Ok;
         }
-        out.convertMs=float(now()-rendered);
-        result=std::move(out);return Status::Ok;
-#else
-        return Status::Failed;
+    }
 #endif
+    if(r.useGles && r.beforeCpu)r.beforeCpu();
+    out.cpu=true;
+    if(kept>maxCpuFrames){
+        std::vector<size_t> order;
+        for(size_t i=0;i<aligned.frames.size();++i)if(aligned.frames[i].quality>0 && i!=aligned.anchor)order.push_back(i);
+        const auto distance=[&](size_t i){return i>aligned.anchor?i-aligned.anchor:aligned.anchor-i;};
+        std::stable_sort(order.begin(),order.end(),[&](size_t a,size_t b){return distance(a)<distance(b);});
+        for(size_t i=maxCpuFrames-1;i<order.size();++i)aligned.frames[order[i]].quality=0;
+        out.usable=maxCpuFrames;
+        if(scale!=Scale::Native && assess(aligned,scale).scale!=scale)out.support=Support::Limited;
+    }
+    // Ignored frames still cost the kernel time: keep only what it uses.
+    if(kept>=2){
+        const Frame anchor=aligned.frames[aligned.anchor];
+        std::vector<Frame> used{anchor};
+        for(size_t i=0;i<aligned.frames.size();++i)
+            if(i!=aligned.anchor && aligned.frames[i].quality>0)used.push_back(aligned.frames[i]);
+        aligned.frames=std::move(used);
+        aligned.anchor=0;
+        pad(aligned.frames);
     }
     std::atomic<int> next{0};
     std::atomic<bool> failed{false};
@@ -148,22 +264,15 @@ Status run(const Request& r,Result& result) {
                 if(!reconstructRow(roi,phase,aligned.frames,scale,Blend::Freeze,.004f,y,row,aligned.anchor)){
                     failed=true;break;
                 }
-                for(int x=0;x<size.w;++x){
-                    unsigned site=2*(y&1)+(x&1);
-                    unsigned k=site^r.cfa;
-                    float value=row[x].linear[(k>>1)+(k&1)];
-                    if(!std::isfinite(value)){failed=true;return;}
-                    const int v=code(site,value);
-                    size_t p=2*(size_t(y)*size.w+x);
-                    out.pixels[p]=uint8_t(v);out.pixels[p+1]=uint8_t(v>>8);
-                }
+                for(int x=0;x<size.w;++x)if(!store(x,y,row[x].linear)){failed=true;return;}
             }
         }catch(...){failed=true;}
     };
     std::vector<std::thread> workers;
-    workers.reserve(3);
-    try{for(int i=0;i<3;++i)workers.emplace_back(worker);}
-    catch(...){failed=true;}
+    const unsigned helpers=std::clamp(std::thread::hardware_concurrency(),2u,8u)-1;
+    workers.reserve(helpers);
+    // A thread which cannot start only costs speed.
+    try{for(unsigned i=0;i<helpers;++i)workers.emplace_back(worker);}catch(...){}
     worker();
     for(auto& t:workers)t.join();
     if(stopped(r))return Status::Cancelled;

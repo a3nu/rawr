@@ -133,6 +133,25 @@ bool appendGainMapChannel(std::vector<uint8_t>& params, const DngGainMapArea& ar
     return true;
 }
 
+// One map per colour plane of a linear RGB image, in a single opcode; the two green maps are averaged.
+void appendLinearGainMap(std::vector<uint8_t>& params, const DngGainMapArea& area, uint32_t mapRows, uint32_t mapCols,
+                         const std::vector<float>& interleaved) {
+    for (const uint32_t v : {0u, 0u, area.height, area.width /* within ActiveArea */, 0u /* plane */,
+                             3u /* planes */, 1u /* rowPitch */, 1u /* colPitch */, mapRows, mapCols})
+        be32(params, v);
+    beDouble(params, 1.0 / double(mapRows - 1u));
+    beDouble(params, 1.0 / double(mapCols - 1u));
+    beDouble(params, 0.0);
+    beDouble(params, 0.0);
+    be32(params, 3);  // mapPlanes
+    for (size_t i = 0; i < size_t(mapRows) * mapCols; ++i) {
+        const float* gain = interleaved.data() + i * 4u;
+        beFloat(params, gain[0]);
+        beFloat(params, 0.5f * (gain[1] + gain[2]));
+        beFloat(params, gain[3]);
+    }
+}
+
 }  // namespace
 
 bool appendLensShadingGainMaps(TinyDngWriteParams& p, const rawrcam::metadata::FrameMetadataSnapshot& metadata,
@@ -152,7 +171,12 @@ bool appendLensShadingGainMaps(TinyDngWriteParams& p, const rawrcam::metadata::F
         if (error) *error = "lens shading: invalid gain map";
         return false;
     }
-    for (int ch = 0; ch < 4; ++ch) {
+    const int maps = area.linear ? 1 : 4;
+    if (area.linear) {
+        std::vector<uint8_t> params;
+        appendLinearGainMap(params, area, rows, cols, ls);
+        p.opcodeParams.push_back(std::move(params));
+    } else for (int ch = 0; ch < 4; ++ch) {
         std::vector<uint8_t> params;
         if (!appendGainMapChannel(params, area, ch, rows, cols, ls)) {
             if (error) *error = "lens shading: CFA phase resolution failed";
@@ -160,8 +184,8 @@ bool appendLensShadingGainMaps(TinyDngWriteParams& p, const rawrcam::metadata::F
         }
         p.opcodeParams.push_back(std::move(params));
     }
-    p.opcodes.reserve(4);
-    for (int ch = 0; ch < 4; ++ch) {
+    p.opcodes.reserve(size_t(maps));
+    for (int ch = 0; ch < maps; ++ch) {
         tinydng_opcode op{};
         op.list = 2;
         op.id = 9;

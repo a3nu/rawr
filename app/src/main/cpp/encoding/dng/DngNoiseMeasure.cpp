@@ -129,7 +129,7 @@ bool fitColour(const std::vector<BlockStat>& blocks, bool dark, double& s, doubl
 }  // namespace
 
 std::optional<std::array<double, 6>> measureCfaNoiseProfile(const CfaNoiseInput& in) {
-    if (!in.data || in.width < 4u * kBlock || in.height < 4u * kBlock || in.rowStrideBytes < in.width * 2u ||
+    if (!in.data || in.width < 4u * kBlock || in.height < 4u * kBlock || (in.samplesPerPixel != 1u && in.samplesPerPixel != 3u) || in.rowStrideBytes < in.width * 2u * in.samplesPerPixel ||
         (in.rowStrideBytes & 1u) != 0 || !(in.white > 0.0f))
         return std::nullopt;
     static const Basis basis;
@@ -139,6 +139,7 @@ std::optional<std::array<double, 6>> measureCfaNoiseProfile(const CfaNoiseInput&
         const std::uint32_t dy = std::uint32_t(phase >> 1), dx = std::uint32_t(phase & 1);
         const std::uint8_t colour = in.colors[size_t(phase)];
         if (colour > 2) return std::nullopt;
+        const std::size_t step = 2u * in.samplesPerPixel, plane = in.samplesPerPixel == 3u ? 2u * colour : 0u;
         const double range = double(in.white) - double(in.black[size_t(phase)]);
         if (!(range > 0.0)) return std::nullopt;
         const double scale = 1.0 / range, black = in.black[size_t(phase)];
@@ -151,7 +152,7 @@ std::optional<std::array<double, 6>> measureCfaNoiseProfile(const CfaNoiseInput&
                     const std::uint8_t* row = in.data + std::size_t(2u * (by + std::uint32_t(y)) + dy) * in.rowStrideBytes;
                     for (int x = 0; x < kBlock; ++x) {
                         std::uint16_t raw;
-                        std::memcpy(&raw, row + std::size_t(2u * (bx + std::uint32_t(x)) + dx) * 2u, 2);
+                        std::memcpy(&raw, row + std::size_t(2u * (bx + std::uint32_t(x)) + dx) * step + plane, 2);
                         const double value = (double(raw) - black) * scale;
                         t[y * kBlock + x] = value;
                         sum += value;

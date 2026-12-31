@@ -13,6 +13,7 @@ namespace rawrcam::encoding::dng {
 struct DngGainMapArea {
     uint32_t top = 0, left = 0, height = 0, width = 0;
     uint32_t storedPattern = 0;
+    bool linear = false;  // three colour planes instead of a mosaic
 };
 
 // Appends four GainMap opcodes (OpcodeList2, one per Camera2 lens-shading

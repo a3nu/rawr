@@ -411,3 +411,5 @@ rawr_test(frame_sr_adapter_test native/frame_sr_adapter_test.cpp "${APP}/capture
   "${FRAME_SR_DIR}/Reference.cpp" "${FRAME_SR_DIR}/Alignment.cpp" "${FRAME_SR_DIR}/Coverage.cpp")
 target_include_directories(frame_sr_adapter_test PRIVATE "${FRAME_SR_DIR}")
 target_compile_options(frame_sr_adapter_test PRIVATE -O3)
+# The merge itself is stubbed: this covers the engine marker, the tuning and the description.
+rawr_test(frame_sr_capture_test native/frame_sr_capture_test.cpp "${APP}/capture/multiframe/frame_sr/FrameSrCapture.cpp")

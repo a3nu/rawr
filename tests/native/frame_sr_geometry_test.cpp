@@ -8,21 +8,18 @@ using namespace rawrcam;
 using namespace rawrcam::frame_sr;
 
 namespace {
-void zoom() {
-    // No requested output: native.
-    assert(zoomScaleX2(0, 0) == 2);
-    // Without a framing guide MFSR keeps the whole frame.
-    assert(zoomScaleX2(100, 100) == 2);
-    assert(zoomScaleX2(150, 150) == 3 && remainingFactor(150, 150) == 100);
-    assert(zoomScaleX2(200, 200) == 4 && remainingFactor(200, 200) == 100);
-    // The guide stays on top of what the pixels could not absorb.
-    assert(zoomScaleX2(180, 0) == 3 && remainingFactor(180, 150) == 120);
-    assert(zoomScaleX2(140, 140) == 2 && remainingFactor(140, 100) == 140);
-    // 1.55x over 1.5x would leave 1.03x, which no crop expresses: stay native.
-    assert(zoomScaleX2(155, 155) == 2);
-    // A JPEG saved uncropped must stay uncropped.
-    assert(zoomScaleX2(200, 100) == 2);
-    assert(zoomScaleX2(200, 0) == 4);
+void framing() {
+    // The tighter of the scale's crop and the framelines wins; neither is counted twice.
+    assert(remainingFactor(100, 150) == 100 && remainingFactor(150, 150) == 100 && remainingFactor(120, 200) == 100);
+    assert(remainingFactor(180, 150) == 120 && remainingFactor(140, 100) == 140);
+    // 1.55x over 1.5x would leave 1.03x, which no crop expresses.
+    assert(remainingFactor(155, 150) == 100);
+    // No request or an unknown factor is the whole output.
+    assert(remainingFactor(0, 150) == 100);
+    const Area crop = centredCrop({8, 4, 4080, 3060}, 3);
+    assert(crop.width == 2720 && crop.height == 2040 && crop.left == 8 + 680 && crop.top == 4 + 510);
+    const Area whole = centredCrop({0, 0, 4096, 3072}, 2);
+    assert(whole.left == 0 && whole.top == 0 && whole.width == 4096 && whole.height == 3072);
 }
 
 void area() {
@@ -88,7 +85,7 @@ void context() {
 }  // namespace
 
 int main() {
-    zoom();
+    framing();
     area();
     shading();
     context();

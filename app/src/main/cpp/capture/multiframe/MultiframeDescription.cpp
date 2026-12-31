@@ -53,7 +53,6 @@ std::string buildParametersBlock(const MultiframeTuningView& tuning, const Multi
         out << "- Merge: HDR+ frequency (tile alignment + per-frequency Wiener merge; frames that moved are gated out per tile; "
                "base = best of the last 0.25 s)\n";
     }
-    if (!output.mergeNote.empty()) out << "- " << output.mergeNote << '\n';
     out << "\nMultiframe Reconstruction inputs:\n"
         << "- Noise profile: " << output.noiseProfile << '\n'
         << "- JPEG input: " << output.jpegInput << '\n';

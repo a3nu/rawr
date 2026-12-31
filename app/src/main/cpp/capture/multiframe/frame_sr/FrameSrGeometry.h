@@ -1,7 +1,7 @@
 #pragma once
 
 // What a cropped or super-resolved MFSR frame changes about its reference frame's
-// metadata, and which zoom the user's framing allows. Pure functions, host tested.
+// metadata, and what is left of the user's framing. Pure functions, host tested.
 
 #include <algorithm>
 #include <array>
@@ -22,28 +22,18 @@ struct Area {
     std::uint32_t left = 0, top = 0, width = 0, height = 0;
 };
 
-// The composition factor left to apply once `zoom100` of it is already in the pixels.
+// The composition factor left to apply once `zoom100` of it is already in the pixels: the tighter of the two framings
+// wins, so the crop is never counted twice. A rest too small to express as a crop is dropped.
 inline int remainingFactor(int factor100, int zoom100) noexcept {
-    return (encoding::compositionFactorOrNative(factor100) * 100 + zoom100 / 2) / zoom100;
+    return encoding::compositionFactorOrNative(
+        (encoding::compositionFactorOrNative(factor100) * 100 + zoom100 / 2) / zoom100);
 }
 
-// The zoom MFSR may bake into its output: 2x, 1.5x or native, never more than any requested
-// output is framed to, and never leaving a factor the composition crop cannot express.
-// A factor of 0 means that output is not requested. Returns the adapter's scaleX2 (2, 3, 4).
-inline unsigned zoomScaleX2(int dngFactor100, int jpegFactor100) noexcept {
-    const int factors[] = {dngFactor100, jpegFactor100};
-    for (const unsigned scaleX2 : {4u, 3u}) {
-        const int zoom = int(scaleX2) * 50;
-        bool fits = dngFactor100 || jpegFactor100;
-        for (const int factor : factors) {
-            if (!factor) continue;
-            if (encoding::compositionFactorOrNative(factor) < zoom) fits = false;
-            const int rest = remainingFactor(factor, zoom);
-            if (rest != 100 && !encoding::isCompositionFactor(rest)) fits = false;
-        }
-        if (fits) return scaleX2;
-    }
-    return 2u;
+// The part of `area` an output at scaleX2 / 2 shows: centred, on even pixels, sides a multiple of four.
+inline Area centredCrop(const Area& area, unsigned scaleX2) noexcept {
+    const auto side = [&](std::uint32_t n) { return n * 2 / scaleX2 / 4 * 4; };
+    const std::uint32_t width = side(area.width), height = side(area.height);
+    return {area.left + (area.width - width) / 4 * 2, area.top + (area.height - height) / 4 * 2, width, height};
 }
 
 // The image area of a RAW buffer: the pre-correction active array when the buffer is the pixel

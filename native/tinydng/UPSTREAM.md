@@ -72,3 +72,6 @@ gallery rows without dimensions or orientation.
 Local fix: RATIONAL/SRATIONAL values use the smallest exact power-of-two or
 power-of-ten denominator when one exists (matrices are typically n/128), and
 the 1e6 fallback rounds instead of truncating.
+
+Local extension: a three-sample LinearRaw image writes BlackLevel per plane (three
+rationals) and WhiteLevel per sample, as DNG requires.

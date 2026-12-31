@@ -84,7 +84,60 @@ int main() {
     for (std::size_t i = 0; i < std::size_t(base.width) * base.height; ++i)
         assert(std::abs(int(read(scaled.pixels, i)) - 16 * int(read(base.pixels, i))) <= 8);
 
-    // A failed read publishes nothing.
+    // Three colours per pixel: the CFA output is the same reconstruction, one colour per site.
+    auto colour = loaded;
+    colour.areaWidth = colour.areaHeight = 1024;
+    frame_sr::Result mosaic;
+    assert(frame_sr::merge(colour, mosaic) == frame_sr::Status::Ok);
+    colour.linearRgb = true;
+    frame_sr::Result rgb;
+    assert(frame_sr::merge(colour, rgb) == frame_sr::Status::Ok);
+    assert(rgb.support == frame_sr::Support::Full && rgb.usable == kFrames && rgb.cpu);
+    assert(rgb.pixels.size() == mosaic.pixels.size() * 3);
+    constexpr unsigned kBggr[4] = {2, 1, 1, 0};
+    for (std::size_t y = 0; y < mosaic.height; ++y)
+        for (std::size_t x = 0; x < mosaic.width; ++x) {
+            const std::size_t i = y * mosaic.width + x;
+            assert(read(rgb.pixels, 3 * i + kBggr[2 * (y & 1) + (x & 1)]) == read(mosaic.pixels, i));
+        }
+
+    // Fewer frames, an unreadable one, or one only: the same size, at a lower level of support.
+    const auto level = [&](unsigned count, unsigned unreadable, frame_sr::Support support, unsigned usable) {
+        auto few = request;
+        few.frames.clear();
+        few.scaleX2 = 4;
+        few.areaLeft = 1024;
+        few.areaTop = 512;
+        few.areaWidth = few.areaHeight = 1024;
+        few.linearRgb = true;
+        few.loadCount = count;
+        few.preferred = count - 1;
+        few.load = [&](std::size_t i) -> const RawSnapshot* { return i < unreadable ? nullptr : &plain[i]; };
+        frame_sr::Result out;
+        assert(frame_sr::merge(few, out) == frame_sr::Status::Ok);
+        assert(out.width == 1024 && out.height == 1024 && out.cropWidth == 512);
+        assert(out.support == support && out.usable == usable && out.reference == count - 1);
+        // The scene, not a flat or shifted image: compare with the analytic centre of the frame.
+        double error = 0, spread = 0;
+        const float shiftX = 0.35f * (count - 1), shiftY = 0.6f * (count - 1);
+        for (unsigned y = 32; y < 992; y += 3)
+            for (unsigned x = 32; x < 992; x += 3) {
+                const float u = out.left + (x + 0.5f) / 2 - 0.5f + shiftX, v = out.top + (y + 0.5f) / 2 - 0.5f + shiftY;
+                const float scene = 400.0f + 130.0f * std::sin(u * 0.11f) * std::cos(v * 0.13f) +
+                                    90.0f * std::sin((u + v) * 0.031f) + 60.0f * std::cos(u * 0.47f - v * 0.23f);
+                const double d = read(out.pixels, 3 * (std::size_t(y) * out.width + x) + 1) - scene;
+                error += d * d;
+                spread += (scene - 400.0) * (scene - 400.0);
+            }
+        assert(error < 0.002 * spread);
+    };
+    level(6, 0, frame_sr::Support::Limited, 6);  // 2x needs eight
+    level(4, 1, frame_sr::Support::Few, 3);
+    level(2, 0, frame_sr::Support::Few, 2);
+    level(1, 0, frame_sr::Support::Single, 1);
+    level(6, 5, frame_sr::Support::Single, 1);
+
+    // Nothing readable publishes nothing.
     loaded.load = [](std::size_t) -> const RawSnapshot* { return nullptr; };
     frame_sr::Result failed;
     assert(frame_sr::merge(loaded, failed) == frame_sr::Status::Failed && failed.pixels.empty());

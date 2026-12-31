@@ -1,7 +1,7 @@
 #include "capture/multiframe/mfsr/MfsrCaptureJob.h"
 #include "capture/CalibratedCaptureDefects.h"
 #include "capture/multiframe/frame_sr/FrameSrGeometry.h"
-#include "capture/multiframe/frame_sr/FrameSrMerge.h"
+#include "capture/multiframe/frame_sr/FrameSrCapture.h"
 #include "diagnostics/timing/CaptureStageTimer.h"
 #include "capture/multiframe/MultiframeReadbackPolicy.h"
 
@@ -745,70 +745,71 @@ void MfsrCaptureJob::runStages(Published& published) {
         stripJpegFrame.reset();
         stripJpegPublished = true;
     };
-    // MFSR (experimental): a centred, possibly super-resolved reconstruction instead of the merge. The zoom comes from
-    // the framing the user chose, so no output is cropped further than that. When MFSR cannot be used, the Rexture merge
-    // below runs on the untouched burst.
-    // A marker left by an attempt that never returned (the process died) sends the recovered capture straight to the
-    // merge.
+    // MFSR makes the photo itself (frame_sr/FrameSrCapture.h): it adapts to a weak burst, little memory or a failed GPU,
+    // and never hands over to the merges below.
+    const bool mfsr = work->tuning.mfsr && !stripMode && !quadMerge && !job->ladder;
     const std::string mfsrMarker =
-        work->tuning.mfsr ? persistence::jobPath(ctx.filesDir, baseDisplayName) + ".mfsr" : std::string();
-    const auto runMfsr = [&]() -> bool {
-        FrameSrMergeResult sr;
+        mfsr ? frameSrMarkerPath(persistence::jobPath(ctx.filesDir, baseDisplayName)) : std::string();
+    const auto runMfsr = [&] {
+        FrameSrCapture sr;
         std::string reason;
-        std::error_code markerError;
-        const unsigned scaleX2 = rawrcam::frame_sr::zoomScaleX2(
-            mergedRequested ? mergedDng.compositionFactor100 : 0,
-            jpegRequested ? mergedJpeg.output.compositionFactor100 : 0);
         bool merged = false;
-        if (stripMode || quadMerge || job->ladder || dumpRzslRequested)
-            reason = "not available with this capture mode";
-        else if (!mergedRequested && !jpegRequested)
-            reason = "no merged output requested";
-        else if (std::filesystem::exists(mfsrMarker, markerError))
-            reason = "an earlier attempt did not finish";
-        else {
+        try {
+            if (dumpRzslRequested) dumpRzsl();
             if (work->awaitDurable) work->awaitDurable();  // the frames are read from the journal
             ctx.burstCoordinator.releaseScratch();         // a retained Rexture arena would crowd it out
-            std::ofstream(mfsrMarker) << "started\n";
             diagnostics::CaptureStageTimer timing("merge_frame_sr", requestId);
-            merged = mergeFrameSr(*job, ctx.cfa, scaleX2, readMemAvailableBytes(), sr, reason);
-            std::filesystem::remove(mfsrMarker, markerError);
-        }
-        if (!merged) {
-            outputInfo.mergeNote = "MFSR not used: " + reason;
-            LOGI("MULTIFRAME_MFSR_FALLBACK requestId=%llu reason=%s", static_cast<unsigned long long>(requestId),
-                 reason.c_str());
-            return false;
+            merged = runFrameSrCapture(*job, ctx.cfa, work->tuning, readMemAvailableBytes(), mfsrMarker, sr, reason);
+        } catch (const std::exception& e) {
+            reason = e.what();
         }
         if (startBaseDng) std::exchange(startBaseDng, {})();
-        const int zoom = int(scaleX2) * 50;
-        sr.frame->requestId = requestId;
-        const std::uint32_t width = sr.frame->width, height = sr.frame->height;
+        if (!merged) {
+            LOGE("MULTIFRAME_MFSR_FAIL requestId=%llu %s", static_cast<unsigned long long>(requestId), reason.c_str());
+            if (mergedRequested) {
+                mergedDng.outputFd.reset();
+                failDng(mergedDisplayName, "mfsr_failed: " + reason);
+                mergedPublished = true;
+            }
+            if (jpegRequested) {
+                mergedJpeg.output.outputFd.reset();
+                failJpeg("mfsr_failed: " + reason);
+                jpegPublished = true;
+            }
+            return;
+        }
+        const auto& frame = sr.merge.frame;
+        frame->requestId = requestId;
+        const bool reconstructed = sr.merge.engine != FrameSrEngine::Base;
         tuningView.mfsr = true;
-        tuningView.outputScale = float(zoom) / 100.0f;
-        outputInfo.noiseProfile = "Measured from the output";
-        std::ostringstream timings;
-        timings << std::fixed << std::setprecision(1) << "\nMFSR:\n- Zoom: " << float(zoom) / 100.0f << "x, from "
-                << sr.cropWidth << 'x' << sr.cropHeight << " sensor pixels\n- Frames: " << sr.usable << " merged of "
-                << sr.frames << " read, reference " << sr.referenceIndex + 1 << "\n- Time: " << sr.totalMs
-                << " ms (read " << sr.prepareMs << ", align " << sr.alignMs << ", reconstruct " << sr.renderMs << ")\n";
+        tuningView.outputScale = reconstructed ? float(sr.zoom100) / 100.0f : 1.0f;
+        outputInfo.noiseProfile = reconstructed ? "Measured from the output" : "Camera";
+        // The JPEG develops from a mosaic: made first, as the DNG writer may still hold the frame.
+        std::shared_ptr<rawrcam::imaging::RawSnapshot> jpegFrame;
+        if (jpegRequested) try {
+                jpegFrame = reconstructed ? mosaicFrameSr(*frame, ctx.cfa) : frame;
+            } catch (const std::exception& e) {
+                mergedJpeg.output.outputFd.reset();
+                failJpeg(std::string("merged_jpeg_failed: ") + e.what());
+                jpegPublished = true;
+            }
         if (mergedRequested) try {
                 mergedDng.reconstructedGeometry = false;  // the frame's own geometry describes the crop
-                mergedDng.measureNoiseProfile = true;
+                mergedDng.measureNoiseProfile = reconstructed;
                 mergedDng.compositionFactor100 =
-                    rawrcam::frame_sr::remainingFactor(mergedDng.compositionFactor100, zoom);
+                    rawrcam::frame_sr::remainingFactor(mergedDng.compositionFactor100, sr.zoom100);
                 const std::string filmBlock = (work->filmEnabled && !mergedJpeg.output.filmDescription.empty())
                                                   ? mergedJpeg.output.filmDescription
                                                   : "";
                 mergedDng.imageDescription =
                     buildExifHeader(job->referenceMetadata.flashMode == 2 /* TORCH */,
                                     flashStrobeFired(job->referenceMetadata)) +
-                    buildParametersBlock(tuningView, outputInfo, toneUi, filmBlock, work->filmEnabled, sr.usable, width,
-                                         height) +
-                    timings.str();
+                    buildParametersBlock(tuningView, outputInfo, toneUi, filmBlock, work->filmEnabled, sr.merge.usable,
+                                         frame->width, frame->height) +
+                    sr.section;
                 auto context = std::move(mergedDng);
-                rawrcam::capture::persistence::attachFrameRecipes(context, *sr.frame);
-                mergedStarted = mergedWriter.start(sr.frame, std::move(context));
+                rawrcam::capture::persistence::attachFrameRecipes(context, *frame);
+                mergedStarted = mergedWriter.start(frame, std::move(context));
                 if (!mergedStarted) {
                     failDng(mergedDisplayName, "merged_dng_start_rejected");
                     mergedPublished = true;
@@ -818,21 +819,21 @@ void MfsrCaptureJob::runStages(Published& published) {
                 failDng(mergedDisplayName, std::string("merged_output_failed: ") + e.what());
                 mergedPublished = true;
             }
-        if (jpegRequested) try {
+        if (jpegFrame) try {
                 mergedJpeg.output.compositionFactor100 =
-                    rawrcam::frame_sr::remainingFactor(mergedJpeg.output.compositionFactor100, zoom);
+                    rawrcam::frame_sr::remainingFactor(mergedJpeg.output.compositionFactor100, sr.zoom100);
                 MergedJpegLabels labels;
                 labels.demosaic = "single-frame demosaic on the MFSR output";
-                labels.input = "MFSR CFA";
-                labels.frames = sr.usable;
-                labels.width = width;
-                labels.height = height;
-                labels.timings = timings.str();
-                labels.totalMs = sr.totalMs;
+                labels.input = "MFSR";
+                labels.frames = sr.merge.usable;
+                labels.width = frame->width;
+                labels.height = frame->height;
+                labels.timings = sr.section;
+                labels.totalMs = sr.merge.totalMs;
                 if (const auto& camera = job->referenceMetadata.cameraContext)
                     labels.digitalZoom = rawrcam::encoding::jpeg::captureDigitalZoomRatio(
                         camera->geometry.activeArray, job->referenceMetadata.scalerCropRegion);
-                renderStripJpeg(sr.frame, labels);
+                renderStripJpeg(std::move(jpegFrame), labels);
                 jpegPublished = true;
             } catch (const std::exception& e) {
                 mergedJpeg.output.outputFd.reset();
@@ -842,11 +843,10 @@ void MfsrCaptureJob::runStages(Published& published) {
             }
         rawrcam::diagnostics::RuntimeTraceRecorder::instance().record(
             rawrcam::diagnostics::RuntimeTraceStage::MultiframeComplete, job->referenceMetadata.timestampNs,
-            job->refs[job->referenceIndex].frameId, -1, 0, 0, sr.usable, 0);
-        return true;
+            job->refs[job->referenceIndex].frameId, -1, 0, 0, sr.merge.usable, 0);
     };
-    const bool mfsrDone = work->tuning.mfsr && runMfsr();
-    if (!mfsrDone) try {
+    if (mfsr) runMfsr();
+    if (!mfsr) try {
         auto& coordinator = ctx.burstCoordinator;
         // Quad merge: the Bayer base, built once from the journal's reference; each merge (window) gets its rows.
         std::optional<RawBurstUpload> quadBaseUpload;

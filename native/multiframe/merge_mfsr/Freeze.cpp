@@ -114,7 +114,7 @@ bool Freeze::run(Size s,Bayer phase,Scale scale,const Alignment& a,std::vector<T
     const double start=now();
     auto out=outputSize(s,scale);
     auto n=a.frames.size();
-    if(!program || cfa!=bool(variant_&kFreezeCfaOutput) || !out.w || int64_t(out.w)*out.h>12500000 ||
+    if(!program || cfa!=bool(variant_&kFreezeCfaOutput) || !out.w || int64_t(out.w)*out.h>12600000 ||
        unsigned(phase)>3 || n<minFrames || n>maxFrames || a.anchor>=n || glGetError())return false;
     std::vector<Meta> meta(n);
     std::vector<float> input;

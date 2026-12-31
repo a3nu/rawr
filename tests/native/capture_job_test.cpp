@@ -111,6 +111,8 @@ int main(int argc, char** argv) {
     j.tuning.rextureHalfPyramid = 1;
     j.tuning.rextureFitMotionCheck = 0;
     j.tuning.mfsr = 1;
+    j.tuning.mfsrScaleX2 = 3;
+    j.tuning.mfsrStrict = 1;
     j.jpeg.singleJpegHotPixelCorrection = rawrcam::develop::BayerDefectSensitivity::Low;
     j.jpeg.calibratedSites = {34, 68};
     j.jpeg.correctCalibratedBaseDng = true; // irrelevant for single
@@ -259,7 +261,7 @@ int main(int argc, char** argv) {
     assert(restored.tuning.rextureNarrowSearch == 1u);
     assert(restored.tuning.rextureHalfPyramid == 1u);
     assert(restored.tuning.rextureFitMotionCheck == 0u);
-    assert(restored.tuning.mfsr == 1u);
+    assert(restored.tuning.mfsr == 1u && restored.tuning.mfsrScaleX2 == 3u && restored.tuning.mfsrStrict == 1u);
     // Jobs written before the Rexture detail-restoration flag carry the tuning up to bracketCurveEv: they read it as on.
     {
         std::ifstream in(path, std::ios::binary);
@@ -310,6 +312,20 @@ int main(int argc, char** argv) {
         const auto shipped = load(oldPath);
         assert(shipped.tuning.rextureNarrowSearch == 1u && shipped.tuning.rextureFitMotionCheck == 0u);
         assert(shipped.tuning.mfsr == 0u);
+        // And the first MFSR build's prefix, before the scale: MFSR stays on, at the native size.
+        std::ifstream firstIn(path, std::ios::binary);
+        std::string firstBytes((std::istreambuf_iterator<char>(firstIn)), {});
+        const uint32_t firstSize = uint32_t(offsetof(rawrcam::capture::multiframe::MultiframeTuning, mfsrScaleX2));
+        const auto firstPos = firstBytes.find(record);
+        assert(firstPos != std::string::npos);
+        firstBytes.erase(firstPos + sizeof(fullSize) + firstSize, fullSize - firstSize);
+        std::memcpy(firstBytes.data() + firstPos, &firstSize, sizeof(firstSize));
+        {
+            std::ofstream out(oldPath, std::ios::binary);
+            out.write(firstBytes.data(), firstBytes.size());
+        }
+        const auto first = load(oldPath);
+        assert(first.tuning.mfsr == 1u && first.tuning.mfsrScaleX2 == 0u && first.tuning.mfsrStrict == 0u);
         std::filesystem::remove(oldPath);
     }
     markFilmFallback(path);

@@ -9,7 +9,11 @@ namespace rawrcam::encoding::dng {
 bool bindDngPixelPayload(TinyDngWriteParams& p, const rawrcam::imaging::RawSnapshot& frame,
                          DngCompression compression, std::string* error) {
     // --- Pixels (tighten stride when padded) ---
-    const uint64_t tightRow = uint64_t(frame.width) * 2u;
+    if (frame.samplesPerPixel != 1u && frame.samplesPerPixel != 3u) {
+        if (error) *error = "unsupported samples per pixel";
+        return false;
+    }
+    const uint64_t tightRow = uint64_t(frame.width) * 2u * frame.samplesPerPixel;
     if (frame.packedRowStrideBytes == tightRow) {
         p.pixelData = frame.raw16.data();
         p.pixelBytes = frame.raw16.size();
@@ -35,9 +39,9 @@ bool bindDngPixelPayload(TinyDngWriteParams& p, const rawrcam::imaging::RawSnaps
     tinydng_write_image& img = p.image;
     img.width = frame.width;
     img.height = frame.height;
-    img.samples_per_pixel = 1;
+    img.samples_per_pixel = uint16_t(frame.samplesPerPixel);
     img.bits_per_sample = 16;
-    img.photometric = 0;  // auto -> CFA
+    img.photometric = frame.samplesPerPixel == 3u ? 34892 /* LinearRaw */ : 0 /* auto: CFA */;
     img.data = p.pixelData;
     img.data_size = size_t(tightRow) * frame.height;
     img.cfa = &p.cfa;
@@ -69,18 +73,19 @@ bool bindDngPixelPayload(TinyDngWriteParams& p, const rawrcam::imaging::RawSnaps
 
 tinydng_status writeTinyDngPayload(tinydng_writer* writer, const TinyDngWriteParams& params, tinydng_error* err) {
     const uint32_t width = params.image.width, height = params.image.height;
-    const uint64_t tightRow = uint64_t(width) * 2u;
+    const uint64_t pixelBytes = 2u * uint64_t(params.image.samples_per_pixel);
+    const uint64_t tightRow = width * pixelBytes;
     tinydng_status st = TINYDNG_OK;
     if (params.tiling.tile_width > 0u && params.tiling.tile_length > 0u) {
         const uint32_t tw = params.tiling.tile_width, th = params.tiling.tile_length;
         const uint32_t across = (width + tw - 1u) / tw, down = (height + th - 1u) / th;
-        std::vector<uint8_t> tile(size_t(tw) * th * 2u);
+        std::vector<uint8_t> tile(size_t(tw) * th * pixelBytes);
         for (uint32_t t = 0; t < across * down && st == TINYDNG_OK; ++t) {
             const uint32_t x = (t % across) * tw, y = (t / across) * th;
             const uint32_t w = std::min(tw, width - x), h = std::min(th, height - y);
             for (uint32_t r = 0; r < h; ++r)
-                std::memcpy(tile.data() + size_t(r) * w * 2u, params.pixelData + uint64_t(y + r) * tightRow + uint64_t(x) * 2u,
-                            size_t(w) * 2u);
+                std::memcpy(tile.data() + size_t(r) * w * pixelBytes,
+                            params.pixelData + uint64_t(y + r) * tightRow + x * pixelBytes, size_t(w) * pixelBytes);
             st = tinydng_writer_write_tile(writer, t, tile.data(), err);
         }
         return st;

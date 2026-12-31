@@ -11,6 +11,7 @@ struct CfaNoiseInput {
     const std::uint8_t* data = nullptr;
     std::uint32_t width = 0, height = 0;
     std::uint32_t rowStrideBytes = 0;
+    std::uint32_t samplesPerPixel = 1;     // 3: linear RGB, measured on the sites a mosaic of `colors` would keep
     std::array<std::uint8_t, 4> colors{};  // row-major 2x2 colour per site, 0 = R, 1 = G, 2 = B
     std::array<float, 4> black{};          // black level per site, same order
     float white = 0.0f;

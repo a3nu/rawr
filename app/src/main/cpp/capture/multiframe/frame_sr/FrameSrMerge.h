@@ -1,10 +1,11 @@
 #pragma once
 
-// MFSR (experimental) on a journaled burst: reads one RAW16 frame at a time, reconstructs on a private GLES 3.1
-// context and returns a single Bayer frame with matching metadata. It only reads the burst, so a caller that gets
-// false can run the normal merge on it unchanged.
+// MFSR on a journaled burst: reads one RAW16 frame at a time, reconstructs on a private GLES 3.1 context and returns one
+// linear RGB frame with matching metadata. It adapts instead of declining: fewer frames when memory is short, the CPU
+// when the GPU fails, and as a last resort the reference frame cropped to the same framing.
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -13,20 +14,41 @@
 
 namespace rawrcam::capture::multiframe {
 
+// What does the reconstruction; each falls through to the next.
+enum class FrameSrEngine : std::uint8_t { Gpu, Cpu, Base };
+
+struct FrameSrOptions {
+    unsigned scaleX2 = 3;  // 2, 3 or 4: 1x, 1.5x, 2x
+    bool strict = false;   // leave soft frames out when enough sharp ones remain
+    FrameSrEngine engine = FrameSrEngine::Gpu;  // the first one to try
+    std::uint64_t memAvailableBytes = 0;        // 0: unknown
+    // Called before each engine starts, so a caller can remember which one was running if the process dies.
+    std::function<void(FrameSrEngine)> entering;
+};
+
 struct FrameSrMergeResult {
-    // Codes widened to 16 bits (black and white with them); geometry, shading map and lens calibration follow the crop.
+    // Linear RGB in codes widened to 16 bits, or for FrameSrEngine::Base the cropped sensor mosaic in its own codes.
+    // Geometry, shading map and lens calibration follow the crop.
     std::shared_ptr<imaging::RawSnapshot> frame;
+    FrameSrEngine engine = FrameSrEngine::Gpu;
+    std::string note;          // what limited the result, for the photo's description; empty when nothing did
     std::uint32_t frames = 0;  // journaled frames given to the reconstruction
     std::uint32_t usable = 0;  // of those, registered and merged
     std::uint32_t referenceIndex = 0;  // in the burst
     std::uint32_t cropWidth = 0, cropHeight = 0;  // sensor pixels the output covers
     float coverage = 0.0f;
-    float codeScale = 1.0f;
     double prepareMs = 0.0, alignMs = 0.0, renderMs = 0.0, totalMs = 0.0;
 };
 
-// `scaleX2` is 2, 3 or 4 (1x, 1.5x, 2x). On false, `reason` says why MFSR was not used.
-bool mergeFrameSr(FrozenBurst& burst, std::uint32_t cfa, unsigned scaleX2, std::uint64_t memAvailableBytes,
-                  FrameSrMergeResult& result, std::string& reason) noexcept;
+// Most frames of `rawWidth` x `rawHeight` the memory allows at this scale; at least 1.
+std::uint32_t frameSrFrameLimit(std::uint32_t rawWidth, std::uint32_t rawHeight, unsigned scaleX2,
+                                std::uint64_t memAvailableBytes) noexcept;
+
+// False, with a reason, only when the burst holds no readable reference frame.
+bool mergeFrameSr(FrozenBurst& burst, std::uint32_t cfa, const FrameSrOptions& options, FrameSrMergeResult& result,
+                  std::string& reason) noexcept;
+
+// The mosaic a linear RGB frame would give a sensor with this CFA, for the JPEG's demosaic.
+std::shared_ptr<imaging::RawSnapshot> mosaicFrameSr(const imaging::RawSnapshot& rgb, std::uint32_t cfa);
 
 }  // namespace rawrcam::capture::multiframe

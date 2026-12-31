@@ -140,6 +140,14 @@ rawrcam::capture::multiframe::MultiframeTuning multiframeTuning(JNIEnv* env, jfl
         if (!(mfsr == 0.0f || mfsr == 1.0f)) return {};
         out.mfsr = static_cast<std::uint32_t>(mfsr);
     }
+    if (count >= 37) {
+        std::array<jfloat, 2> options{};
+        env->GetFloatArrayRegion(values, 35, 2, options.data());
+        if (!(options[0] == 2.0f || options[0] == 3.0f || options[0] == 4.0f) || !(options[1] == 0.0f || options[1] == 1.0f))
+            return {};
+        out.mfsrScaleX2 = static_cast<std::uint32_t>(options[0]);
+        out.mfsrStrict = static_cast<std::uint32_t>(options[1]);
+    }
     return out;
 }
 

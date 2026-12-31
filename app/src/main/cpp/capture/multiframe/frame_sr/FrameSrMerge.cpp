@@ -9,6 +9,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <optional>
 #include <stdexcept>
 #include <vector>
 
@@ -16,17 +17,18 @@
 #include "capture/multiframe/frame_sr/FrameSrGeometry.h"
 #include "capture/single/StillEdgeCrop.h"
 #include "develop/HotPixelConceal.h"
+#include "geometry/CfaPattern.h"
 
 #define SR_LOGI(...) __android_log_print(ANDROID_LOG_INFO, "RawrCamNative", __VA_ARGS__)
 
 namespace rawrcam::capture::multiframe {
 namespace {
-// kFreezeCfaOutput | kFreezeCompactTap | kFreezeAsyncReadback: identical codes to the control on both test phones,
-// with 1.5 to 3.3 times less GPU time (native/multiframe/merge_mfsr/STAGE20.md).
-constexpr unsigned kGlesVariant = 22;
+// kFreezeCompactTap | kFreezeAsyncReadback: the variant measured on both test phones
+// (native/multiframe/merge_mfsr/STAGE20.md) less its CFA-only readback, as the DNG keeps all three colours.
+constexpr unsigned kGlesVariant = 20;
 // Working set per input frame and crop pixel (float plane plus registration), and what does not grow with the burst.
 constexpr std::uint64_t kBytesPerFramePixel = 6;
-constexpr std::uint64_t kBytesPerOutputPixel = 16;
+constexpr std::uint64_t kBytesPerOutputPixel = 24;
 constexpr std::uint64_t kFixedBytes = 256ull << 20;
 constexpr std::uint64_t kMaxBytes = 2560ull << 20;
 
@@ -95,164 +97,281 @@ std::vector<std::size_t> selectFrames(const FrozenBurst& burst, std::size_t limi
     return out;
 }
 
-bool run(FrozenBurst& burst, std::uint32_t cfa, unsigned scaleX2, std::uint64_t memAvailable, FrameSrMergeResult& result,
-         std::string& reason) {
-    const auto begin = std::chrono::steady_clock::now();
-    const auto no = [&reason](const char* why) {
-        reason = why;
-        return false;
-    };
-    if (!burst.readJournalFrame) return no("no saved frames to read");
-    if (burst.quadMerge || burst.ladder) return no("quad and bracketed captures are not supported");
-    if (burst.metadata.size() != burst.frames.size() || burst.referenceIndex >= burst.frames.size())
-        return no("incomplete frame metadata");
-    const auto context = burst.metadata[burst.referenceIndex].cameraContext;
-    if (!context || cfa > 3 || context->camera2Cfa < 0 || context->camera2Cfa > 3) return no("not a Bayer sensor");
-    const std::uint32_t rawWidth = burst.frames.front().raw.ref.width, rawHeight = burst.frames.front().raw.ref.height;
-    const std::uint64_t pixels = std::uint64_t(rawWidth) * rawHeight;
-    if (!rawWidth || !rawHeight) return no("unknown frame size");
+// A rectangle of the reference frame, with the geometry that goes with it.
+struct Source {
+    std::uint32_t width = 0, height = 0;  // after the lens profile's padded edges are dropped
+    std::shared_ptr<const metadata::CameraContextMetadata> context;
+    frame_sr::Area area;
+};
 
-    const std::uint64_t cropPixels = pixels * 4 / (std::uint64_t(scaleX2) * scaleX2);
-    const std::uint64_t fixed = kFixedBytes + pixels * kBytesPerOutputPixel;
-    const std::uint64_t budget = std::min(kMaxBytes, memAvailable ? memAvailable / 2 : kMaxBytes / 2);
-    const std::uint64_t fit = budget > fixed ? (budget - fixed) / (cropPixels * kBytesPerFramePixel) : 0;
-    // 2x needs an effective 7.5 frames of sub-pixel movement; the other scales need four.
-    const std::size_t needed = scaleX2 == 4 ? 8 : 4;
-    if (fit < needed) return no("not enough free memory");
-    const auto selected = selectFrames(burst, std::size_t(std::min<std::uint64_t>(fit, 32)));
-    if (selected.size() < needed) return no("too few frames at the same exposure");
-
-    imaging::RawSnapshot scratch;
-    std::string readError;
-    const auto load = [&](std::size_t i) -> const imaging::RawSnapshot* {
-        try {
-            const std::size_t index = selected[i];
-            burst.readJournalFrame(index, scratch.raw16);
-            if (scratch.raw16.size() != std::size_t(pixels) * 2) throw std::runtime_error("saved frame has the wrong size");
-            if (burst.repairFrame) burst.repairFrame(index, scratch.raw16.data(), scratch.raw16.size());
-            scratch.width = rawWidth;
-            scratch.height = rawHeight;
-            scratch.packedRowStrideBytes = rawWidth * 2;
-            scratch.metadata = burst.metadata[index];
-            // The reconstruction has no later chance to remove a listed defect: it would be resampled into its
-            // neighbours.
-            if (!scratch.metadata.hotPixelMap.empty())
-                develop::concealHotPixelsInPackedRaw16(scratch.raw16, rawWidth, rawHeight, scratch.metadata.hotPixelMap);
-            keepCroppedEdges(scratch);
-            return &scratch;
-        } catch (const std::exception& e) {
-            readError = e.what();
-            return nullptr;
-        }
-    };
-    std::size_t preferred = 0;
-    for (std::size_t i = 0; i < selected.size(); ++i)
-        if (selected[i] == burst.referenceIndex) preferred = i;
-    // The reference's geometry after the lens profile's padded edges are dropped.
-    if (!load(preferred)) return no("could not read a saved frame");
-    const std::uint32_t width = scratch.width, height = scratch.height;
-    const auto edgeContext = scratch.metadata.cameraContext;
-    const auto area = frame_sr::imageArea(edgeContext->geometry, width, height);
-
-    const float white = burst.metadata[burst.referenceIndex].effectiveWhiteLevel;
-    const float codeScale = rawr::raw_multiframe_output::sixteenBitCodeScale(white);
-    float equivalentMm = 24.0f;  // only sizes the alignment search when the lens reports nothing
-    const auto& sensor = edgeContext->sensorPhysicalSizeMm;
-    const auto focal = burst.metadata[burst.referenceIndex].focalLengthMm;
-    if (focal && *focal > 0 && sensor[0] > 0 && sensor[1] > 0)
-        equivalentMm = std::clamp(*focal * std::hypot(36.0f, 24.0f) / std::hypot(sensor[0], sensor[1]), 1.0f, 1000.0f);
-
-    frame_sr::Request request;
-    request.load = load;
-    request.loadCount = selected.size();
-    request.preferred = preferred;
-    request.cfa = cfa;
-    request.scaleX2 = scaleX2;
-    request.equivalentMm = equivalentMm;
-    request.ordinaryBayer = true;
-    request.areaLeft = area.left;
-    request.areaTop = area.top;
-    request.areaWidth = area.width;
-    request.areaHeight = area.height;
-    request.codeScale = codeScale;
-    request.useGles = true;
-    request.glesVariant = kGlesVariant;
-
-    GlesContext gles;
-    if (!gles.ready()) return no("no OpenGL ES 3.1 context");
-    frame_sr::Result merged;
-    switch (frame_sr::merge(request, merged)) {
-        case frame_sr::Status::Ok:
-            break;
-        case frame_sr::Status::LowSupport:
-            return no("too little usable movement between frames for this zoom");
-        case frame_sr::Status::Invalid:
-            return no("unsupported frame size or metadata");
-        case frame_sr::Status::Cancelled:
-            return no("cancelled");
-        case frame_sr::Status::Failed:
-            return no(readError.empty() ? "reconstruction failed" : "could not read a saved frame");
-    }
-    scratch.raw16 = {};
-
-    const std::size_t referenceIndex = selected[merged.reference];
-    const frame_sr::Area crop{merged.left, merged.top, merged.cropWidth, merged.cropHeight};
-    auto frame = std::make_shared<imaging::RawSnapshot>();
-    frame->metadata = burst.metadata[referenceIndex];
-    frame->requestId = 0;
-    frame->timestampNs = frame->metadata.timestampNs;
-    frame->width = merged.width;
-    frame->height = merged.height;
-    frame->packedRowStrideBytes = merged.width * 2;
-    frame->sourceRowStrideBytes = std::int32_t(merged.width * 2);
-    frame->sourcePixelStrideBytes = 2;
-    frame->colorState = burst.colors.size() == burst.frames.size() ? burst.colors[referenceIndex] : burst.referenceColor;
-    frame->raw16 = std::move(merged.pixels);
-    auto& m = frame->metadata;
-    m.cameraContext = frame_sr::croppedContext(*edgeContext, width, height, crop, merged.width, merged.height);
+// The reference's metadata for an output that shows `crop` of it.
+void describe(imaging::RawSnapshot& frame, const FrozenBurst& burst, std::size_t referenceIndex, const Source& source,
+              const frame_sr::Area& crop) {
+    frame.metadata = burst.metadata[referenceIndex];
+    frame.requestId = 0;
+    frame.timestampNs = frame.metadata.timestampNs;
+    frame.sourceRowStrideBytes = std::int32_t(frame.packedRowStrideBytes);
+    frame.sourcePixelStrideBytes = std::int32_t(frame.samplesPerPixel * 2);
+    frame.colorState = burst.colors.size() == burst.frames.size() ? burst.colors[referenceIndex] : burst.referenceColor;
+    auto& m = frame.metadata;
+    m.cameraContext = frame_sr::croppedContext(*source.context, source.width, source.height, crop, frame.width, frame.height);
     m.scalerCropRegion = m.rawCropRegion = m.cameraContext->geometry.activeArray;
     if (!m.lensShadingMap.empty()) {
-        m.lensShadingMap = frame_sr::cropShadingMap(m.lensShadingMap, m.lensShadingMapWidth, m.lensShadingMapHeight, area, crop);
+        m.lensShadingMap =
+            frame_sr::cropShadingMap(m.lensShadingMap, m.lensShadingMapWidth, m.lensShadingMapHeight, source.area, crop);
         if (m.lensShadingMap.empty()) m.lensShadingMapWidth = m.lensShadingMapHeight = 0;
     }
-    // Sensor coordinates and the single-frame noise model no longer describe these pixels.
-    m.hotPixelMap.clear();
-    m.sensorNoiseProfile.clear();
-    for (auto& black : m.blackLevelPhysicalRggb) black *= codeScale;
+    m.hotPixelMap.clear();  // sensor coordinates
+}
+
+// Reads frames of the burst one at a time, ready for the reconstruction.
+class FrameReader {
+   public:
+    FrameReader(FrozenBurst& burst, std::uint32_t width, std::uint32_t height)
+        : burst_(burst), width_(width), height_(height) {}
+
+    const imaging::RawSnapshot* read(std::size_t index) noexcept {
+        try {
+            const std::size_t bytes = std::size_t(width_) * height_ * 2;
+            burst_.readJournalFrame(index, scratch_.raw16);
+            if (scratch_.raw16.size() != bytes) throw std::runtime_error("saved frame has the wrong size");
+            if (burst_.repairFrame) burst_.repairFrame(index, scratch_.raw16.data(), scratch_.raw16.size());
+            scratch_.width = width_;
+            scratch_.height = height_;
+            scratch_.packedRowStrideBytes = width_ * 2;
+            scratch_.metadata = burst_.metadata[index];
+            // The reconstruction has no later chance to remove a listed defect: it would be resampled into its
+            // neighbours.
+            if (!scratch_.metadata.hotPixelMap.empty())
+                develop::concealHotPixelsInPackedRaw16(scratch_.raw16, width_, height_, scratch_.metadata.hotPixelMap);
+            keepCroppedEdges(scratch_);
+            return &scratch_;
+        } catch (const std::exception& e) {
+            SR_LOGI("FRAME_SR_READ_FAILED frame=%zu %s", index, e.what());
+            return nullptr;
+        } catch (...) {
+            return nullptr;
+        }
+    }
+    void release() { std::vector<std::uint8_t>().swap(scratch_.raw16); }
+
+   private:
+    FrozenBurst& burst_;
+    std::uint32_t width_, height_;
+    imaging::RawSnapshot scratch_;
+};
+
+Source sourceOf(const imaging::RawSnapshot& frame) {
+    return {frame.width, frame.height, frame.metadata.cameraContext,
+            frame_sr::imageArea(frame.metadata.cameraContext->geometry, frame.width, frame.height)};
+}
+
+const char* supportNote(frame_sr::Support support) {
+    switch (support) {
+        case frame_sr::Support::Full:
+            return "";
+        case frame_sr::Support::Limited:
+            return "Too little movement between the frames for the full added detail";
+        case frame_sr::Support::Few:
+            return "Fewer than four frames could be used, so little detail is added";
+        case frame_sr::Support::Single:
+            return "Only one frame could be used, enlarged without added detail";
+    }
+    return "";
+}
+
+// One attempt with at most `limit` frames.
+bool reconstruct(FrozenBurst& burst, FrameReader& reader, const Source& source, std::uint32_t cfa,
+                 const FrameSrOptions& options, FrameSrEngine engine, std::size_t limit, FrameSrMergeResult& result) {
+    const auto& referenceMetadata = burst.metadata[burst.referenceIndex];
+    const auto selected = selectFrames(burst, limit);
+    frame_sr::Request request;
+    request.load = [&](std::size_t i) { return reader.read(selected[i]); };
+    request.loadCount = selected.size();
+    for (std::size_t i = 0; i < selected.size(); ++i)
+        if (selected[i] == burst.referenceIndex) request.preferred = i;
+    request.cfa = cfa;
+    request.scaleX2 = options.scaleX2;
+    request.ordinaryBayer = true;
+    request.linearRgb = true;
+    request.strict = options.strict;
+    request.areaLeft = source.area.left;
+    request.areaTop = source.area.top;
+    request.areaWidth = source.area.width;
+    request.areaHeight = source.area.height;
+    const float codeScale = rawr::raw_multiframe_output::sixteenBitCodeScale(referenceMetadata.effectiveWhiteLevel);
+    request.codeScale = codeScale;
+    request.equivalentMm = 24.0f;  // only sizes the alignment search when the lens reports nothing
+    const auto& sensor = source.context->sensorPhysicalSizeMm;
+    const auto focal = referenceMetadata.focalLengthMm;
+    if (focal && *focal > 0 && sensor[0] > 0 && sensor[1] > 0)
+        request.equivalentMm =
+            std::clamp(*focal * std::hypot(36.0f, 24.0f) / std::hypot(sensor[0], sensor[1]), 1.0f, 1000.0f);
+
+    const auto enter = [&](FrameSrEngine next) {
+        if (options.entering) options.entering(next);
+    };
+    std::optional<GlesContext> gles;
+    if (engine == FrameSrEngine::Gpu) {
+        enter(FrameSrEngine::Gpu);
+        gles.emplace();
+        request.useGles = gles->ready();
+        request.glesVariant = kGlesVariant;
+        request.beforeCpu = [&] { enter(FrameSrEngine::Cpu); };
+    }
+    if (!request.useGles) enter(FrameSrEngine::Cpu);
+    frame_sr::Result merged;
+    if (frame_sr::merge(request, merged) != frame_sr::Status::Ok) return false;
+    reader.release();
+
+    const std::size_t referenceIndex = selected[merged.reference];
+    auto frame = std::make_shared<imaging::RawSnapshot>();
+    frame->width = merged.width;
+    frame->height = merged.height;
+    frame->samplesPerPixel = 3;
+    frame->packedRowStrideBytes = merged.width * 6;
+    frame->raw16 = std::move(merged.pixels);
+    describe(*frame, burst, referenceIndex, source, {merged.left, merged.top, merged.cropWidth, merged.cropHeight});
+    auto& m = frame->metadata;
+    m.sensorNoiseProfile.clear();  // describes a single frame
+    auto& black = m.blackLevelPhysicalRggb;
+    black[1] = black[2] = 0.5f * (black[1] + black[2]);
+    for (auto& level : black) level *= codeScale;
     m.effectiveWhiteLevel *= codeScale;
 
     result.frame = std::move(frame);
+    result.engine = merged.cpu ? FrameSrEngine::Cpu : FrameSrEngine::Gpu;
+    result.note = supportNote(merged.support);
     result.frames = std::uint32_t(selected.size());
     result.usable = merged.usable;
     result.referenceIndex = std::uint32_t(referenceIndex);
     result.cropWidth = merged.cropWidth;
     result.cropHeight = merged.cropHeight;
     result.coverage = merged.coverage;
-    result.codeScale = codeScale;
     result.prepareMs = merged.prepareMs;
     result.alignMs = merged.alignMs;
     result.renderMs = merged.renderMs + merged.convertMs;
+    return true;
+}
+
+// The reference frame alone, cropped to the framing the reconstruction would have had, in sensor codes.
+bool cropBase(FrozenBurst& burst, FrameReader& reader, unsigned scaleX2, FrameSrMergeResult& result) {
+    const auto* raw = reader.read(burst.referenceIndex);
+    if (!raw) return false;
+    const Source source = sourceOf(*raw);
+    const auto crop = frame_sr::centredCrop(source.area, scaleX2);
+    auto frame = std::make_shared<imaging::RawSnapshot>();
+    frame->width = crop.width;
+    frame->height = crop.height;
+    frame->packedRowStrideBytes = crop.width * 2;
+    frame->raw16.resize(std::size_t(frame->packedRowStrideBytes) * crop.height);
+    for (std::uint32_t y = 0; y < crop.height; ++y)
+        std::memcpy(frame->raw16.data() + std::size_t(y) * frame->packedRowStrideBytes,
+                    raw->raw16.data() + std::size_t(y + crop.top) * raw->packedRowStrideBytes + std::size_t(crop.left) * 2,
+                    frame->packedRowStrideBytes);
+    describe(*frame, burst, burst.referenceIndex, source, crop);
+    result.frame = std::move(frame);
+    result.engine = FrameSrEngine::Base;
+    result.note = "The reconstruction failed: this is the base frame, cropped to the same framing";
+    result.frames = result.usable = 1;
+    result.referenceIndex = burst.referenceIndex;
+    result.cropWidth = crop.width;
+    result.cropHeight = crop.height;
+    return true;
+}
+
+bool run(FrozenBurst& burst, std::uint32_t cfa, const FrameSrOptions& options, FrameSrMergeResult& result,
+         std::string& reason) {
+    const auto begin = std::chrono::steady_clock::now();
+    if (!burst.readJournalFrame || burst.frames.empty() || burst.metadata.size() != burst.frames.size() ||
+        burst.referenceIndex >= burst.frames.size() || !burst.metadata[burst.referenceIndex].cameraContext ||
+        options.scaleX2 < 2 || options.scaleX2 > 4) {
+        reason = "the saved burst is incomplete";
+        return false;
+    }
+    const auto& ref = burst.frames[burst.referenceIndex].raw.ref;
+    FrameReader reader(burst, ref.width, ref.height);
+    bool done = false;
+    std::size_t limit = 0;
+    if (options.engine != FrameSrEngine::Base) {
+        if (const auto* raw = reader.read(burst.referenceIndex)) {
+            const Source source = sourceOf(*raw);
+            limit = frameSrFrameLimit(ref.width, ref.height, options.scaleX2, options.memAvailableBytes);
+            // A failed attempt is retried with far less memory.
+            std::size_t tried = 0;
+            for (const std::size_t frames : {limit, std::size_t(4), std::size_t(1)}) {
+                if (done || frames > limit || frames == tried) continue;
+                tried = frames;
+                done = reconstruct(burst, reader, source, cfa, options, options.engine, frames, result);
+                if (!done) SR_LOGI("FRAME_SR_ATTEMPT_FAILED frames=%zu", frames);
+            }
+        }
+    }
+    if (!done) {
+        if (options.entering) options.entering(FrameSrEngine::Base);
+        if (!cropBase(burst, reader, options.scaleX2, result)) {
+            reason = "could not read the saved frames";
+            return false;
+        }
+    }
+    if (done && result.frames < std::min<std::size_t>(burst.frames.size(), 8) && result.frames >= limit)
+        result.note += std::string(result.note.empty() ? "" : ". ") + "Free memory limited the frames";
+    if (done && result.engine == FrameSrEngine::Cpu)
+        result.note += std::string(result.note.empty() ? "" : ". ") + "Reconstructed on the processor";
     result.totalMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
-    SR_LOGI("FRAME_SR frames=%u/%zu usable=%u reference=%u coverage=%.3f scaleX2=%u out=%ux%u crop=%ux%u "
-            "prepareMs=%.0f alignMs=%.0f renderMs=%.0f totalMs=%.0f",
-            result.frames, burst.frames.size(), result.usable, result.referenceIndex, result.coverage, scaleX2,
-            merged.width, merged.height, merged.cropWidth, merged.cropHeight, result.prepareMs, result.alignMs,
-            result.renderMs, result.totalMs);
+    SR_LOGI("FRAME_SR engine=%d frames=%u/%zu usable=%u reference=%u coverage=%.3f scaleX2=%u out=%ux%u crop=%ux%u "
+            "prepareMs=%.0f alignMs=%.0f renderMs=%.0f totalMs=%.0f note=%s",
+            int(result.engine), result.frames, burst.frames.size(), result.usable, result.referenceIndex, result.coverage,
+            options.scaleX2, result.frame->width, result.frame->height, result.cropWidth, result.cropHeight,
+            result.prepareMs, result.alignMs, result.renderMs, result.totalMs, result.note.c_str());
     return true;
 }
 }  // namespace
 
-bool mergeFrameSr(FrozenBurst& burst, std::uint32_t cfa, unsigned scaleX2, std::uint64_t memAvailableBytes,
-                  FrameSrMergeResult& result, std::string& reason) noexcept {
+std::uint32_t frameSrFrameLimit(std::uint32_t rawWidth, std::uint32_t rawHeight, unsigned scaleX2,
+                                std::uint64_t memAvailableBytes) noexcept {
+    const std::uint64_t pixels = std::uint64_t(rawWidth) * rawHeight;
+    if (!pixels || scaleX2 < 2) return 1;
+    const std::uint64_t cropPixels = std::max<std::uint64_t>(pixels * 4 / (std::uint64_t(scaleX2) * scaleX2), 1);
+    const std::uint64_t fixed = kFixedBytes + pixels * kBytesPerOutputPixel;
+    const std::uint64_t budget = std::min(kMaxBytes, memAvailableBytes ? memAvailableBytes / 2 : kMaxBytes / 2);
+    const std::uint64_t fit = budget > fixed ? (budget - fixed) / (cropPixels * kBytesPerFramePixel) : 0;
+    return std::uint32_t(std::clamp<std::uint64_t>(fit, 1, 30));
+}
+
+bool mergeFrameSr(FrozenBurst& burst, std::uint32_t cfa, const FrameSrOptions& options, FrameSrMergeResult& result,
+                  std::string& reason) noexcept {
     try {
-        if (run(burst, cfa, scaleX2, memAvailableBytes, result, reason)) return true;
+        return run(burst, cfa, options, result, reason);
     } catch (const std::exception& e) {
         reason = e.what();
     } catch (...) {
         reason = "unexpected error";
     }
-    SR_LOGI("FRAME_SR_NOT_USED scaleX2=%u reason=%s", scaleX2, reason.c_str());
+    SR_LOGI("FRAME_SR_FAILED reason=%s", reason.c_str());
     return false;
+}
+
+std::shared_ptr<imaging::RawSnapshot> mosaicFrameSr(const imaging::RawSnapshot& rgb, std::uint32_t cfa) {
+    auto out = std::make_shared<imaging::RawSnapshot>();
+    out->requestId = rgb.requestId;
+    out->timestampNs = rgb.timestampNs;
+    out->width = rgb.width;
+    out->height = rgb.height;
+    out->packedRowStrideBytes = rgb.width * 2;
+    out->sourceRowStrideBytes = std::int32_t(rgb.width * 2);
+    out->sourcePixelStrideBytes = 2;
+    out->metadata = rgb.metadata;
+    out->colorState = rgb.colorState;
+    out->raw16.resize(std::size_t(rgb.width) * rgb.height * 2);
+    const auto colours = geometry::cfaColorIndices(cfa);
+    for (std::uint32_t y = 0; y < rgb.height; ++y) {
+        const auto* from = rgb.raw16.data() + std::size_t(y) * rgb.packedRowStrideBytes;
+        auto* to = out->raw16.data() + std::size_t(y) * out->packedRowStrideBytes;
+        for (std::uint32_t x = 0; x < rgb.width; ++x)
+            std::memcpy(to + 2 * x, from + 6 * x + 2 * colours[2 * (y & 1) + (x & 1)], 2);
+    }
+    return out;
 }
 
 }  // namespace rawrcam::capture::multiframe

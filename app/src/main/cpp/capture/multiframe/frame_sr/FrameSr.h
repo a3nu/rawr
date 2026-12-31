@@ -8,12 +8,19 @@
 
 namespace rawr::mfsr { struct FreezeStats; }
 namespace rawrcam::frame_sr {
-enum class Status { Ok, Invalid, LowSupport, Cancelled, Failed };
+enum class Status { Ok, Invalid, Cancelled, Failed };
+// What the burst gave the reconstruction. Every level fills the same frame at the same scale.
+enum class Support {
+    Full,     // enough frames and sub-pixel movement for the scale
+    Limited,  // four or more frames, but too little movement for all of the scale's detail
+    Few,      // two or three frames
+    Single,   // the reference alone
+};
 struct Request {
     // Caller must verify same lens, ordinary Bayer layout and exposure group.
     std::vector<const imaging::RawSnapshot*> frames;
     // Alternative to `frames` that keeps one RAW16 frame resident: `loadCount` frames, returned
-    // by `load` one at a time. A pointer is valid until the next call; null means the read failed.
+    // by `load` one at a time. A pointer is valid until the next call; null skips that frame.
     std::function<const imaging::RawSnapshot*(std::size_t)> load;
     std::size_t loadCount = 0;
     std::size_t preferred = 0; // reference to use when it is usable
@@ -25,18 +32,26 @@ struct Request {
     unsigned scaleX2 = 4; // 2, 3, 4 correspond to 1x, 1.5x, 2x
     float equivalentMm = 0;
     bool ordinaryBayer = false;
+    bool linearRgb = false; // three colours per pixel instead of the CFA's one
+    bool strict = false;    // leave soft frames out when enough sharp ones remain
     const std::atomic<bool>* cancel = nullptr;
-    bool useGles = false; // caller owns a dedicated current GLES 3.1 context
+    // Caller owns a dedicated current GLES 3.1 context. If the GPU gives up, the CPU takes over
+    // after `beforeCpu` (much slower).
+    bool useGles = false;
+    std::function<void()> beforeCpu;
     unsigned glesVariant = 0; // rawr::mfsr::FreezeVariant flags, 0 is the control
     rawr::mfsr::FreezeStats* glesStats = nullptr; // optional, filled on success
 };
 struct Result {
     unsigned width{}, height{}, left{}, top{}, cropWidth{}, cropHeight{};
-    unsigned usable{}, reference{};
+    unsigned usable{}, reference{}; // reference: an index into the request's frames
+    Support support = Support::Full;
+    bool cpu = false; // reconstructed without the GPU
     float coverage{};
     // Wall time per phase. The CPU path reports conversion inside renderMs.
     float prepareMs{}, alignMs{}, renderMs{}, convertMs{};
-    // Same CFA as the reference; sensor black/white codes times Request::codeScale.
+    // 16-bit codes, sensor black/white times Request::codeScale. The reference's CFA, or with
+    // linearRgb R, G, B per pixel, where green's black is the mean of the two green sites.
     // The caller must transform crop, lens shading and distortion metadata.
     std::vector<std::uint8_t> pixels;
 };

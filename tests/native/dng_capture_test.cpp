@@ -238,6 +238,53 @@ int main() {
         }
     }
 
+    // Linear RGB (an MFSR reconstruction): LinearRaw with one black and white per colour, no CFA tags, one gain map
+    // over three planes, and the same samples back through lossless JPEG and uncompressed.
+    for (const auto compression : {rawrcam::encoding::dng::DngCompression::LosslessJpeg,
+                                   rawrcam::encoding::dng::DngCompression::Uncompressed}) {
+        auto frame = makeFrame(true);
+        frame.samplesPerPixel = 3;
+        frame.packedRowStrideBytes = frame.width * 6;
+        frame.raw16.resize(std::size_t(frame.packedRowStrideBytes) * frame.height);
+        for (std::size_t i = 0; i < frame.raw16.size(); ++i) frame.raw16[i] = std::uint8_t((i * 2654435761u) >> 13);
+        frame.metadata.blackLevelPhysicalRggb = {1024.0f, 1040.0f, 1040.0f, 1056.5f};
+        auto linear = capture;
+        linear.compression = compression;
+        auto params = rawrcam::encoding::dng::makeTinyDngWriteParams(frame, linear, &error);
+        if (!params || params->raw.opcode_count != 1 || params->raw.opcodes[0].id != 9) return 110;
+        const std::size_t points = std::size_t(frame.metadata.lensShadingMapWidth) * frame.metadata.lensShadingMapHeight;
+        if (params->raw.opcodes[0].params_size != 10 * 4 + 4 * 8 + 4 + points * 3 * 4) return 111;
+        params->rebind();
+        tinydng_config cfg{};
+        tinydng_error err{};
+        tinydng_context* tctx = tinydng_context_create(&cfg, &err);
+        tinydng_write_io io{};
+        tinydng_writer* writer = nullptr;
+        std::uint8_t* out = nullptr;
+        std::size_t outSize = 0;
+        if (!tctx || tinydng_write_io_open_memory(tctx, &io, &err) != TINYDNG_OK ||
+            tinydng_writer_create(tctx, io, &params->image, &params->options, &params->tiling, &writer, &err) != TINYDNG_OK ||
+            rawrcam::encoding::dng::writeTinyDngPayload(writer, *params, &err) != TINYDNG_OK ||
+            tinydng_writer_finish(writer, &err) != TINYDNG_OK ||
+            tinydng_write_io_memory_take(tctx, &io, &out, &outSize, &err) != TINYDNG_OK) return 112;
+        if (io.close) io.close(&io);
+        tinydng_document* doc = nullptr;
+        tinydng_open_options oopts{};
+        tinydng_decode_options dopts{};
+        tinydng_pixels decoded{};
+        if (tinydng_open_memory(tctx, out, outSize, &oopts, &doc, &err) != TINYDNG_OK ||
+            tinydng_decode_image(tctx, doc, 0, &dopts, &decoded, &err) != TINYDNG_OK) return 113;
+        const auto* image = tinydng_image_get(doc, 0);
+        if (!image || image->samples_per_pixel != 3 || image->cfa.present) return 114;
+        constexpr std::uint8_t kLinearRaw[] = {0x06, 0x01, 3, 0, 1, 0, 0, 0, 0x4C, 0x88};  // PhotometricInterpretation
+        if (std::search(out, out + outSize, std::begin(kLinearRaw), std::end(kLinearRaw)) == out + outSize) return 116;
+        if (decoded.size != frame.raw16.size() || std::memcmp(decoded.data, frame.raw16.data(), decoded.size)) return 115;
+        tinydng_pixels_free(tctx, &decoded);
+        tinydng_document_destroy(tctx, doc);
+        tinydng_buffer_free(tctx, out);
+        tinydng_context_destroy(tctx);
+    }
+
     // A lens profile calibration goes in as WarpRectilinear (OpcodeList3)
     // exactly when the app undistorts, and reads back through the reader.
     for (const bool app : {false, true}) {
