@@ -51,6 +51,7 @@ Freeze::Freeze(unsigned variant):variant_(variant) {
         }
     } else glGetShaderInfoLog(shader,sizeof log,nullptr,log);
     if(!program){
+        error_=log;
         std::fprintf(stderr,"Freeze shader: %s\n",log);
 #ifdef __ANDROID__
         __android_log_print(ANDROID_LOG_ERROR,"RawrFreeze","shader: %s",log);

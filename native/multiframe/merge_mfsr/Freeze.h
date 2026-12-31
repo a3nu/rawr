@@ -1,6 +1,7 @@
 #pragma once
 #include <atomic>
 #include <cstdint>
+#include <string>
 #include "Reference.h"
 namespace rawr::mfsr {
 
@@ -28,6 +29,7 @@ struct FreezeStats {
 class Freeze {
     unsigned program=0, variant_=0;
     double compileMs=0;
+    std::string error_;
     template<class T>
     bool run(Size,Bayer,Scale,const Alignment&,std::vector<T>&,const std::atomic<bool>*,FreezeStats*);
 public:
@@ -37,6 +39,8 @@ public:
     Freeze& operator=(const Freeze&)=delete;
     bool ready() const {return program!=0;}
     unsigned variant() const {return variant_;}
+    // Driver compile or link log when ready() is false.
+    const std::string& error() const {return error_;}
     // RGB and support per output pixel. Not available with kFreezeCfaOutput.
     bool render(Size,Bayer,Scale,const Alignment&,std::vector<std::array<float,4>>& output,
                 const std::atomic<bool>* cancel=nullptr,FreezeStats* stats=nullptr);

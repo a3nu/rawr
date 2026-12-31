@@ -352,8 +352,8 @@ struct Runner {
             if (stopped()) break;
             Freeze gpu(v.flags);
             if (!gpu.ready()) {
-                record(Json("parity").add("variant", v.name).add("available", false));
-                fail(std::string(v.name) + ": shader did not compile or link (see logcat RawrFreeze)");
+                record(Json("parity").add("variant", v.name).add("available", false).add("log", gpu.error()));
+                fail(std::string(v.name) + ": shader did not compile or link: " + gpu.error());
                 if (!v.flags) break;
                 continue;
             }

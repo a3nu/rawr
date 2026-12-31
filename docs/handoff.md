@@ -10,6 +10,16 @@ belongs in Git and [CHANGELOG.md](../CHANGELOG.md).
   later release must match: `8f5b5820de343f92142959050ce80c52ce9c7465f2af121c9fb5c31fed51aa13`.
 - The owner shoots Rexture 8-frame merges. Judge image changes on that first.
 
+## MFSR (experimental, not in the app)
+
+Branch `claude/relaxed-brahmagupta-xdacuo` carries the MFSR work through Stage 20; see [mfsr.md](mfsr.md). Waiting on
+the owner to run the Freeze benchmark APK ([gpu-tests/freeze](../gpu-tests/freeze/README.md)) on a phone. Choose no
+kernel variant and claim no speed before those logs exist.
+
+Cloud build notes: the SDK hosts are allowed in the owner's Default environment. Maven Central answered HTTP 429;
+`https://maven-central.storage-download.googleapis.com/maven2/` through a `-I` init script outside the repository
+worked. The app build also needs a JDK 17 toolchain.
+
 ## Phone checks not yet reported
 
 - [ ] Quick presses: all shots save and each description shows `Frames:` above 1.
