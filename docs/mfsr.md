@@ -57,7 +57,7 @@ All synthetic. None of it shows optical resolution gain or handheld success on a
 1. Use `exact_combined` (variant 22): same output as the control and 1.5 to 3.3 times less GPU time on both
    target phones ([results](../native/multiframe/merge_mfsr/STAGE20.md#phone-results)). The adapter's default is
    still the control until the app selects it.
-2. Run alignment on several threads. It is single-threaded and takes 2 to 13 s on the phones.
+2. Run alignment on several threads. It is single-threaded and took 2 to 15 s on the phones.
 3. Integration: capture dispatch, memory admission, fallback to the saved base frame, lens shading, distortion and
    DNG metadata, hot-pixel order, concurrent captures, composition and aspect interaction, menu persistence. No
    silent loss of a DNG and no change to the framing the user chose. The adapter rejects shading maps today, so the

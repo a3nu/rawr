@@ -90,14 +90,14 @@ Totals are for the adapter call with `exact_combined`; they exclude capture and 
   likely reason is that the GPU no longer idles between tiles and clocks down; clocks were not measured.
 - On top of it, `cfa_output` and `compact_tap` save up to about 17% on the 30-frame region and cut readback from
   190 to 48 MiB at full size.
-- `mixed_combined` is within 3% of `exact_combined` and changes about 0.04% of sites by one code. No reason to use
+- `mixed_combined` is within 6% of `exact_combined` and changes about 0.04% of sites by one code. No reason to use
   it.
-- `small_tiles` alone is about three times slower than control, and `exact_small` saves only a few MiB.
+- `small_tiles` alone is two to four times slower than control, and `exact_small` saves only a few MiB.
 - GPU and CPU differ at 70,385 of 12,468,480 sites on both phones, never by more than one code. That is RMS 0.075,
   inside the 0.1 gate but much closer to it than llvmpipe (4,310 sites).
 - The CPU reference took 67 s (Oppo) and 48 s (Vivo) at 12 frames 2×. It is no fallback for the app.
-- Peak process RSS with `exact_combined` was 0.77 to 0.89 GiB at 12 frames and 1.7 to 1.8 GiB at 30 frames 1.5×.
-  GPU buffers peak at about 22 MiB, so most of it is CPU frames and planes.
+- Peak process RSS with `exact_combined` was 0.75 to 0.97 GiB at 12 frames and 1.7 to 1.8 GiB at 30 frames 1.5×.
+  GPU buffers peak at about 21 MiB, so most of it is CPU frames and planes.
 - Alignment is now the largest or second largest cost. It runs on one thread, one frame after another. The Oppo was
   usually slower at it than the Vivo and varied by up to 2× between runs.
 - Cancellation returned in 3 to 13 ms.
