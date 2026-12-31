@@ -15,14 +15,24 @@ Requires RAW camera access and compatible Vulkan hardware.
 RAWR Frame has diverged from upstream's photo aspect-ratio implementation. It maintains
 its own unified aspect-ratio, focal-length crop and frameline engine, while selectively
 integrating upstream imaging, processing, performance, compatibility and stability improvements.
-The v0.3.6 imaging baseline selectively integrates upstream through
+The v0.3.6.1 imaging baseline selectively integrates upstream through
 [80e39487](https://github.com/adityawarmanfw/rawr/commit/80e39487), while retaining
 RAWR Frame's composition engine and Rexture quality defaults. It also includes
-the saved-burst Quad Merge flag fix from [4bd0dd49](https://github.com/adityawarmanfw/rawr/commit/4bd0dd49).
+the saved-burst Quad Merge flag fix from [4bd0dd49](https://github.com/adityawarmanfw/rawr/commit/4bd0dd49),
+the burst and recovery fixes from [79556b2](https://github.com/adityawarmanfw/rawr/commit/79556b2)
+and the night noise-profile fix from [ccea7c2](https://github.com/adityawarmanfw/rawr/commit/ccea7c2).
 
 This fork focuses on still photography only. Upstream video code and changes are retained
 when integrated, but video recording and related workflows are not tested or actively supported
 by RAWR Frame. For video use, prefer the original RAWR project.
+
+## What's new in v0.3.6.1
+
+- Quick successive presses no longer fall back to a single frame.
+- Recovered bursts keep their look, Rexture colour setting and camera level.
+- Merged DNGs of night scenes carry a better measured noise profile.
+
+See the [v0.3.6.1 release notes](docs/releases/v0.3.6.1.md).
 
 ## What's new in v0.3.6
 
