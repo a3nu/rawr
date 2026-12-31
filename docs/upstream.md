@@ -18,7 +18,13 @@ journal history, so **do not merge `upstream/main`** (it conflicts in dozens of 
 | Upstream | Why |
 | --- | --- |
 | #257 (most of it) | Frame has its own full-burst hot pixel correction and calibration. |
+| #262, #266 | Burst dumps as `.craw` instead of `.rzsl`. |
+| #263, #264 | CPU-readable multiframe ring and a refactor of the frame routes. |
+| #265 | JPEG corruption with Local tone on Adreno GPUs before the 800 series. The owner chose to leave it. |
 | #269, #270 | Experimental Rexolution super resolution. Analysed, deliberately not merged. |
+
+Nothing newer than #270 existed upstream on 31 December 2026. GitHub's "commits behind" counts upstream commits
+that are not in this history. Cherry-picked changes get new IDs, so the count does not show what is missing.
 
 ## Before cherry-picking
 
