@@ -1,5 +1,66 @@
 # Agent Guidelines
 
+Shared by every coding agent on this repository (Claude Code, Codex and others) and by human contributors.
+`CLAUDE.md` only imports this file, so write rules here.
+
+## Start here
+
+1. Read [docs/handoff.md](docs/handoff.md): current state and open work.
+2. `git fetch origin` and check what changed before you edit.
+3. Before touching upstream code, read [docs/upstream.md](docs/upstream.md).
+
+## What this project is
+
+RAWR Frame is a still-photography Android camera app, a fork of RAWR. The owner shoots RAW.
+
+- DNG image quality and correct DNG metadata come before speed. Performance trade-offs are opt-in.
+- Video code is inherited from upstream and unsupported. Don't extend it.
+- Frame's composition engine replaces upstream's aspect-ratio code. Don't bring upstream's back.
+- The owner is new to GitHub: explain Git steps in plain words and give commands that can be copied.
+
+## Map
+
+| Path | Contents |
+| --- | --- |
+| `app/src/main/kotlin` | UI and app logic |
+| `app/src/main/cpp` | Native engine; see [ARCHITECTURE.md](app/src/main/cpp/ARCHITECTURE.md) |
+| `native/` | Processing modules; see [native/README.md](native/README.md) |
+| `tests/` | Host tests; see [tests/README.md](tests/README.md) |
+| `docs/` | Feature, build and release documentation |
+
+## Build and check
+
+```sh
+./gradlew :app:testDebugUnitTest :app:assembleDebug      # needs JDK 17 and the Android SDK
+cmake -S tests -B tmp/host-tests -G Ninja -DCMAKE_BUILD_TYPE=Debug
+cmake --build tmp/host-tests --parallel 4 -- -k 0
+ctest --test-dir tmp/host-tests --output-on-failure
+uv run --no-project tools/release/repository_hygiene.py
+```
+
+- Without an Android SDK (common in cloud containers), say so. The `Debug build` workflow builds pull requests.
+- Host tests don't compile every native file, `MfsrCaptureJob.cpp` and `MfsrCaptureService.cpp` among them.
+  A green host run is not a build.
+- Some host tests fail in Linux cloud containers without any change; see [docs/handoff.md](docs/handoff.md).
+  Compare against an unmodified checkout, and never skip or disable a test to get green.
+- Report what was not built or not tested on a phone.
+
+## Invariants
+
+- Saved capture journals must stay readable after an update; see the traps in [docs/upstream.md](docs/upstream.md).
+- DNG noise models are handed to the writer in normal-white units; the writer applies the stored data's scale.
+- Never commit signing keys, passwords or build outputs.
+
+## Working alongside other agents
+
+- One agent per branch, named for the agent (`claude/…`, `codex/…`). Don't commit to another agent's branch.
+- Don't push to `main`. Open a pull request, merge or publish a release only when the owner asks.
+- A push to `main` publishes the public `debug` pre-release automatically.
+- Before you finish, update [docs/handoff.md](docs/handoff.md), and [CHANGELOG.md](CHANGELOG.md) if users would
+  notice the change. Keep the README for what the app does, not its history.
+- A release also needs `versionName` and a higher `versionCode` in `app/build.gradle.kts`, and
+  `docs/releases/v<version>.md`. The owner signs release APKs; see [docs/build.md](docs/build.md).
+
 ## General
 
 - Use `uv` whenever Python or its libraries are needed.
@@ -17,6 +78,9 @@
 - When adding a control, give it a `testTag` (see `CaptureTestTags`, `SettingsTestTags`).
 
 ## Git workflow
+
+This describes the owner's own computer. Cloud agents have no `dev` branch: branch from `origin/main`, and
+don't create or push a `dev` branch.
 
 ### Branches
 
@@ -67,6 +131,8 @@ After the squash merge, sync and maintain `dev`:
 ```sh
 git fetch origin
 git switch main && git pull --ff-only
+# Only if dev already has every change in the new main commit. `-s ours` takes none of main's files.
+# If work was written elsewhere (a cloud agent, the web), use `git merge origin/main` instead.
 git switch dev && git merge -s ours origin/main
 git switch -
 ```
