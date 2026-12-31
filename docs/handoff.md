@@ -5,17 +5,36 @@ belongs in Git and [CHANGELOG.md](../CHANGELOG.md).
 
 ## State (31 December 2026)
 
-- `main` is at 0.3.6.1 (versionCode 38). The last signed release is 0.3.6.
-- 0.3.6.1 passed the Android unit tests and debug build in GitHub Actions.
-- **It has not been tested on a phone.** No DNG from it has been compared with 0.3.6.
+- `main` is at 0.3.6.1 (versionCode 38), published as a signed release, tag `rawr-frame-v0.3.6.1`.
+- The published APK was checked: checksum, v2 signature, version. Release signing certificate SHA-256, which every
+  later release must match: `8f5b5820de343f92142959050ce80c52ce9c7465f2af121c9fb5c31fed51aa13`.
+- The owner shoots Rexture 8-frame merges. Judge image changes on that first.
 
-## Before a signed 0.3.6.1 release
+## Phone checks not yet reported
 
-- [ ] Daylight shot: DNG and JPEG save, the crop is right in the raw editor, nothing looks different from 0.3.6.
 - [ ] Quick presses: all shots save and each description shows `Frames:` above 1.
-- [ ] Night scene on a tripod, about 1 s exposure: merged DNG against 0.3.6 for noise, smearing and detail.
 - [ ] Force stop while processing: the recovered JPEG keeps its look, P3 and crop.
 - [ ] One sensor calibration, if used.
+
+## DNG noise measurements
+
+The owner found 0.3.6.1 grainier than an older shot. Measured on one 50 MP night scene (8-frame merge and its
+single-frame DNG, white wall, per pixel):
+
+| Colour | Single frame | 8-frame merge | Measured variance / merged `NoiseProfile` |
+| --- | --- | --- | --- |
+| Red | 16.7% | 8.8% | 0.95 |
+| Green | 20.0% | 12.1% | 1.02 |
+| Blue | 16.2% | 9.7% | 1.02 |
+
+- The merged `NoiseProfile` is accurate. Keep it measured from the merged mosaic.
+- 0.3.3 copied the single-frame sensor profile into Rexture merges, so editors smoothed them much more. That
+  explains much of the difference in look; the scenes also differed (smooth wall against foliage and paving).
+- The camera's own single-frame profile is off on this phone (measured / tag: red and blue 0.36, green 1.35).
+- Open: green noise variance falls about 2.7x over eight frames, red and blue about 3x to 6x, all short of 8x.
+  A 3-frame merge from 0.3.3 also gained least in green (lossy copies, one patch). Cause not investigated.
+- 0.3.4 replaced upstream's "Long Frames" option with "Bracket" without carrying the setting over. The owner had
+  Long Frames off.
 
 ## Known gaps
 
