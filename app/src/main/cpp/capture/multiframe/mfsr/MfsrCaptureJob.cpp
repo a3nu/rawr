@@ -1,4 +1,5 @@
 #include "capture/multiframe/mfsr/MfsrCaptureJob.h"
+#include "capture/CalibratedCaptureDefects.h"
 #include "diagnostics/timing/CaptureStageTimer.h"
 #include "capture/multiframe/MultiframeReadbackPolicy.h"
 
@@ -63,6 +64,7 @@
 #include "geometry/OrientationTransform.h"
 #include "geometry/RawGeometry.h"
 #include "imaging/RawSnapshot.h"
+#include "raw_denoise/ChromaDenoise.hpp"
 #include "rawr/raw_gpu_pipeline/AndroidBurstCoordinator.h"
 #include "rawr/raw_gpu_pipeline/ReplayMetadata.h"
 #include "rawr/raw_multiframe_output/MultiframeOutputAdapter.h"
@@ -476,6 +478,9 @@ void MfsrCaptureJob::runStages(Published& published) {
     std::optional<develop::demosaic::rcd::RcdStillProcessor> mergedRcdSlot;
     std::future<double> demosaicPrewarm;  // its wall time, or < 0 when it failed (the demosaic then builds as before)
     double demosaicPrewarmMs = -1.0;
+    // The render engine builds beside the merge in the same way: a lens switch, a return to the app or a new look drops it,
+    // and rebuilding it (the look's tables, pipelines, a full-size image) costs ~200 ms after the merge.
+    std::future<void> renderPrewarm;
     const auto joinDemosaicPrewarm = [&] {
         if (!demosaicPrewarm.valid()) return;
         demosaicPrewarmMs = demosaicPrewarm.get();
@@ -497,7 +502,15 @@ void MfsrCaptureJob::runStages(Published& published) {
         return baseAdapter.readBase(job->frames[job->referenceIndex].raw.image);
     };
     if (baseRequested) try {
-            const bool baseFromJournal = quadMerge || (multiframeCopyFixes() && static_cast<bool>(job->readJournalFrame));
+            const bool correctBase = !quadMerge && mergedJpeg.correctCalibratedBaseDng &&
+                mergedJpeg.singleJpegHotPixelCorrection != develop::BayerDefectSensitivity::Off &&
+                !mergedJpeg.calibratedSites.empty() && job->mergeDefectsPlanned;
+            const auto baseNorm = job->frames[job->referenceIndex].parameters.normalization;
+            // The JPEG context may be moved into its writer before the
+            // base fallback runs. Keep the map with the base's own closure.
+            auto baseSites = correctBase ? std::move(mergedJpeg.calibratedSites) : std::vector<uint32_t>{};
+            const bool baseFromJournal = quadMerge || job->mergeDefectsPlanned ||
+                                         (multiframeCopyFixes() && static_cast<bool>(job->readJournalFrame));
             std::shared_ptr<rawrcam::imaging::RawSnapshot> baseFrame;
             if (!baseFromJournal) {
                 const auto baseReadBegin = std::chrono::steady_clock::now();
@@ -506,7 +519,7 @@ void MfsrCaptureJob::runStages(Published& published) {
             }
             baseDng.imageDescription = std::string(rawrcam::encoding::kCapturedWith) + "\nMultiframe base frame\n";
             auto context = std::make_shared<rawrcam::encoding::dng::DngCaptureContext>(std::move(baseDng));
-            startBaseDng = [&, baseFrame, context]() mutable {
+            startBaseDng = [&, baseFrame, context, baseSites = std::move(baseSites), baseNorm]() mutable {
                 if (work->awaitDurable) work->awaitDurable();  // publishing: the journal must be durable first
                 try {
                     if (!baseFrame) {
@@ -525,9 +538,19 @@ void MfsrCaptureJob::runStages(Published& published) {
                             if (packed.pixels.size() != std::size_t(packed.rowStrideBytes) * packed.height)
                                 throw std::runtime_error("journal frame size");
                         } catch (const std::exception& e) {
-                            if (!job->frames[job->referenceIndex].raw.image) throw;
+                            if (job->mergeDefectsPlanned || !job->frames[job->referenceIndex].raw.image) throw;
                             LOGE("MULTIFRAME_BASE_FROM_JOURNAL_FAILED %s; reading the GPU image", e.what());
                             packed = readBaseOnGpu();
+                        }
+                        if (!baseSites.empty()) {
+                            // The map is in the original journal's coordinate
+                            // grid, before any DNG edge crop. Do not use auto votes.
+                            const develop::BayerDefectPlane plane{packed.width, packed.height, packed.rowStrideBytes,
+                                1u, baseNorm.blackByPhase, baseNorm.whiteLevel};
+                            const auto result = repairCalibratedPlane(packed.pixels, plane, baseSites);
+                            LOGI("HOT_PIXEL_MAP_BASE requestId=%llu mapped=%zu status=%d fixed=%zu skipped=%zu",
+                                static_cast<unsigned long long>(requestId), baseSites.size(),
+                                static_cast<int>(result.status), result.replaced, result.skipped);
                         }
                         baseFrame = makeCaptured(std::move(packed));
                         baseReadMs = wallMs(baseReadBegin);
@@ -578,6 +601,20 @@ void MfsrCaptureJob::runStages(Published& published) {
         return projection.sourceIsCfaR32f ? outputAdapter.projectMerged(merged.cfaImage, merged.cfaView, projection)
                                           : outputAdapter.projectMerged(merged.output, merged.outputView, projection);
     };
+    // Noise slope of the merged image: the burst fit over the frames merged (0: no fit).
+    const auto mergedNoiseSlope = [&]() -> float {
+        if (!mergeResult || !mergeResult->noiseEstimated) return 0.0f;
+        const float frames = mergeResult->effectiveFrames > 0.0f
+                                 ? std::max(mergeResult->effectiveFrames, 1.0f)
+                                 : float(std::max<std::uint32_t>(mergeResult->frameCount, 1u));
+        const auto& n = mergeResult->estimatedNoise;
+        return .25f * (n.slopeBySite[0] + n.slopeBySite[1] + n.slopeBySite[2] + n.slopeBySite[3]) / frames;
+    };
+    // The most noise the chroma denoise may assume for a develop of the merge times `scale` (0: no limit).
+    const auto chromaNoiseCeiling = [&](float scale) {
+        const float ceiling = raw_denoise::kMergedNoiseCeilingFactor * mergedNoiseSlope() * scale;
+        return std::isfinite(ceiling) && ceiling > 0.0f ? ceiling : 0.0f;
+    };
     std::optional<rawr::raw_multiframe_output::PackedRaw16> stitched;
     // Strip merge JPEG: the stitched CFA in the merged DNG's widened 16-bit codes, developed and written like a single
     // still after the merge arena is released, so the peak is the frame plus the develop. The develop normalizes with
@@ -599,8 +636,13 @@ void MfsrCaptureJob::runStages(Published& published) {
             ctx.vulkan, ctx.queue0Mutex, ctx.filesDir,
             [](const std::string& line) { __android_log_print(ANDROID_LOG_INFO, "RawrCamNative", "%s", line.c_str()); });
         develop.setAssetManager(ctx.assetManager);
+        mergedJpeg.mergedNoiseCeiling = chromaNoiseCeiling(1.0f / dngHeadroom());  // the stitched CFA is in the DNG's scale
+        // This is a merged/stitched plane, not an independent sensor frame.
+        // Avoid an automatic second single-JPEG spatial scan of it.
+        auto stripDevelopRequest = mergedJpeg;
+        stripDevelopRequest.singleJpegHotPixelCorrection = rawrcam::develop::BayerDefectSensitivity::Off;
         if (!develop.start(captured, frozenTonemap, frozenTonemap.aePostGain, work->filmEnabled, work->filmLook,
-                           mergedJpeg)) {
+                           stripDevelopRequest)) {
             throw std::runtime_error("strip_jpeg_develop_rejected");
         }
         std::optional<rawrcam::capture::SingleFrameDevelopResult> result;
@@ -735,6 +777,27 @@ void MfsrCaptureJob::runStages(Published& published) {
             quadBaseView = {};
             quadBaseUpload.reset();
         };
+        if (jpegRequested && ctx.persistentEngine)
+            try {
+                RenderedStillContext early{};
+                if (job->referenceMetadata.cameraContext)
+                    early.dcpProfile = job->referenceMetadata.cameraContext->dcpProfile;
+                early.width = ctx.rawWidth;
+                early.height = ctx.rawHeight;
+                develop::applyDevelopSettings(early, mergedJpeg.develop);
+                // The full-size image only at 12 MP-class sizes, as for the demosaicers below.
+                const bool frameSized = std::uint64_t(ctx.rawWidth) * ctx.rawHeight <= kDemosaicPrewarmWorkspacePixels;
+                renderPrewarm = std::async(std::launch::async, [&ctx, early = std::move(early), frameSized] {
+                    try {
+                        const double ms = ctx.renderedStill.prewarm(ctx.vulkan, ctx.queue0Mutex, early, frameSized);
+                        LOGI("MULTIFRAME_RENDER_PREWARM ms=%.1f frameSized=%d", ms, frameSized ? 1 : 0);
+                    } catch (const std::exception& e) {
+                        LOGE("MULTIFRAME_RENDER_PREWARM_FAILED %s", e.what());  // the render builds its engine as before
+                    }
+                });
+            } catch (const std::exception& e) {
+                LOGE("MULTIFRAME_RENDER_PREWARM_SKIPPED %s", e.what());
+            }
         if (stripMode) {
             // Each window: its rows of every frame from the journal, merged and
             // projected like a whole burst, then crossfaded into the full CFA.
@@ -1068,6 +1131,10 @@ void MfsrCaptureJob::runStages(Published& published) {
                 // when reference geometry matches the merged grid (scale 1x);
                 // otherwise the adapter keeps derived-only behavior.
                 rawr::raw_multiframe_output::SensorClipParams sensorClip{};
+                // The adapter needs the CFA also where the reference's clip mask is not used (below). Left at 0 (RGGB),
+                // the merged CFA was packed at the wrong sites on a BGGR sensor: doubled rows and columns in the JPEG.
+                sensorClip.cfa = ctx.cfa;
+                sensorClip.cfaWithoutClip = true;
                 // Not for a quad merge: its reference is the quad frame, not the merged grid's mosaic.
                 // Not for a bracket either: what clipped in the reference was recovered from the short frames.
                 if (!quadMerge && job->ladderHeadroom <= 1.0f && job->referenceIndex < job->frames.size() &&
@@ -1075,7 +1142,6 @@ void MfsrCaptureJob::runStages(Published& published) {
                     sensorClip.refRawView = job->frames[job->referenceIndex].raw.view;
                     sensorClip.refWidth = ctx.rawWidth;
                     sensorClip.refHeight = ctx.rawHeight;
-                    sensorClip.cfa = ctx.cfa;
                     sensorClip.blackByPhase = job->referenceMetadata.blackLevelPhysicalRggb;
                     sensorClip.whiteLevel = job->referenceMetadata.effectiveWhiteLevel;
                     sensorClip.clipThreshold = 0.995f;
@@ -1093,13 +1159,12 @@ void MfsrCaptureJob::runStages(Published& published) {
                     siteChroma.cfa = ctx.cfa;
                     siteChroma.whiteBalanceR = siteChroma.enabled ? wb[0] / wb[1] : 1.0f;
                     siteChroma.whiteBalanceB = siteChroma.enabled ? wb[2] / wb[1] : 1.0f;
-                    if (mergeResult->noiseEstimated) {   // merged noise: burst fit / frames, as the multiframe chroma denoise
+                    if (mergeResult->noiseEstimated) {   // merged noise: burst fit / frames
                         const float frames = mergeResult->effectiveFrames > 0.0f
                                                  ? std::max(mergeResult->effectiveFrames, 1.0f)
                                                  : float(std::max<std::uint32_t>(mergeResult->frameCount, 1u));
                         const auto& n = mergeResult->estimatedNoise;
-                        siteChroma.noiseSlope =
-                            .25f * (n.slopeBySite[0] + n.slopeBySite[1] + n.slopeBySite[2] + n.slopeBySite[3]) / frames;
+                        siteChroma.noiseSlope = mergedNoiseSlope();
                         siteChroma.noiseOffset =
                             .25f * (n.offsetBySite[0] + n.offsetBySite[1] + n.offsetBySite[2] + n.offsetBySite[3]) / frames;
                     }
@@ -1161,6 +1226,7 @@ void MfsrCaptureJob::runStages(Published& published) {
             // has no merged-CFA entry point and falls back to RCD+VNG4.
             // (Possibly configured and prewarmed during the merge; destroyed at the end of this block as before.)
             joinDemosaicPrewarm();  // the build never runs beside the demosaic itself
+            if (renderPrewarm.valid()) renderPrewarm.get();
             if (mergeResult && (mergeResult->outputExtent.width != ctx.rawWidth ||
                                 mergeResult->outputExtent.height != ctx.rawHeight)) {
                 // Prewarmed for the raw size; a merge at another size configures its own demosaicer.
@@ -1336,9 +1402,11 @@ void MfsrCaptureJob::runStages(Published& published) {
                 renderedContext.denoiseStrength = 0.0f;
                 outputInfo.chromaDenoiseLabel = "off";
                 if (mergedJpeg.develop.multiframeChromaDenoise && !develop::rendered::legacyDenoiseRequested()) {
-                    // Chroma denoise measures the merged image's noise level itself (burst-fit model not needed).
+                    // Chroma denoise measures the merged image's noise level itself; the burst fit only limits how high it
+                    // may read (fine texture on a clean merge looks like noise).
                     renderedContext.chromaDenoise = true;
                     renderedContext.chromaMerged = true;
+                    renderedContext.chromaNoiseCeiling = chromaNoiseCeiling(1.0f / job->ladderHeadroom);
                     outputInfo.chromaDenoiseLabel = "chroma (measured per image, merged)";
                 } else if (mergedJpeg.develop.multiframeChromaDenoise) {
                     const auto& n = mergeResult->estimatedNoise;

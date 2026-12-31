@@ -133,7 +133,19 @@ set(RAWR_MF_VARIANTS
   rx_finalize:rx_merged_cfa_ladder:RX_MERGED_CFA=1+RX_LADDER=1
   rx_kernel_cov:rx_kernel_cov_ladder:RX_LADDER=1
   rx_even:rx_even_ladder:RX_LADDER=1
-  rx_moving:rx_moving_ladder:RX_LADDER=1)
+  rx_moving:rx_moving_ladder:RX_LADDER=1
+  rx_frame_prep:rx_frame_prep_half:RX_HALF=1
+  rx_frame_prep:rx_frame_prep_quad_half:RX_QUAD=1+RX_HALF=1
+  rx_frame_prep:rx_frame_prep_ladder_half:RX_LADDER=1+RX_HALF=1
+  rx_pyramid:rx_pyramid_half:RX_HALF=1
+  rx_ref_tiles:rx_ref_tiles_half:RX_HALF=1
+  rx_block_match:rx_block_match_half:RX_HALF=1
+  rx_block_match_r1:rx_block_match_r1_half:RX_HALF=1
+  rx_block_match_r4:rx_block_match_r4_half:RX_HALF=1
+  rx_block_match_r1:rx_block_match_r1_sq:RX_SQ=1
+  rx_block_match_r1:rx_block_match_r1_sq_half:RX_SQ=1+RX_HALF=1
+  rx_lk:rx_lk_half:RX_HALF=1
+  rx_lk:rx_lk_fine_half:RX_LK_FINE=1+RX_HALF=1)
 file(GLOB RAWR_RX_GLSL_ALL ${RAWR_MF_DIR}/merge_rexture/shaders/*.glsl)
 foreach(RAWR_MF_VARIANT IN LISTS RAWR_MF_VARIANTS)
   string(REPLACE ":" ";" RAWR_MF_V ${RAWR_MF_VARIANT})
@@ -178,7 +190,7 @@ target_include_directories(raw_gpu_pipeline
 target_link_libraries(raw_gpu_pipeline PUBLIC ${VULKAN_LIB})
 target_compile_definitions(raw_gpu_pipeline PRIVATE RX_PREP_PG=${RAWR_RX_PREP_PG})
 target_compile_features(raw_gpu_pipeline PUBLIC cxx_std_17)
-target_compile_options(raw_gpu_pipeline PRIVATE -Wall -Wextra -Wpedantic)
+target_compile_options(raw_gpu_pipeline PRIVATE -Wall -Wextra -Wpedantic $<$<CONFIG:Debug>:-O2>)
 # Warnings are errors on Android. Host SDKs declare core entry points as
 # functions, so the runtime-availability checks for API-level-dependent
 # entry points (vkGet*MemoryRequirements2) trip -Wpointer-bool-conversion there.
@@ -188,7 +200,7 @@ endif()
 
 if(RAW_GPU_PIPELINE_BUILD_TESTS)
   enable_testing()
-  foreach(TEST_NAME hdrplus_geometry_test resource_geometry_test rexture_base_selection_test)
+  foreach(TEST_NAME hdrplus_geometry_test resource_geometry_test rexture_base_selection_test rexture_quality_layout_test)
     add_executable(${TEST_NAME} tests/${TEST_NAME}.cpp)
     target_link_libraries(${TEST_NAME} PRIVATE raw_gpu_pipeline)
     # The tests are assert-based; keep asserts active in every build type.

@@ -107,9 +107,49 @@ int main(int argc, char** argv) {
     j.tuning.hdrplusTileSize = 16;
     j.tuning.rextureDetailRestore = 1;   // not the default: the round trip must keep it
     j.tuning.rextureLongFrameCount = 2;
+    j.tuning.rextureNarrowSearch = 1;
+    j.tuning.rextureHalfPyramid = 1;
+    j.tuning.rextureFitMotionCheck = 0;
+    j.jpeg.singleJpegHotPixelCorrection = rawrcam::develop::BayerDefectSensitivity::Low;
+    j.jpeg.calibratedSites = {34, 68};
+    j.jpeg.correctCalibratedBaseDng = true; // irrelevant for single
+    j.jpeg.calibrationDevice = "transient-not-persisted";
     auto path = jobPath(root, j.dng.displayName);
     save(path, j);
     auto restored = load(path);
+    assert(restored.jpeg.singleJpegHotPixelCorrection == rawrcam::develop::BayerDefectSensitivity::Low);
+    assert(restored.jpeg.calibratedSites == j.jpeg.calibratedSites);
+    assert(!restored.jpeg.correctCalibratedBaseDng && restored.jpeg.calibrationDevice.empty());
+    assert(restored.frame.raw16 == j.frame.raw16);
+    { // DNG-only singles retain mapped coordinates even without JPEG.
+        auto dngOnly = j; dngOnly.jpegRequested = false;
+        const auto dngPath = jobPath(root, "stage5-single-dng-only.dng");
+        save(dngPath, dngOnly);
+        const auto loaded = load(dngPath);
+        assert(!loaded.jpegRequested && loaded.jpeg.calibratedSites == j.jpeg.calibratedSites);
+        assert(loaded.frame.raw16 == j.frame.raw16);
+        dngOnly.jpeg.singleJpegHotPixelCorrection = rawrcam::develop::BayerDefectSensitivity::Off;
+        save(dngPath, dngOnly);
+        assert(load(dngPath).jpeg.calibratedSites.empty());
+    }
+    { // Stage 2 ordinary single journal retains its single-JPEG sensitivity.
+        std::ifstream input(path, std::ios::binary);
+        std::string bytes((std::istreambuf_iterator<char>(input)), {});
+        uint64_t offset = 0;
+        (void)loadHeader(path, offset);
+        const size_t mapTail = 4 * sizeof(uint32_t) + j.jpeg.calibratedSites.size() * sizeof(uint32_t);
+        bytes.erase(offset - mapTail, mapTail);
+        const uint64_t version = 0x524157524a4f421dull;
+        std::memcpy(bytes.data() + sizeof(uint32_t), &version, sizeof(version));
+        const auto legacyPath = jobPath(root, "stage2-single.dng");
+        { std::ofstream output(legacyPath, std::ios::binary); output.write(bytes.data(), bytes.size()); }
+        const auto old = load(legacyPath);
+        assert(old.jpeg.singleJpegHotPixelCorrection == rawrcam::develop::BayerDefectSensitivity::Low);
+        assert(old.frame.raw16 == j.frame.raw16 && old.jpeg.calibratedSites.empty());
+    }
+    j.jpeg.calibratedSites.clear();
+    j.jpeg.correctCalibratedBaseDng = false;
+    j.jpeg.calibrationDevice.clear();
     assert(restored.dng.gps && restored.mergedDng.gps && restored.jpeg.output.gps);
     assert(restored.dng.compositionFactor100 == 127 && restored.mergedDng.compositionFactor100 == 127);
     assert(restored.jpeg.output.compositionFactor100 == 143);
@@ -213,6 +253,9 @@ int main(int argc, char** argv) {
            restored.tuning.hdrplusTileSize == 16);
     assert(restored.tuning.rextureDetailRestore == 1);
     assert(restored.tuning.rextureLongFrameCount == 2u);
+    assert(restored.tuning.rextureNarrowSearch == 1u);
+    assert(restored.tuning.rextureHalfPyramid == 1u);
+    assert(restored.tuning.rextureFitMotionCheck == 0u);
     // Jobs written before the Rexture detail-restoration flag carry the tuning up to bracketCurveEv: they read it as on.
     {
         std::ifstream in(path, std::ios::binary);
@@ -232,6 +275,22 @@ int main(int argc, char** argv) {
         }
         const auto old = load(oldPath);
         assert(old.tuning.mergeAlgorithm == 2 && old.tuning.hdrplusTileSize == 16 && old.tuning.rextureDetailRestore == 0);
+        assert(old.tuning.rextureNarrowSearch == 0u && old.tuning.rextureHalfPyramid == 0u && old.tuning.rextureFitMotionCheck == 1u);
+        // Also exercise the exact v0.3.5 prefix, including quadMerge.
+        std::ifstream recentIn(path, std::ios::binary);
+        std::string recentBytes((std::istreambuf_iterator<char>(recentIn)), {});
+        const uint32_t recentSize = uint32_t(offsetof(rawrcam::capture::multiframe::MultiframeTuning, rextureNarrowSearch));
+        const auto recentPos = recentBytes.find(record);
+        assert(recentPos != std::string::npos);
+        recentBytes.erase(recentPos + sizeof(fullSize) + recentSize, fullSize - recentSize);
+        std::memcpy(recentBytes.data() + recentPos, &recentSize, sizeof(recentSize));
+        {
+            std::ofstream out(oldPath, std::ios::binary);
+            out.write(recentBytes.data(), recentBytes.size());
+        }
+        const auto recent = load(oldPath);
+        assert(recent.tuning.rextureDetailRestore == 1u && recent.tuning.rextureLongFrameCount == 2u);
+        assert(recent.tuning.rextureNarrowSearch == 0u && recent.tuning.rextureHalfPyramid == 0u && recent.tuning.rextureFitMotionCheck == 1u);
         std::filesystem::remove(oldPath);
     }
     markFilmFallback(path);
@@ -497,6 +556,17 @@ int main(int argc, char** argv) {
         ++frames;
     });
     assert(frames == 2);
+    { // DNG-only bursts still carry the same frozen merge intent.
+        auto dngOnly = j;
+        dngOnly.jpegRequested = false;
+        dngOnly.jpeg.singleJpegHotPixelCorrection = rawrcam::develop::BayerDefectSensitivity::High;
+        const auto dngPath = jobPath(root, "hot-pixel-dng-only.dng");
+        save(dngPath, dngOnly, [&](size_t) { return dngOnly.frame.raw16; });
+        uint64_t offset = 0;
+        auto header = loadHeader(dngPath, offset);
+        assert(!header.jpegRequested);
+        assert(header.jpeg.singleJpegHotPixelCorrection == rawrcam::develop::BayerDefectSensitivity::High);
+    }
     // Sharpening survives ordinary burst journals and acquisition journals,
     // including the header-only path used by lazy multiframe loading.
     for (uint32_t iterations : {0u, 2u, 3u, 4u, 5u, 6u, 7u}) {
@@ -513,6 +583,9 @@ int main(int argc, char** argv) {
             assert(header.jpeg.develop.captureSharpenFineDetail == fineDetail);
         }
         j.jpeg.develop.captureSharpenFineDetail = iterations != 0 && iterations % 2 == 1;
+        j.jpeg.singleJpegHotPixelCorrection = rawrcam::develop::bayerDefectSensitivityFromCode(iterations % 4);
+        j.jpeg.calibratedSites = iterations % 4 ? std::vector<uint32_t>{34, 68} : std::vector<uint32_t>{};
+        j.jpeg.correctCalibratedBaseDng = iterations % 2 != 0;
         j.jpeg.output.outputGamut = iterations % 2 ? rawrcam::encoding::jpeg::OutputGamut::DisplayP3
                                                    : rawrcam::encoding::jpeg::OutputGamut::SRgb;
         j.jpeg.output.aspectNum = iterations % 2 ? 65 : 0;
@@ -532,6 +605,9 @@ int main(int argc, char** argv) {
             assert(journalHeader.jpeg.develop.captureSharpenIterations == iterations);
             assert(journalHeader.jpeg.develop.captureSharpenFineDetail == j.jpeg.develop.captureSharpenFineDetail);
             assert(journalHeader.jpeg.output.outputGamut == j.jpeg.output.outputGamut);
+            assert(journalHeader.jpeg.singleJpegHotPixelCorrection == j.jpeg.singleJpegHotPixelCorrection);
+            assert(journalHeader.jpeg.calibratedSites == j.jpeg.calibratedSites);
+            assert(journalHeader.jpeg.correctCalibratedBaseDng == j.jpeg.correctCalibratedBaseDng);
             size_t consumed = 0;
             const auto loaded = load(sharpeningPath, [&](CaptureJob& header, size_t, const std::vector<uint8_t>& pixels) {
                 assert(header.jpeg.develop.captureSharpenIterations == iterations);
@@ -541,6 +617,9 @@ int main(int argc, char** argv) {
             assert(consumed == 2 && loaded.jpeg.develop.captureSharpenIterations == iterations);
             assert(loaded.jpeg.develop.captureSharpenFineDetail == j.jpeg.develop.captureSharpenFineDetail);
             assert(loaded.jpeg.output.outputGamut == j.jpeg.output.outputGamut);
+            assert(loaded.jpeg.singleJpegHotPixelCorrection == j.jpeg.singleJpegHotPixelCorrection);
+            assert(loaded.jpeg.calibratedSites == j.jpeg.calibratedSites);
+            assert(loaded.jpeg.correctCalibratedBaseDng == j.jpeg.correctCalibratedBaseDng);
             assert(loaded.jpeg.output.aspectNum == j.jpeg.output.aspectNum && loaded.jpeg.output.aspectDen == j.jpeg.output.aspectDen);
             assert(loaded.dng.aspectNum == 65 && loaded.dng.aspectDen == 24);
             assert(loaded.mergedDng.aspectNum == 65 && loaded.mergedDng.aspectDen == 24);
@@ -556,6 +635,53 @@ int main(int argc, char** argv) {
             constexpr size_t distortionBytes = sizeof(uint32_t) + sizeof(bool);  // absent optional
             constexpr size_t dcpBytes = sizeof(uint32_t) + sizeof(uint64_t);     // empty string
             size_t fieldEnd = acquisition ? bytes.size() - footerBytes : offset;
+            const size_t mapTail = 4 * sizeof(uint32_t) + j.jpeg.calibratedSites.size() * sizeof(uint32_t);
+            bytes.erase(fieldEnd - mapTail, mapTail);
+            fieldEnd -= mapTail;
+            { // Stage 3/4 retained automatic correction but had no stored map plan.
+                auto v31 = bytes;
+                const uint64_t version = acquisition ? 0x524157524a4f4220ull : 0x524157524a4f421full;
+                std::memcpy(v31.data() + sizeof(uint32_t), &version, sizeof(version));
+                const auto oldPath = jobPath(root, "stage4-burst.dng");
+                { std::ofstream output(oldPath, std::ios::binary); output.write(v31.data(), v31.size()); }
+                const auto old = loadHeader(oldPath, offset);
+                assert(old.jpeg.singleJpegHotPixelCorrection == j.jpeg.singleJpegHotPixelCorrection);
+                assert(old.jpeg.calibratedSites.empty() && !old.jpeg.correctCalibratedBaseDng);
+            }
+            { // Stage 2 had no burst correction: preserve that intent on recovery.
+                auto v29 = bytes;
+                const uint64_t version = acquisition ? 0x524157524a4f421eull : 0x524157524a4f421dull;
+                std::memcpy(v29.data() + sizeof(uint32_t), &version, sizeof(version));
+                const auto legacyPath = jobPath(root, "stage2-burst.dng");
+                { std::ofstream output(legacyPath, std::ios::binary); output.write(v29.data(), v29.size()); }
+                const auto old = loadHeader(legacyPath, offset);
+                assert(old.jpeg.singleJpegHotPixelCorrection == rawrcam::develop::BayerDefectSensitivity::Off);
+                size_t count = 0;
+                (void)load(legacyPath, [&](CaptureJob&, size_t, const std::vector<uint8_t>& pixels) {
+                    assert(pixels == j.frame.raw16); ++count;
+                });
+                assert(count == 2);
+            }
+            constexpr size_t hotPixelBytes = 2 * sizeof(uint32_t);
+            // Recreate v27/v28: no hot-pixel setting, but the previous gamut and all offsets remain valid.
+            bytes.erase(fieldEnd - hotPixelBytes, hotPixelBytes);
+            fieldEnd -= hotPixelBytes;
+            {
+                auto v27 = bytes;
+                const uint64_t version = acquisition ? 0x524157524a4f421cull : 0x524157524a4f421bull;
+                std::memcpy(v27.data() + sizeof(uint32_t), &version, sizeof(version));
+                const auto legacyPath = jobPath(root, "v27-no-hot-pixel.dng");
+                { std::ofstream output(legacyPath, std::ios::binary); output.write(v27.data(), v27.size()); }
+                const auto legacy = loadHeader(legacyPath, offset);
+                assert(legacy.jpeg.singleJpegHotPixelCorrection == rawrcam::develop::BayerDefectSensitivity::Off);
+                assert(legacy.jpeg.output.outputGamut == j.jpeg.output.outputGamut);
+                size_t count = 0;
+                (void)load(legacyPath, [&](CaptureJob&, size_t, const std::vector<uint8_t>& pixels) {
+                    assert(pixels == j.frame.raw16);
+                    ++count;
+                });
+                assert(count == 2);
+            }
             constexpr size_t gamutBytes = 2 * sizeof(uint32_t);
             bytes.erase(fieldEnd - gamutBytes, gamutBytes);
             fieldEnd -= gamutBytes;

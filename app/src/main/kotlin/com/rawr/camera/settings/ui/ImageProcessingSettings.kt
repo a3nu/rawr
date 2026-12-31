@@ -340,6 +340,23 @@ internal fun ImageSettings(state: SettingsUiState, dispatch: SettingsDispatch) {
                 onClick = { dispatch.invoke(OpenSection(SettingsSection.Denoise)) }
             )
             SettingDivider()
+            SettingsSwitchRow(
+                title = "Hot pixel correction",
+                checked = v.singleJpegHotPixelCorrection != HotPixelCorrection.Off,
+                supportingText = "Automatically detects hot pixels in JPEG and supported merges. Matching calibration maps also correct single DNGs.",
+                testTag = SettingsTestTags.row("Image", "hot_pixel_correction")
+            ) { enabled ->
+                dispatch.invoke(SetSingleJpegHotPixelCorrection(if (enabled) HotPixelCorrection.High else HotPixelCorrection.Off))
+            }
+            SettingDivider()
+            SettingsSwitchRow(
+                title = "Correct saved base DNG",
+                checked = v.correctCalibratedBaseDng,
+                supportingText = "Use matching calibration maps only. Off keeps the merge base RAW unchanged.",
+                enabled = v.singleJpegHotPixelCorrection != HotPixelCorrection.Off && v.saveBaseDng,
+                testTag = SettingsTestTags.row("Image", "hot_pixel_base_dng")
+            ) { dispatch.invoke(SetCorrectCalibratedBaseDng(it)) }
+            SettingDivider()
             CaptureSharpeningRows(state, dispatch)
             SettingDivider()
             SettingsRow(

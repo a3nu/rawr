@@ -26,6 +26,10 @@ import com.rawr.camera.storage.ZslBundleExportService
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
+// An armed maintenance press is consumed even when rejected. The capture
+// screen must not show a normal photo-saving or photo-failed indicator.
+internal const val CALIBRATION_PRESS_RESULT = Long.MIN_VALUE
+
 class StillCaptureCoordinator(
     private val application: Application,
     private val preview: RawPreviewCoordinator,
@@ -64,6 +68,7 @@ class StillCaptureCoordinator(
 
     private val artifactRequests = ConcurrentHashMap<Long, ArtifactRequest>()
     private val requestStates = ConcurrentHashMap<Long, RequestState>()
+    private val calibrationRequests = ConcurrentHashMap.newKeySet<Long>()
     private val fallbackAliases = ConcurrentHashMap<Long, Long>()
     private val finishedEvents = mutableListOf<CompletionEvent>()
 
@@ -78,7 +83,8 @@ class StillCaptureCoordinator(
                                     // acquire, and the phone is often lowered or turned meanwhile.
                                     val deviceRotationDegrees: Int = 0,
                                     val compositionFactor100: Int = 100,
-                                    val photoAspect: CompositionAspect = CompositionAspect())
+                                    val photoAspect: CompositionAspect = CompositionAspect(),
+                                    val calibrationNonce: String? = null)
     private val queuedInputs = java.util.concurrent.ConcurrentLinkedQueue<CaptureInput>()
     private val activeCaptures = java.util.concurrent.atomic.AtomicInteger(0)
     // Camera-session leases (native still leases), apart from process ownership (activeCaptures,
@@ -107,7 +113,8 @@ class StillCaptureCoordinator(
             requestedAtNs = requestedAtNs, deviceRotationDegrees = preview.captureDeviceRotationDegrees,
             compositionFactor100 = if ((format.dng || (format.jpeg && snapshot.jpegCompositionCrop)) &&
                 compositionFactor100 in COMPOSITION_FACTOR_RANGE) compositionFactor100 else 100,
-            photoAspect = if (format.dng || (format.jpeg && snapshot.jpegCompositionCrop)) photoAspect.sanitized() else CompositionAspect()))
+            photoAspect = if (format.dng || (format.jpeg && snapshot.jpegCompositionCrop)) photoAspect.sanitized() else CompositionAspect(),
+            calibrationNonce = HotPixelCalibration.take()))
         activeCaptures.incrementAndGet()
         pressCameraLeases += 1
         preview.beginStillCapture()
@@ -156,19 +163,35 @@ class StillCaptureCoordinator(
     fun capture(format: CaptureOutputFormat): Long {
         val input = checkNotNull(queuedInputs.poll()) { "Capture requires foreground admission" }
         var accepted = false
+        val calibration = input.calibrationNonce != null
         try {
-            val id = captureInternal(format.jpeg, input)
+            val id = if (calibration) captureCalibration(input) else captureInternal(format.jpeg, input)
             accepted = id != 0L
-            return id
+            return if (calibration) CALIBRATION_PRESS_RESULT else id
+        } catch (error: RuntimeException) {
+            if (!calibration) throw error
+            Log.e(TAG, "Calibration preparation failed", error)
+            return CALIBRATION_PRESS_RESULT
         } finally {
             input.releaseAssets()
             pressHandled(accepted)
             if (!accepted) {
+                HotPixelCalibration.reject(input.calibrationNonce, "Capture not accepted")
                 preview.cancelPreparedMultiframeCapture()
                 input.frozenAssetId?.let { com.rawr.camera.storage.releaseCaptureAssets(application.filesDir, it) }
                 releaseCapture()
             }
         }
+    }
+
+    private fun captureCalibration(input: CaptureInput): Long {
+        val nonce = requireNotNull(input.calibrationNonce)
+        if (!HotPixelCalibration.progress(nonce).startsWith("Armed")) return 0L
+        // The dedicated native entry requests six RAW samples without
+        // reading or changing the user's multiframe, merge or output settings.
+        val id = preview.startCalibrationCapture(nonce)
+        if (id != 0L) calibrationRequests.add(id)
+        return id
     }
 
     private fun captureInternal(jpegEnabled: Boolean, input: CaptureInput): Long {
@@ -203,6 +226,10 @@ class StillCaptureCoordinator(
             }
         if (BuildConfig.DEBUG) Log.i(TAG, "CAPTURE_TIMING stage=acquire event=end token=${input.requestedAtNs} frames=$multiframeFrames " +
             "wallMs=${(android.os.SystemClock.elapsedRealtimeNanos() - acquireStartedNs) / 1e6}")
+        // Device binding for ordinary correction only; never persist the hash.
+        val calibrationDevice = if (current.singleJpegHotPixelCorrection !=
+            com.rawr.camera.settings.model.HotPixelCorrection.Off)
+            runCatching { HotPixelCalibration.device(application) }.getOrNull() else null
         val multiframe = multiframeFrames >= 2
         val namedFrames = multiframeFrames
         val bracketFrames = if (multiframe) preview.preparedBracketFrameCount() else 0
@@ -302,6 +329,7 @@ class StillCaptureCoordinator(
                     denoiseModes = mfDenoise.toModesArray(),
                     denoiseStrengths = mfDenoise.toStrengthsArray(),
                     captureRecipe = output.recipe,
+                    calibrationDevice = calibrationDevice,
                     captureTone = CaptureRecipe.nativeTone(current),
                     captureFilmValues = current.filmSimLook.toFloatArray(),
                     captureFilmEnums = current.filmSimLook.toIntArray(),
@@ -331,6 +359,9 @@ class StillCaptureCoordinator(
                     multiframeDetailRestore = current.multiframeRextureDetailRestore,
                     multiframeRextureFullStep = current.multiframeRextureGrain == com.rawr.camera.settings.model.MultiframeRextureGrain.Full,
                     multiframeCpuAlign = current.multiframeCpuAlign.nativeId,
+                    rextureNarrowSearch = current.rextureNarrowSearch,
+                    rextureHalfPyramid = current.rextureHalfPyramid,
+                    rextureFitMotionCheck = current.rextureFitMotionCheck,
                     pressedAtNs = input.requestedAtNs
                 )
             } else {
@@ -360,6 +391,7 @@ class StillCaptureCoordinator(
                     denoiseModes = singleDenoise.toModesArray(),
                     denoiseStrengths = singleDenoise.toStrengthsArray(),
                     captureRecipe = output.recipe,
+                    calibrationDevice = calibrationDevice,
                     captureTone = CaptureRecipe.nativeTone(current),
                     captureFilmValues = current.filmSimLook.toFloatArray(),
                     captureFilmEnums = current.filmSimLook.toIntArray(),
@@ -462,6 +494,12 @@ class StillCaptureCoordinator(
         preview.pollDngWriteCompletion().takeIf { it.isNotBlank() }?.let { raw ->
             val parts = raw.split('\t', limit = 4)
             val nativeId = parts.getOrNull(0)?.toLongOrNull() ?: return@let
+            if (calibrationRequests.remove(nativeId)) {
+                // The native measurement has released its source frames. No
+                // output-store registration, publish, thumbnail or photo UI.
+                releaseCapture()
+                return@let
+            }
             val requestId = fallbackAliases[nativeId] ?: nativeId
             val success = parts.getOrNull(1) == "1"
             val displayName = parts.getOrNull(2).orEmpty()

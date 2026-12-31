@@ -6,9 +6,14 @@
 // reference pixels and share an 18x18 moving window, padded to whole vec4s.
 #include "rx_common.glsl"
 
+#ifdef RX_HALF
+#define RX_PYRAMID_STORAGE r16f
+#else
+#define RX_PYRAMID_STORAGE r32f
+#endif
 layout(local_size_x = 32) in;
-layout(set = 0, binding = 0, r32f) readonly uniform image2D refI;
-layout(set = 0, binding = 1, r32f) readonly uniform image2D movI;
+layout(set = 0, binding = 0, RX_PYRAMID_STORAGE) readonly uniform image2D refI;
+layout(set = 0, binding = 1, RX_PYRAMID_STORAGE) readonly uniform image2D movI;
 layout(set = 0, binding = 2, rg32f) uniform image2D flowI;
 layout(set = 0, binding = 3, rgba32f) readonly uniform image2D tilesI;
 layout(set = 0, binding = 4, r32f) writeonly uniform image2D costI;
@@ -26,8 +31,12 @@ shared ivec2 sBase[TPW];
 shared bool sValid[TPW];
 
 float sampleMov(ivec2 q, ivec2 n) {
+#ifdef RX_SQ
+    return imageLoad(movI, clamp(q, ivec2(0), n - 1)).x;
+#else
     if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, n))) return 0.0;
     return imageLoad(movI, q).x;
+#endif
 }
 
 vec4 loadRef4(ivec2 q) {
@@ -54,8 +63,10 @@ void main() {
         if (valid) {
             const vec2 fl = imageLoad(flowI, t).xy;
             vec2 rounded = roundEven(fl);
+#ifndef RX_SQ
             vec2 away = sign(fl) * floor(abs(fl) + 0.5);
             rounded = mix(rounded, away, vec2(equal(abs(fl - rounded), vec2(0.5))));
+#endif
             const ivec2 base = ivec2(rounded);
             sBase[tid] = base;
             sW0[tid] = t * TS + base - R;
@@ -88,7 +99,12 @@ void main() {
             [[unroll]] for (int g = 0; g < TS / 4; ++g) {
                 const vec4 right = sMov[row + g + 1];
                 const vec4 moving = sx == 0 ? left : (sx == 1 ? vec4(left.yzw, right.x) : vec4(left.zw, right.xy));
+#ifdef RX_SQ
+                const vec4 diff = loadRef4(origin + ivec2(4 * g, py)) - moving;
+                const vec4 error = diff * diff;
+#else
                 const vec4 error = abs(loadRef4(origin + ivec2(4 * g, py)) - moving);
+#endif
                 // Preserve the scalar matcher's row-major FP32 sum and tie ordering.
                 acc += error.x;
                 acc += error.y;

@@ -12,6 +12,7 @@
 #include "capture/multiframe/MergeExposure.h"
 #include "diagnostics/logging/RuntimeTraceRecorder.h"
 #include "imaging/FrameLimits.h"
+#include "develop/HotPixelCalibration.h"
 #include "vulkan/VulkanContext.h"
 namespace rawrcam::capture::multiframe {
 namespace {
@@ -111,10 +112,14 @@ void MultiframeCaptureCoordinator::setPersistZslRingEnabled(bool enabled) noexce
 void MultiframeCaptureCoordinator::initializeZslIfNeeded() noexcept {
     if (!configured_ || fullSizeOnly_) return;
     try {
-        if (experimentalMultiframeEnabled_ && !multiframeFrameRing_) {
+        if (liveRawRingNeeded() && !multiframeFrameRing_) {
             // The ladder capture pins its frames next to a full normal burst.
-            const std::size_t ringFrames = multiframeRingFrames(config_.rawWidth, config_.rawHeight) +
-                                           (rextureBracketEnabled_ ? kLadderRingSlots : 0u);
+            const std::size_t normalCapacity = multiframeRingFrames(config_.rawWidth, config_.rawHeight);
+            const std::size_t calibrationCapacity = develop::calibration::kRequestedFrames +
+                rawrcam::imaging::kRealtimeFramesInFlight + 1u;
+            const std::size_t ringFrames = experimentalMultiframeEnabled_
+                ? normalCapacity + (rextureBracketEnabled_ ? kLadderRingSlots : 0u)
+                : std::min(normalCapacity, calibrationCapacity);
             multiframeFrameRing_ = std::make_unique<rawrcam::capture::multiframe::MultiframeFrameRing>(
                 vulkanContext_.physicalDevice(), vulkanContext_.device(), config_.rawWidth, config_.rawHeight,
                 ringFrames);
@@ -128,6 +133,37 @@ void MultiframeCaptureCoordinator::initializeZslIfNeeded() noexcept {
         rawrcam::diagnostics::RuntimeTraceRecorder::instance().record(
             rawrcam::diagnostics::RuntimeTraceStage::ZslRingRetireFail, 0, 0, -1, 0, 0, 1u, 0);
     }
+}
+
+bool MultiframeCaptureCoordinator::beginCalibrationCollection() noexcept {
+    if (!configured_ || calibrationCollecting_ || pendingMultiframeCapture_ || activeBracket_) return false;
+    calibrationCollecting_ = true;
+    initializeZslIfNeeded();
+    if (!fullSizeOnly_ && !multiframeFrameRing_) {
+        calibrationCollecting_ = false;
+        return false;
+    }
+    calibrationAfterNs_ = multiframeFrameRing_ ? multiframeFrameRing_->latestInputTimestampNs() : 0u;
+    return true;
+}
+
+void MultiframeCaptureCoordinator::endCalibrationCollection() noexcept {
+    if (!calibrationCollecting_) return;
+    calibrationCollecting_ = false;
+    calibrationAfterNs_ = 0;
+    cancelPreparedMultiframeCapture();
+    // Snapshot pins own their RAW ring until the measurement worker releases them.
+    // Never tear down a ring which the normal multiframe setting owns.
+    if (!experimentalMultiframeEnabled_) {
+        multiframeFrameRing_.reset();
+        ringCapacity_ = 0;
+    }
+}
+
+uint32_t MultiframeCaptureCoordinator::prepareCalibrationFrames(bool allowPartial) noexcept {
+    if (!calibrationCollecting_ || !multiframeFrameRing_ || pendingMultiframeCapture_) return 0u;
+    return freezePreparedFrames(develop::calibration::kRequestedFrames, 0u, calibrationAfterNs_,
+        allowPartial ? develop::calibration::kMinFrames : develop::calibration::kRequestedFrames);
 }
 
 void MultiframeCaptureCoordinator::retireFrame(uint64_t timestampNs) noexcept {
@@ -160,11 +196,11 @@ void MultiframeCaptureCoordinator::abandonBracket(std::uint64_t bracketRequestId
     if (activeBracket_ && activeBracket_->requestId() == bracketRequestId) abandonActiveBracket();
 }
 
-std::shared_ptr<BracketCollector> MultiframeCaptureCoordinator::armLongExposureBurst(std::uint32_t maxFrames) noexcept {
-    if (!experimentalMultiframeEnabled_ || !multiframeFrameRing_ || pendingMultiframeCapture_ || config_.cfa > 3u)
+std::shared_ptr<BracketCollector> MultiframeCaptureCoordinator::armLongExposureBurst(std::uint32_t maxFrames, bool calibration) noexcept {
+    if ((calibration ? !calibrationCollecting_ : (!experimentalMultiframeEnabled_ || calibrationCollecting_)) || !multiframeFrameRing_ || pendingMultiframeCapture_ || config_.cfa > 3u)
         return nullptr;
     // Pinned long frames share the ring with the preview frames in flight.
-    const std::size_t capacity = multiframeRingFrames(config_.rawWidth, config_.rawHeight);
+    const std::size_t capacity = calibration ? ringCapacity_ : multiframeRingFrames(config_.rawWidth, config_.rawHeight);
     const std::size_t free = capacity > rawrcam::imaging::kRealtimeFramesInFlight + 1u
                                  ? capacity - rawrcam::imaging::kRealtimeFramesInFlight - 1u
                                  : 0u;
@@ -191,10 +227,16 @@ std::shared_ptr<BracketCollector> MultiframeCaptureCoordinator::armLongExposureB
 uint32_t MultiframeCaptureCoordinator::prepareExperimentalMultiframeOnShutter(uint32_t maxFrames,
                                                                                std::uint64_t beforeNs) noexcept {
     auto& trace = rawrcam::diagnostics::RuntimeTraceRecorder::instance();
-    if (!experimentalMultiframeEnabled_ || !multiframeFrameRing_ || pendingMultiframeCapture_) {
+    if (!experimentalMultiframeEnabled_ || calibrationCollecting_ || !multiframeFrameRing_ || pendingMultiframeCapture_) {
         trace.record(rawrcam::diagnostics::RuntimeTraceStage::MultiframeTrigger, 0, 0, -1, 0, 0, 1u, 0);
         return 0u;
     }
+    return freezePreparedFrames(maxFrames, beforeNs, 0u, 2u);
+}
+
+uint32_t MultiframeCaptureCoordinator::freezePreparedFrames(uint32_t maxFrames, std::uint64_t beforeNs,
+                                                            std::uint64_t afterNs, uint32_t minimum) noexcept {
+    auto& trace = rawrcam::diagnostics::RuntimeTraceRecorder::instance();
     // The merge handles every 2x2 Bayer arrangement (codes 0..3); anything else
     // (e.g. MONO) has no CFA phases to merge, so say why instead of going quiet.
     if (config_.cfa > 3u) {
@@ -203,11 +245,11 @@ uint32_t MultiframeCaptureCoordinator::prepareExperimentalMultiframeOnShutter(ui
         return 0u;
     }
     try {
-        auto frozen = multiframeFrameRing_->freeze(maxFrames, beforeNs);
+        auto frozen = multiframeFrameRing_->freeze(maxFrames, beforeNs, afterNs);
         trace.record(rawrcam::diagnostics::RuntimeTraceStage::MultiframeSnapshot, 0, 0, -1, 0, 0,
                      static_cast<uint32_t>(frozen ? frozen->refs.size() : 0),
                      static_cast<int64_t>(multiframeFrameRing_->usedBytes()));
-        if (!frozen) {
+        if (!frozen || frozen->frames.size() < minimum) {
             trace.record(rawrcam::diagnostics::RuntimeTraceStage::MultiframeFail, 0, 0, -1, 0, 0, 4u, 0);
             return 0u;
         }
@@ -259,7 +301,15 @@ uint64_t MultiframeCaptureCoordinator::startPreparedMultiframeCapture(
     bool filmEnabled, const spektrafilm_native::FilmLook& filmLook) noexcept {
     // A rejected request closes its destinations as the contexts go out of scope.
     const bool jpegRequested = mergedJpeg.output.outputFd.valid();
-    if (!pendingMultiframeCapture_ || (!baseDng.outputFd.valid() && !mergedDng.outputFd.valid() && !jpegRequested) ||
+    const bool calibrationOnly = !mergedJpeg.hotPixelCalibrationNonce.empty();
+    const bool hasOutput = baseDng.outputFd.valid() || mergedDng.outputFd.valid() || jpegRequested;
+    // A prepared calibration burst cannot be consumed by an ordinary save,
+    // and an ordinary prepared burst cannot be consumed by calibration.
+    if (calibrationOnly != calibrationCollecting_) return 0u;
+    if (calibrationOnly && (!develop::calibration::isArmed(mergedJpeg.hotPixelCalibrationNonce) ||
+        preparedFrameCount() < develop::calibration::kMinFrames ||
+        preparedFrameCount() > develop::calibration::kRequestedFrames)) return 0u;
+    if (!pendingMultiframeCapture_ || !validMultiframeOutputIntent(calibrationOnly, hasOutput, dumpRzslRequested) ||
         (jpegRequested && (mergedJpeg.output.quality < 95 || mergedJpeg.output.quality > 100))) {
         pendingMultiframeCapture_.reset();
         return 0u;
@@ -302,6 +352,8 @@ uint64_t MultiframeCaptureCoordinator::startPreparedMultiframeCapture(
 }
 
 void MultiframeCaptureCoordinator::resetZsl() noexcept {
+    calibrationCollecting_ = false;
+    calibrationAfterNs_ = 0;
     cancelPreparedMultiframeCapture();
     // Ring destruction waits its GPU copy fences before codec source buffers disappear.
     multiframeFrameRing_.reset();

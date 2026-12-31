@@ -144,6 +144,8 @@ class NativePreviewEngine {
     /** Flash: 0 off, 1 auto, 2 on, 3 torch. */
     external fun setFlashMode(handle: Long, mode: Int)
 
+    external fun startCalibrationCapture(handle: Long, nonce: String): Long
+
     external fun startPreparedMultiframeCapture(
         handle: Long,
         baseDngOutputFd: Int,
@@ -203,7 +205,9 @@ class NativePreviewEngine {
         aspectNum: Int = 0,
         aspectDen: Int = 0,
         jpegAspectNum: Int = 0,
-        jpegAspectDen: Int = 0
+        jpegAspectDen: Int = 0,
+        calibrationNonce: String? = null,
+        calibrationDevice: String? = null
     ): Long
 
     external fun cancelPreparedMultiframeCapture(handle: Long)
@@ -274,7 +278,8 @@ class NativePreviewEngine {
         aspectNum: Int = 0,
         aspectDen: Int = 0,
         jpegAspectNum: Int = 0,
-        jpegAspectDen: Int = 0
+        jpegAspectDen: Int = 0,
+        calibrationDevice: String? = null
     ): Long
 
     external fun pollDngWriteCompletion(handle: Long): String

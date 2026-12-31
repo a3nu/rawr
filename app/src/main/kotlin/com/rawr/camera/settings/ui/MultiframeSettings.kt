@@ -118,6 +118,38 @@ internal fun MultiframeSettings(state: SettingsUiState, dispatch: SettingsDispat
                 ) { dispatch.invoke(SetMultiframeCpuAlign(it)) }
             }
         }
+        if (rexture) {
+            SettingsGroup(
+                title = "Rexture Quality",
+                description = "Quality defaults match Frame v0.3.5. Alignment options affect GPU-aligned companions only; the motion check applies to Rexturation."
+            ) {
+                DropdownChoiceRow(
+                    title = "Alignment search",
+                    selected = state.values.rextureNarrowSearch,
+                    values = listOf(false, true),
+                    label = { if (it) "9 candidates (Performance)" else "81 candidates (Default)" },
+                    enabled = enabled,
+                    testTag = SettingsTestTags.row("Multiframe", "rexture_alignment_search")
+                ) { dispatch.invoke(SetRextureNarrowSearch(it)) }
+                SettingDivider()
+                DropdownChoiceRow(
+                    title = "Alignment pyramid precision",
+                    selected = state.values.rextureHalfPyramid,
+                    values = listOf(false, true),
+                    label = { if (it) "FP16 (Performance)" else "FP32 (Default)" },
+                    enabled = enabled,
+                    testTag = SettingsTestTags.row("Multiframe", "rexture_pyramid_precision")
+                ) { dispatch.invoke(SetRextureHalfPyramid(it)) }
+                SettingDivider()
+                SettingsSwitchRow(
+                    title = "Additional motion check",
+                    checked = state.values.rextureFitMotionCheck,
+                    supportingText = "Protects fine details against ghosting during Rexturation. On by default.",
+                    enabled = enabled && state.values.multiframeRextureDetailRestore,
+                    testTag = SettingsTestTags.row("Multiframe", "rexture_fit_motion_check")
+                ) { dispatch.invoke(SetRextureFitMotionCheck(it)) }
+            }
+        }
     }
 }
 

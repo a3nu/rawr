@@ -529,7 +529,8 @@ class RawPreviewCoordinator(application: Application) : AutoCloseable {
         aspectNum: Int = 0,
         aspectDen: Int = 0,
         jpegAspectNum: Int = 0,
-        jpegAspectDen: Int = 0
+        jpegAspectDen: Int = 0,
+        calibrationDevice: String? = null
     ): Long {
         val subsampling = subsamplingCode(jpegChromaSubsamplingId)
         val demosaic = demosaicCode(demosaicAlgorithm)
@@ -566,9 +567,12 @@ class RawPreviewCoordinator(application: Application) : AutoCloseable {
             denoiseStrengths,
             captureRecipe, captureTone, captureFilmValues, captureFilmEnums, captureFilmEnabled,
             ultraHdrEnabled, ultraHdrGainmapQuality.coerceIn(1, 100),
-            dngCompressionCode(dngCompressionId), gps, level?.toNative(), compositionFactor100, jpegCompositionFactor100, aspectNum, aspectDen, jpegAspectNum, jpegAspectDen
+            dngCompressionCode(dngCompressionId), gps, level?.toNative(), compositionFactor100, jpegCompositionFactor100, aspectNum, aspectDen, jpegAspectNum, jpegAspectDen, calibrationDevice
         )
     }
+
+    fun startCalibrationCapture(nonce: String): Long =
+        native.startCalibrationCapture(nativeHandle, nonce)
 
     fun startPreparedMultiframeCapture(
         deviceRotationDegrees: Int = captureDeviceRotationDegrees,
@@ -602,6 +606,9 @@ class RawPreviewCoordinator(application: Application) : AutoCloseable {
         multiframeDetailRestore: Boolean = false,
         multiframeRextureFullStep: Boolean = false,
         multiframeCpuAlign: Int = 0,
+        rextureNarrowSearch: Boolean = false,
+        rextureHalfPyramid: Boolean = false,
+        rextureFitMotionCheck: Boolean = true,
         distortionCorrectionEnabled: Boolean,
         filmDescription: String?,
         defringeEnabled: Boolean,
@@ -627,7 +634,9 @@ class RawPreviewCoordinator(application: Application) : AutoCloseable {
         aspectNum: Int = 0,
         aspectDen: Int = 0,
         jpegAspectNum: Int = 0,
-        jpegAspectDen: Int = 0
+        jpegAspectDen: Int = 0,
+        calibrationNonce: String? = null,
+        calibrationDevice: String? = null
     ): Long {
         val subsampling = subsamplingCode(jpegChromaSubsamplingId)
         val demosaic = demosaicCode(demosaicAlgorithm)
@@ -657,10 +666,12 @@ class RawPreviewCoordinator(application: Application) : AutoCloseable {
             mergedDngDisplayName,
             jpegDisplayName,
             dumpRzslRequested,
-            // Tuning contract + chroma-denoise flag (JNI index 22) + merge values (23-28) + Rexture detail restoration (29; 0 off, 1 on, 2 on with the step at full strength) + CPU alignment mode (30).
+            // Tuning contract + chroma-denoise flag (JNI index 22) + merge values (23-28) + Rexture detail restoration (29; 0 off, 1 on, 2 on with the step at full strength) + CPU alignment mode (30) + Frame quality options (31-33).
             multiframeTuning.sanitized().let { tuning ->
                 tuning.nativeValues() + (if (multiframeChromaDenoise) 1f else 0f) + tuning.nativeMergeValues() +
-                    (if (!multiframeDetailRestore) 0f else if (multiframeRextureFullStep) 2f else 1f) + multiframeCpuAlign.coerceIn(0, 2).toFloat()
+                    (if (!multiframeDetailRestore) 0f else if (multiframeRextureFullStep) 2f else 1f) + multiframeCpuAlign.coerceIn(0, 2).toFloat() +
+                    (if (rextureNarrowSearch) 1f else 0f) + (if (rextureHalfPyramid) 1f else 0f) +
+                    (if (rextureFitMotionCheck) 1f else 0f)
             },
             multiframeBaseFrameMode.nativeId,
             distortionCorrectionEnabled,
@@ -673,7 +684,7 @@ class RawPreviewCoordinator(application: Application) : AutoCloseable {
             denoiseStrengths,
             captureRecipe, captureTone, captureFilmValues, captureFilmEnums, captureFilmEnabled,
             ultraHdrEnabled, ultraHdrGainmapQuality.coerceIn(1, 100),
-            dngCompressionCode(dngCompressionId), gps, level?.toNative(), pressedAtNs, compositionFactor100, jpegCompositionFactor100, aspectNum, aspectDen, jpegAspectNum, jpegAspectDen
+            dngCompressionCode(dngCompressionId), gps, level?.toNative(), pressedAtNs, compositionFactor100, jpegCompositionFactor100, aspectNum, aspectDen, jpegAspectNum, jpegAspectDen, calibrationNonce, calibrationDevice
         )
     }
 

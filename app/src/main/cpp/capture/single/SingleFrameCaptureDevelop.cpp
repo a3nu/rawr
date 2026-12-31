@@ -9,6 +9,8 @@
 #include <sys/system_properties.h>
 
 #include "develop/HotPixelConceal.h"
+#include "develop/SingleJpegDefectCorrection.h"
+#include "geometry/CfaPattern.h"
 #include "develop/render/DenoiseProfile.h"
 #include "geometry/OrientationTransform.h"
 #include "vulkan/VulkanDispatch.h"
@@ -59,14 +61,36 @@ bool SingleFrameCaptureDevelop::start(const std::shared_ptr<const rawrcam::imagi
         // DNG writer is never mutated; without a map the demosaic reads
         // the shared bytes directly (no copy).
         std::shared_ptr<const std::vector<uint8_t>> demosaicRaw(capturedHandle, &captured.raw16);
+        std::shared_ptr<std::vector<uint8_t>> concealed;
         if (!captured.metadata.hotPixelMap.empty() && !captured.raw16.empty()) {
-            auto concealed = std::make_shared<std::vector<uint8_t>>(captured.raw16);
+            concealed = std::make_shared<std::vector<uint8_t>>(captured.raw16);
             const std::size_t fixed = develop::concealHotPixelsInPackedRaw16(
                 *concealed, captured.width, captured.height, captured.metadata.hotPixelMap);
             emit("HOT_PIXEL_CONCEAL requestId=" + std::to_string(captured.requestId) + " fixed=" +
                  std::to_string(fixed) + " reported=" + std::to_string(captured.metadata.hotPixelMap.size() / 2));
-            demosaicRaw = std::move(concealed);
         }
+        if (request.singleJpegHotPixelCorrection != develop::BayerDefectSensitivity::Off) {
+            const auto begin = std::chrono::steady_clock::now();
+            // Stored snapshots (including journal recovery) are already Bayer
+            // after ingress remosaic/reduction. The originating cfaBlock is NOT
+            // their stored CFA. Skip unknown CFA; do not infer it from resolution.
+            const bool knownBayer = camera.rawPreviewCfa <= 3 && camera.camera2Cfa >= 0 && camera.camera2Cfa <= 3;
+            const develop::BayerDefectPlane plane{
+                captured.width, captured.height, captured.packedRowStrideBytes, knownBayer ? 1u : 0u,
+                geometry::reorderRggbByCode(captured.metadata.blackLevelPhysicalRggb, camera.rawPreviewCfa),
+                captured.metadata.effectiveWhiteLevel};
+            const auto result = develop::correctSingleJpegDefects(
+                captured.raw16, concealed, plane, request.singleJpegHotPixelCorrection);
+            const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - begin).count();
+            emit("HOT_PIXEL_AUTO requestId=" + std::to_string(captured.requestId) +
+                 " sensitivity=" + std::to_string(static_cast<uint32_t>(request.singleJpegHotPixelCorrection)) +
+                 " status=" + std::to_string(static_cast<int>(result.status)) +
+                 " candidates=" + std::to_string(result.candidates) +
+                 " fixed=" + std::to_string(result.replaced) + " skipped=" + std::to_string(result.skipped) +
+                 " ms=" + std::to_string(ms));
+        }
+        if (concealed) demosaicRaw = std::move(concealed);
 
         switch (jpegContext.develop.demosaicAlgorithm) {
             // Default to the secondary queue when present. The opt-in primary

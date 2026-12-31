@@ -478,7 +478,7 @@ struct NativeCameraController::Impl final : CameraEventSink {
         return deferredCaptureExposureLocked();
     }
     // Full-size stills of a capture-stream route at the viewfinder's exposure.
-    bool captureFullSize(uint64_t requestId, uint32_t count, bool retainFocus, bool moreExposures) {
+    bool captureFullSize(uint64_t requestId, uint32_t count, bool retainFocus, bool moreExposures, bool calibration) {
         std::unique_lock<std::mutex> lock(mutex);
         // Queue the whole burst as one sequence. Only an unrelated capture is
         // blocked while that sequence remains unresolved.
@@ -531,6 +531,7 @@ struct NativeCameraController::Impl final : CameraEventSink {
         }
         // This copy belongs only to the still; preview controls remain untouched.
         auto stillControl = control;
+        if (calibration) stillControl.flashMode = 0;
         stillControl.viewfinderFocusHold.reset();  // the still uses its own focus plan
         stillControl.stillFocusDistance = fullSizeFocusDistance;
         diag("CAMERA_STILL_FOCUS tag=" + std::to_string(requestId) + " epoch=" + std::to_string(control.focusEpoch) +
@@ -541,15 +542,35 @@ struct NativeCameraController::Impl final : CameraEventSink {
              " ageMs=" + std::to_string(monotonicMs() - control.focusObservedAtMs));
         preparingFocus = false;
         CameraRequestPipeline::BracketExposure e{};
-        // Past the viewfinder cap, the stills take the capture's own pair.
-        if (const auto deferred = deferredCaptureExposureLocked()) {
-            e = {deferred->exposureTimeNs, deferred->sensitivity};
-        } else if (control.exposureMode == ExposureControlMode::Manual) {
-            e = {control.requestedExposureTimeNs, control.requestedSensitivity};
-        } else if (control.rawrAeActive && control.rawrAeExposureTimeNs > 0 && control.rawrAeSensitivity > 0) {
-            e = {control.rawrAeExposureTimeNs, control.rawrAeSensitivity};
-        } else if (control.appliedExposureTimeNs && control.appliedSensitivity) {
-            e = {*control.appliedExposureTimeNs, *control.appliedSensitivity};
+        const auto pickExposure = [&] {
+            CameraRequestPipeline::BracketExposure picked{};
+            // Past the viewfinder cap, the stills take the capture's own pair.
+            if (const auto deferred = deferredCaptureExposureLocked()) {
+                picked = {deferred->exposureTimeNs, deferred->sensitivity};
+            } else if (control.exposureMode == ExposureControlMode::Manual) {
+                picked = {control.requestedExposureTimeNs, control.requestedSensitivity};
+            } else if (control.rawrAeActive && control.rawrAeExposureTimeNs > 0 && control.rawrAeSensitivity > 0) {
+                picked = {control.rawrAeExposureTimeNs, control.rawrAeSensitivity};
+            } else if (control.appliedExposureTimeNs && control.appliedSensitivity) {
+                picked = {*control.appliedExposureTimeNs, *control.appliedSensitivity};
+            }
+            return picked;
+        };
+        const auto missing = [](const CameraRequestPipeline::BracketExposure& x) {
+            return x.exposureTimeNs <= 0 || x.sensitivity <= 0;
+        };
+        e = pickExposure();
+        // Right after a lens switch the new lens's viewfinder may not have reported an exposure yet. Wait for it, with
+        // the lock released, instead of dropping the photo.
+        if (missing(e)) {
+            const int64_t waitFrom = monotonicMs();
+            while (missing(e) && monotonicMs() - waitFrom < 2000) {
+                captureChanged.wait_for(lock, std::chrono::milliseconds(40));
+                if (!valid()) return abandon();
+                e = pickExposure();
+            }
+            diag("CAMERA_FULL_SIZE_WAIT_EXPOSURE tag=" + std::to_string(requestId) + " waitedMs=" +
+                 std::to_string(monotonicMs() - waitFrom) + " found=" + std::to_string(missing(e) ? 0 : 1));
         }
         // With levels the viewfinder's black floor confirms, the still takes that checked frame's exposure. Unconfirmed
         // or mismatched levels never cancel the still: it goes out with the normal exposure and the log says so, since
@@ -669,7 +690,7 @@ struct NativeCameraController::Impl final : CameraEventSink {
         return deviceSession.hasCaptureStream();
     }
 
-    bool captureLongExposure(uint64_t requestId, NativeCameraController::LongExposure* submitted, uint32_t count) {
+    bool captureLongExposure(uint64_t requestId, NativeCameraController::LongExposure* submitted, uint32_t count, bool calibration) {
         std::lock_guard<std::mutex> lock(mutex);
         const auto pair = deferredCaptureExposureLocked();
         if (!pair || requestId == 0 || count == 0 || count > capture::kMaxBurstFrames || !deviceSession.request())
@@ -696,7 +717,15 @@ struct NativeCameraController::Impl final : CameraEventSink {
         longExposureSubmitted = std::chrono::steady_clock::now();
         const std::vector<CameraRequestPipeline::BracketExposure> exposures(
             count, CameraRequestPipeline::BracketExposure{pair->exposureTimeNs, pair->sensitivity});
-        const bool sent = requests.captureBracket(deviceSession.session(), deviceSession.request(), control, exposures, requestId);
+        auto stillControl = control;
+        if (calibration) stillControl.flashMode = 0;
+        CameraRequestPipeline::PrepareRequest prepare;
+        if (calibration) prepare = [](CameraRequest* request) {
+            const uint8_t flashOff = ACAMERA_FLASH_MODE_OFF;
+            return request->setU8(ACAMERA_FLASH_MODE, 1, &flashOff) == ACAMERA_OK;
+        };
+        const bool sent = requests.captureBracket(deviceSession.session(), deviceSession.request(), stillControl,
+                                                  exposures, requestId, prepare);
         diag("CAMERA_LONG_EXPOSURE_SUBMIT sent=" + std::to_string(sent ? 1 : 0) + " tag=" + std::to_string(requestId) +
              " count=" + std::to_string(count) +
              " exposureNs=" + std::to_string(pair->exposureTimeNs) + " iso=" + std::to_string(pair->sensitivity) +
@@ -2531,8 +2560,8 @@ std::optional<double> NativeCameraController::longFrameRoomEv() const { return i
 std::optional<NativeCameraController::LongExposure> NativeCameraController::deferredCaptureExposure() const {
     return impl_->deferredCaptureExposure();
 }
-bool NativeCameraController::captureFullSize(uint64_t requestId, uint32_t count, bool retainFocus, bool moreExposures) {
-    return impl_->captureFullSize(requestId, count, retainFocus, moreExposures);
+bool NativeCameraController::captureFullSize(uint64_t requestId, uint32_t count, bool retainFocus, bool moreExposures, bool calibration) {
+    return impl_->captureFullSize(requestId, count, retainFocus, moreExposures, calibration);
 }
 bool NativeCameraController::waitFullSizeIdle(int64_t timeoutMs) { return impl_->waitFullSizeIdle(timeoutMs); }
 bool NativeCameraController::fullSizeSequenceRunning() const { return impl_->fullSizeSequenceRunning(); }
@@ -2552,8 +2581,8 @@ bool NativeCameraController::fullSizeBurstSequential() const {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     return impl_->fullSizeBurstSequential;
 }
-bool NativeCameraController::captureLongExposure(uint64_t requestId, LongExposure* submitted, uint32_t count) {
-    return impl_->captureLongExposure(requestId, submitted, count);
+bool NativeCameraController::captureLongExposure(uint64_t requestId, LongExposure* submitted, uint32_t count, bool calibration) {
+    return impl_->captureLongExposure(requestId, submitted, count, calibration);
 }
 std::vector<capture::multiframe::LadderFrame> NativeCameraController::planLadderFrames(
     const metadata::FrameMetadataSnapshot& base, uint32_t maxFrames) {

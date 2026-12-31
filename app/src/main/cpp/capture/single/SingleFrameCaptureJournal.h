@@ -10,7 +10,8 @@ class SingleFrameCaptureJournal final {
     explicit SingleFrameCaptureJournal(CaptureDiagnostic diagnostic) : diagnostic_(std::move(diagnostic)) {}
     void setAdmission(persistence::CaptureReservation reservation, std::string path);
     void setResident(bool value) noexcept { keepRawResident_.store(value); }
-    void freeze(const encoding::dng::DngCaptureContext& dng, const JpegCaptureRequest* jpeg);
+    void freeze(const encoding::dng::DngCaptureContext& dng, const JpegCaptureRequest& jpeg, bool jpegRequested);
+    const JpegCaptureRequest& frozenJpeg() const noexcept { return frozen_.jpeg; }
     void commit(SingleFrameSnapshot& snapshot);
     void reloadRaw(SingleFrameSnapshot& snapshot) const;
     void markFilmFallback() const { persistence::markFilmFallback(durablePath_); }

@@ -8,8 +8,13 @@
 // Starts from lk_refine.comp (tensor) and tile_modes() of the reference.
 #include "rx_tables.glsl"
 
+#ifdef RX_HALF
+#define RX_PYRAMID_STORAGE r16f
+#else
+#define RX_PYRAMID_STORAGE r32f
+#endif
 layout(local_size_x = 16, local_size_y = 16) in;
-layout(set = 0, binding = 0, r32f) readonly uniform image2D refI;
+layout(set = 0, binding = 0, RX_PYRAMID_STORAGE) readonly uniform image2D refI;
 layout(set = 0, binding = 1, rgba32f) writeonly uniform image2D tilesI;
 layout(push_constant) uniform P { int ts; int level; float alpha, beta; } p;
 

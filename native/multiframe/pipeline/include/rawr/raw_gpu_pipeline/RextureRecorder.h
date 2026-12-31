@@ -14,7 +14,8 @@ namespace rawr::raw_gpu_pipeline {
 // Image names of the Rexture arena (see makeRextureScratchLayout). "rx_base_*" live for the whole burst, "rx_alt_*" for
 // one companion frame.
 // debug = verification build: adds full-resolution debug images (never allocated in production).
-ScratchLayout makeRextureScratchLayout(const MultiframeGeometry&, bool debug = false, bool detail = true, bool ladder = false);
+ScratchLayout makeRextureScratchLayout(const MultiframeGeometry&, bool debug = false, bool detail = true, bool ladder = false,
+                                       bool halfPyramid = false, bool fitMotionCheck = true);
 
 // Records the Rexture merge stages against ResourceArena. Each method leaves its results in the arena so the next one
 // may run in a later command buffer (same submission-safe contract as MultiframeRecorder).

@@ -34,6 +34,11 @@ struct CameraContextMetadata {
     uint64_t cameraContextGeneration = 0;
     std::string cameraId;
     std::string lensId;
+    // Transient exact route identity for explicitly armed dark calibration.
+    // Never serialized in journals; recovery cannot learn a calibration.
+    std::string calibrationRouteIdentity;
+    bool calibrationDirectBayer = false;
+    bool calibrationPhotoStream = false;
     SensorGeometry geometry{};
     // Layout of the configured RAW stream; downstream consumers always see
     // unpacked RAW16 after ingress, but CPU readers must decode RAW10 groups.

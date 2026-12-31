@@ -38,7 +38,10 @@ arguments or repository files. Partial configuration fails explicitly.
 Rebuild to produce `app-release.apk`. Verify with the SDK's `apksigner verify
 --verbose --print-certs` and `uv run --no-project tools/release/release_artifact_check.py <apk>`.
 The check verifies non-debuggable packaging, arm64 libraries, alignment, and
-memory-mapped assets, and prints APK/DEX sizes. Preserve release mapping and
+memory-mapped assets, and prints APK/DEX sizes. By default it also checks a
+local debug APK if present; use `--release-only` when validating a signed
+release independently of an unrelated debug artifact. Release limits and
+other release checks are unchanged. Preserve release mapping and
 native symbol outputs with your private release records.
 
 A private key cannot update the old debug-signed `com.rawr.camera` installation;

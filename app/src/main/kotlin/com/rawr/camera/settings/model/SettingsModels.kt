@@ -491,6 +491,13 @@ enum class DemosaicAlgorithm(val label: String) {
 }
 
 /** RawTherapee capture sharpening strength: Richardson-Lucy iterations after demosaic. */
+enum class HotPixelCorrection(val label: String) {
+    Off("Off"), Low("Low"), Medium("Medium"), High("High");
+    // Keep legacy values for preferences/recipes; all enabled live settings
+    // now map to the same validated automatic sensitivity.
+    fun asToggle(): HotPixelCorrection = if (this == Off) Off else High
+}
+
 enum class CaptureSharpeningLevel(val label: String, val iterations: Int) {
     Low("Low", 2),
     Medium("Medium", 3),
@@ -725,6 +732,9 @@ data class SettingsValues(
     val multiframeRextureNativeRgb: Boolean = false,
     /** Rexturation (Rexture's detail fit, native rx_fit pass; on by default): merged image, so it is in the DNG and the JPEG. */
     val multiframeRextureDetailRestore: Boolean = true,
+    val rextureNarrowSearch: Boolean = false,
+    val rextureHalfPyramid: Boolean = false,
+    val rextureFitMotionCheck: Boolean = true,
     val multiframeRextureGrain: MultiframeRextureGrain = MultiframeRextureGrain.Full,
     val multiframeRextureBracket: Boolean = false,
     // Rexture on a quad Photo CFA lens: merge the quad frames as they are instead of remosaicing each to Bayer first.
@@ -749,6 +759,8 @@ data class SettingsValues(
     val videoDefringeEnabled: Boolean = false,
     val videoDefringeStrength: Float = 1f,
     // Photo capture sharpening (render only: JPEG and Renderer, never the DNG).
+    val singleJpegHotPixelCorrection: HotPixelCorrection = HotPixelCorrection.Off,
+    val correctCalibratedBaseDng: Boolean = false,
     val photoCaptureSharpeningEnabled: Boolean = true,
     val photoCaptureSharpeningLevel: CaptureSharpeningLevel = CaptureSharpeningLevel.Low,
     // Experimental: capture sharpening runs the fine-detail stage (noise-gated fine-band boost) instead of

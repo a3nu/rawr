@@ -39,6 +39,8 @@ struct Config {
     // Experimental exposure ladder: shorter companions for highlights above the base's clip (RX_LADDER shader variants). The
     // output then holds values above 1.
     bool ladder = false;
+    bool narrowAlignmentSearch = false;  // level 2 only, 9 instead of 81 candidates
+    bool fitMotionCheck = true;  // extra per-companion Rexturation motion weight
 };
 
 [[nodiscard]] inline bool valid(const Config& c) noexcept {

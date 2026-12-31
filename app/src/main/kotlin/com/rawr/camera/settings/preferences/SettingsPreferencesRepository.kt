@@ -621,6 +621,9 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
             multiframeCpuAlign = enumOrDefault(p[Keys.multiframeCpuAlign], d.multiframeCpuAlign),
             multiframeRextureNativeRgb = p[Keys.multiframeRextureNativeRgb] ?: d.multiframeRextureNativeRgb,
             multiframeRextureDetailRestore = p[Keys.multiframeRextureDetailRestore] ?: d.multiframeRextureDetailRestore,
+            rextureNarrowSearch = p[Keys.rextureNarrowSearch] ?: d.rextureNarrowSearch,
+            rextureHalfPyramid = p[Keys.rextureHalfPyramid] ?: d.rextureHalfPyramid,
+            rextureFitMotionCheck = p[Keys.rextureFitMotionCheck] ?: d.rextureFitMotionCheck,
             multiframeRextureGrain = enumOrDefault(p[Keys.multiframeRextureGrain], d.multiframeRextureGrain),
             multiframeRextureBracket = p[Keys.multiframeRextureBracket] ?: d.multiframeRextureBracket,
             multiframeQuadMerge = p[Keys.multiframeQuadMerge] ?: d.multiframeQuadMerge,
@@ -644,6 +647,8 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
             photoFccSteps = (p[Keys.photoFccSteps] ?: p[Keys.fccSteps] ?: d.photoFccSteps).coerceIn(1, 8),
             videoFccEnabled = p[Keys.videoFccEnabled] ?: d.videoFccEnabled,
             photoDefringeEnabled = p[Keys.photoDefringeEnabled] ?: p[Keys.defringeEnabled] ?: d.photoDefringeEnabled,
+            singleJpegHotPixelCorrection = enumOrDefault(p[Keys.singleJpegHotPixelCorrection], d.singleJpegHotPixelCorrection).asToggle(),
+            correctCalibratedBaseDng = p[Keys.correctCalibratedBaseDng] ?: d.correctCalibratedBaseDng,
             photoCaptureSharpeningEnabled = p[Keys.photoCaptureSharpeningEnabled] ?: d.photoCaptureSharpeningEnabled,
             photoCaptureSharpeningLevel = enumOrDefault(p[Keys.photoCaptureSharpeningLevel], d.photoCaptureSharpeningLevel),
             photoCaptureSharpeningFineDetail = p[Keys.photoCaptureSharpeningFineDetail] ?: d.photoCaptureSharpeningFineDetail,
@@ -888,6 +893,9 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         p[Keys.multiframeCpuAlign] = v.multiframeCpuAlign.name
         p[Keys.multiframeRextureNativeRgb] = v.multiframeRextureNativeRgb
         p[Keys.multiframeRextureDetailRestore] = v.multiframeRextureDetailRestore
+        p[Keys.rextureNarrowSearch] = v.rextureNarrowSearch
+        p[Keys.rextureHalfPyramid] = v.rextureHalfPyramid
+        p[Keys.rextureFitMotionCheck] = v.rextureFitMotionCheck
         p[Keys.multiframeRextureGrain] = v.multiframeRextureGrain.name
         p[Keys.multiframeRextureBracket] = v.multiframeRextureBracket
         p[Keys.multiframeQuadMerge] = v.multiframeQuadMerge
@@ -916,6 +924,8 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         p[Keys.photoFccSteps] = v.photoFccSteps.coerceIn(1, 8)
         p[Keys.videoFccEnabled] = v.videoFccEnabled
         p[Keys.photoDefringeEnabled] = v.photoDefringeEnabled
+        p[Keys.singleJpegHotPixelCorrection] = v.singleJpegHotPixelCorrection.asToggle().name
+        p[Keys.correctCalibratedBaseDng] = v.correctCalibratedBaseDng
         p[Keys.photoCaptureSharpeningEnabled] = v.photoCaptureSharpeningEnabled
         p[Keys.photoCaptureSharpeningLevel] = v.photoCaptureSharpeningLevel.name
         p[Keys.photoCaptureSharpeningFineDetail] = v.photoCaptureSharpeningFineDetail
@@ -1259,6 +1269,9 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         val multiframeCpuAlign = stringPreferencesKey("multiframe_cpu_align")
         val multiframeRextureNativeRgb = booleanPreferencesKey("multiframe_rexture_native_rgb")
         val multiframeRextureDetailRestore = booleanPreferencesKey("multiframe_rexture_detail_restore")
+        val rextureNarrowSearch = booleanPreferencesKey("multiframe_rexture_narrow_search")
+        val rextureHalfPyramid = booleanPreferencesKey("multiframe_rexture_half_pyramid")
+        val rextureFitMotionCheck = booleanPreferencesKey("multiframe_rexture_fit_motion_check")
         val multiframeRextureGrain = stringPreferencesKey("multiframe_rexture_grain")
         val multiframeRextureBracket = booleanPreferencesKey("multiframe_rexture_bracket")
         val multiframeQuadMerge = booleanPreferencesKey("multiframe_quad_merge")
@@ -1280,6 +1293,8 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         val videoFccEnabled = booleanPreferencesKey("video_fcc_enabled")
         val videoFccSteps = intPreferencesKey("video_fcc_steps")
         val photoDefringeEnabled = booleanPreferencesKey("photo_defringe_enabled")
+        val singleJpegHotPixelCorrection = stringPreferencesKey("photo_single_jpeg_hot_pixel_correction")
+        val correctCalibratedBaseDng = booleanPreferencesKey("photo_correct_calibrated_base_dng")
         val photoCaptureSharpeningEnabled = booleanPreferencesKey("photo_capture_sharpening_enabled")
         val photoCaptureSharpeningLevel = stringPreferencesKey("photo_capture_sharpening_level")
         val photoCaptureSharpeningFineDetail = booleanPreferencesKey("photo_capture_sharpening_fine_detail")

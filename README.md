@@ -15,12 +15,51 @@ Requires RAW camera access and compatible Vulkan hardware.
 RAWR Frame has diverged from upstream's photo aspect-ratio implementation. It maintains
 its own unified aspect-ratio, focal-length crop and frameline engine, while selectively
 integrating upstream imaging, processing, performance, compatibility and stability improvements.
-The imaging baseline for v0.3.4 is upstream [2a5b6e9](https://github.com/adityawarmanfw/rawr/commit/2a5b6e9),
-incorporating 15 additional upstream commits while retaining RAWR Frame's composition engine.
+The v0.3.6 imaging baseline selectively integrates upstream through
+[80e39487](https://github.com/adityawarmanfw/rawr/commit/80e39487), while retaining
+RAWR Frame's composition engine and Rexture quality defaults. It also includes
+the saved-burst Quad Merge flag fix from [4bd0dd49](https://github.com/adityawarmanfw/rawr/commit/4bd0dd49).
 
 This fork focuses on still photography only. Upstream video code and changes are retained
 when integrated, but video recording and related workflows are not tested or actively supported
 by RAWR Frame. For video use, prefer the original RAWR project.
+
+## What's new in v0.3.6
+
+- Improved automatic hot pixel correction for compatible Bayer multiframe
+  captures: analyse all captured frames using noise-adaptive temporal
+  detection instead of sampling at most four frames. Applies to Rexture and
+  HDR+ Quality, including merged JPEG and DNG output.
+- CPU-based, bounded-memory processing with transient-noise rejection and
+  additional safeguards for small scene details. Existing per-lens calibration,
+  correction On/Off, and optional calibrated base-DNG correction are retained.
+- New **Multiframe → Rexture Quality** controls: alignment search (81 candidates
+  default or 9), alignment pyramid precision (FP32 default or FP16), and
+  additional Rexturation motion check (On by default). Performance options
+  are opt-in.
+- Selective imaging and multiframe performance updates from upstream,
+  including JPEG prewarming and the saved-burst Quad Merge flag fix.
+
+Automatic defect detection is still an estimate: an unresolved stationary point
+of light may resemble a sensor defect. See the
+[v0.3.6 release notes](docs/releases/v0.3.6.md) for compatibility and validation details.
+
+## What's new in v0.3.5
+
+- Optional automatic hot pixel correction for single-frame JPEGs and compatible
+  Rexture/HDR+ Quality merges, including merged DNG output.
+- Per-lens sensor calibration for supported Bayer RAW streams up to 56 MP:
+  press once, collect six RAW samples automatically, and save only the defect
+  map. Matching maps are rechecked in current RAW data before repair.
+- Calibration works independently of normal multiframe and output settings;
+  no test photos are saved. Unsupported lens layouts cannot start calibration.
+- Optional calibrated correction of saved base DNGs; device-bound maps can
+  be cleared, exported or imported.
+- OPPO Find X9 Ultra: all bundled 50 MP photo routes use the app's normal
+  multiframe limit; root-required 200 MP routes retain their three-frame cap.
+
+Native Quad/4×4, reduced RAW and incompatible sensor routes do not support
+persistent calibration. See the [v0.3.5 release notes](docs/releases/v0.3.5.md).
 
 ## What's new in v0.3.4
 

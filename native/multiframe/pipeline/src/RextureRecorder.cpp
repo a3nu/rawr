@@ -15,6 +15,7 @@ namespace rawr::raw_gpu_pipeline {
 namespace {
 constexpr std::uint32_t divUp(std::uint32_t x, std::uint32_t y) { return (x + y - 1u) / y; }
 ImageBinding ib(std::uint32_t b, const ArenaImage& i) { return {b, i.view, VK_IMAGE_LAYOUT_GENERAL}; }
+bool halfPyramidImage(const ArenaImage& level) { return level.format == VK_FORMAT_R16_SFLOAT; }
 
 struct PreparePc {
     float black[4];
@@ -145,7 +146,8 @@ struct AxisPc {
 static_assert(sizeof(PreparePc) <= 128);
 }  // namespace
 
-ScratchLayout makeRextureScratchLayout(const MultiframeGeometry& g, bool debug, bool detail, bool ladder) {
+ScratchLayout makeRextureScratchLayout(const MultiframeGeometry& g, bool debug, bool detail, bool ladder,
+                                       bool halfPyramid, bool fitMotionCheck) {
     ScratchLayout r{};
     r.geometry = g;
     auto img = [&](std::string n, Extent2D e, PixelStorage s, Lifetime l, std::string pool = {}, std::string placeAt = {}) {
@@ -160,7 +162,8 @@ ScratchLayout makeRextureScratchLayout(const MultiframeGeometry& g, bool debug, 
         const bool base = std::string(who) == "rx_base_";
         const Lifetime life = base ? Lifetime::Burst : Lifetime::Companion;
         for (std::size_t l = 0; l < 4u; ++l)
-            img(std::string(who) + "l" + std::to_string(l), g.coarseToFine[l].image, PixelStorage::R32Float, life,
+            img(std::string(who) + "l" + std::to_string(l), g.coarseToFine[l].image,
+                halfPyramid && !debug ? PixelStorage::R16Float : PixelStorage::R32Float, life,
                 (!base && l == 3u) ? "companion" : "");
         if (base) {
             img("rx_base_mean", g.guide, PixelStorage::RGBA16Float, life);
@@ -262,7 +265,7 @@ ScratchLayout makeRextureScratchLayout(const MultiframeGeometry& g, bool debug, 
     // full resolution,
     // and the companion's motion weight (half resolution, one per pair slot); 1 x 1 placeholders when the fit is off
     // (rx_accumulate binds them either way).
-    const Extent2D fitExtent = detail ? g.output : Extent2D{1u, 1u}, fitCells = detail ? g.guide : Extent2D{1u, 1u};
+    const Extent2D fitExtent = detail ? g.output : Extent2D{1u, 1u}, fitCells = detail && fitMotionCheck ? g.guide : Extent2D{1u, 1u};
     img("rx_fit_bg", fitExtent, PixelStorage::RG16Float, Lifetime::Burst);
     img("rx_fit_acc", fitExtent, PixelStorage::RGBA16Float, Lifetime::Burst);
     img("rx_fit_acc2", fitExtent, PixelStorage::RG16Float, Lifetime::Burst);
@@ -312,7 +315,10 @@ void RextureRecorder::recordPrepare(VkCommandBuffer c, bool base, VkImageView ra
     p.gain = base ? 1.0f : gain;
     ImageBinding raw{0, rawU16, VK_IMAGE_LAYOUT_GENERAL};
     // One workgroup per 16 x 16 guide positions (32 x 32 raw pixels).
-    const auto prep = config_.quad ? ShaderId::RxFramePrepQuad : config_.ladder ? ShaderId::RxFramePrepLadder : ShaderId::RxFramePrep;
+    const bool half = halfPyramidImage(l3);
+    const auto prep = config_.quad ? (half ? ShaderId::RxFramePrepQuadHalf : ShaderId::RxFramePrepQuad)
+                    : config_.ladder ? (half ? ShaderId::RxFramePrepLadderHalf : ShaderId::RxFramePrepLadder)
+                                     : (half ? ShaderId::RxFramePrepHalf : ShaderId::RxFramePrep);
     executor_.record(c, prep,
                      {{raw, ib(1, l3), ib(2, l2), ib(3, arena_.image(who + "mean")), ib(4, arena_.image(who + "var")),
                        ib(5, arena_.image("rx_base_tensor"))},
@@ -333,7 +339,7 @@ void RextureRecorder::recordPyramid(VkCommandBuffer c, bool base) const {
         const auto& src = arena_.image(who + "l" + std::to_string(l + 1));
         const auto& dst = arena_.image(who + "l" + std::to_string(l));
         PyramidPc p{std::int32_t(dst.extent.width), std::int32_t(dst.extent.height)};
-        executor_.record(c, ShaderId::RxPyramid, {{ib(0, src), ib(1, dst)}, {}}, &p, sizeof(p),
+        executor_.record(c, halfPyramidImage(src) ? ShaderId::RxPyramidHalf : ShaderId::RxPyramid, {{ib(0, src), ib(1, dst)}, {}}, &p, sizeof(p),
                          divUp(dst.extent.width, 8), divUp(dst.extent.height, 8));
         computeWriteBarrier(c);
         if (mark_) mark_(l == 1 ? "pyr_l1" : "pyr_l0");
@@ -422,7 +428,7 @@ void RextureRecorder::recordBaseTiles(VkCommandBuffer c) const {
         const auto& ref = arena_.image("rx_base_l" + std::to_string(l));
         const auto& tiles = arena_.image("rx_tiles_l" + std::to_string(l));
         TilesPc p{std::int32_t(kTileSize[l]), std::int32_t(l), config_.noiseAlpha, config_.noiseBeta};
-        executor_.record(c, ShaderId::RxRefTiles, {{ib(0, ref), ib(1, tiles)}, {}}, &p, sizeof(p), tiles.extent.width,
+        executor_.record(c, halfPyramidImage(ref) ? ShaderId::RxRefTilesHalf : ShaderId::RxRefTiles, {{ib(0, ref), ib(1, tiles)}, {}}, &p, sizeof(p), tiles.extent.width,
                          tiles.extent.height);
         computeWriteBarrier(c);
     }
@@ -460,15 +466,20 @@ void RextureRecorder::recordAlignmentLevel(VkCommandBuffer c, std::uint32_t l, b
     }
     if (mark_ && l > 0) mark_(kLevelMark[0][l]);
     if (debug) copyFlow(c, flow, arena_.image("rx_dbg_prior_l" + ls));
-    BlockPc bp{std::int32_t(kTileSize[l]), std::int32_t(kRadius[l]), kMetric[l], debug ? 1 : 0, debug ? 0.0f : kBmPriorRatio};
+    const bool half = halfPyramidImage(ref);
+    const bool narrow = l == 2u && !debug && config_.narrowAlignmentSearch;
+    BlockPc bp{std::int32_t(kTileSize[l]), std::int32_t(narrow ? 1u : kRadius[l]), kMetric[l], debug ? 1 : 0, debug ? 0.0f : kBmPriorRatio};
     const DispatchBindings bmSets{{ib(0, ref), ib(1, mov), ib(2, flow), ib(3, tiles), ib(4, arena_.image("rx_bmcost_l" + ls))}, {}};
     if (l == 3u && !debug) {
         // Finest level (tile 16, radius 1, L1): one thread per (tile, candidate), kBmR1TilesPerGroup tiles per workgroup.
-        executor_.record(c, ShaderId::RxBlockMatchR1, bmSets, &bp, sizeof(bp), divUp(tx * ty, kBmR1TilesPerGroup), 1u);
+        executor_.record(c, half ? ShaderId::RxBlockMatchR1Half : ShaderId::RxBlockMatchR1, bmSets, &bp, sizeof(bp), divUp(tx * ty, kBmR1TilesPerGroup), 1u);
+    } else if (narrow) {
+        executor_.record(c, half ? ShaderId::RxBlockMatchR1SqHalf : ShaderId::RxBlockMatchR1Sq,
+                         bmSets, &bp, sizeof(bp), divUp(tx * ty, kBmR1TilesPerGroup), 1u);
     } else if ((l == 1u || l == 2u) && !debug) {
-        executor_.record(c, ShaderId::RxBlockMatchR4, bmSets, &bp, sizeof(bp), tx, ty);
+        executor_.record(c, half ? ShaderId::RxBlockMatchR4Half : ShaderId::RxBlockMatchR4, bmSets, &bp, sizeof(bp), tx, ty);
     } else {
-        executor_.record(c, ShaderId::RxBlockMatch, bmSets, &bp, sizeof(bp), tx, ty);
+        executor_.record(c, half ? ShaderId::RxBlockMatchHalf : ShaderId::RxBlockMatch, bmSets, &bp, sizeof(bp), tx, ty);
     }
     computeWriteBarrier(c);
     if (mark_) mark_(kLevelMark[1][l]);
@@ -482,7 +493,9 @@ void RextureRecorder::recordAlignmentLevel(VkCommandBuffer c, std::uint32_t l, b
     LkPc lk{std::int32_t(kTileSize[l]), fillLevel ? 2 : 3, debug ? kLkIterations : kLkIterationsFullStep, float(kRadius[l]),
             kHessianEps, debug ? 1.0f : kLkFullStep};
     // The four-pixels-per-lane LK kernel covers a 16x16 tile at any pyramid level.
-    const ShaderId lkId = kTileSize[l] == 16u && !debug ? ShaderId::RxLkFine : ShaderId::RxLk;
+    const ShaderId lkId = kTileSize[l] == 16u && !debug
+        ? (half ? ShaderId::RxLkFineHalf : ShaderId::RxLkFine)
+        : (half ? ShaderId::RxLkHalf : ShaderId::RxLk);
     executor_.record(c, lkId, {{ib(0, ref), ib(1, mov), ib(2, flow), ib(3, tiles)}, {}}, &lk, sizeof(lk), tx, ty);
     computeWriteBarrier(c);
     if (mark_) mark_(kLevelMark[2][l]);
@@ -510,6 +523,12 @@ void RextureRecorder::recordBurstClear(VkCommandBuffer c) const {
             vkCmdClearColorImage(c, arena_.image(n).image, VK_IMAGE_LAYOUT_GENERAL, &zero, 1, &range);
         } catch (const std::out_of_range&) {  // debug-only or ladder-only image
         }
+    }
+    if (config_.detailRestore && !config_.fitMotionCheck) {
+        VkClearColorValue one{};
+        one.float32[0] = 1.0f;
+        for (const char* n : {"rx_fit_w", "rx_fit_w_b"})
+            vkCmdClearColorImage(c, arena_.image(n).image, VK_IMAGE_LAYOUT_GENERAL, &one, 1, &range);
     }
     VkMemoryBarrier b{};
     b.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
@@ -798,7 +817,7 @@ void RextureRecorder::recordMovingRestore(VkCommandBuffer c, VkImageView rawU16,
 
 void RextureRecorder::recordFitMotion(VkCommandBuffer c, VkImageView rawU16, const MultiframeFrameParameters& f, float gain,
                                       std::uint32_t slot) const {
-    if (!config_.detailRestore) return;
+    if (!config_.detailRestore || !config_.fitMotionCheck) return;
     recordFit(c, 3, rawU16, f, gain, slot);
     if (mark_) mark_("fit_motion");
 }

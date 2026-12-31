@@ -54,6 +54,12 @@ internal fun reduceImageProcessingSettings(
         state.withValues(state.values.copy(videoDefringeStrength = action.value.coerceIn(0f, 1f)))
     }
 
+    is SetSingleJpegHotPixelCorrection -> {
+        state.withValues(state.values.copy(singleJpegHotPixelCorrection = action.value.asToggle()))
+    }
+
+    is SetCorrectCalibratedBaseDng -> state.withValues(state.values.copy(correctCalibratedBaseDng = action.enabled))
+
     is SetPhotoCaptureSharpeningEnabled -> {
         state.withValues(state.values.copy(photoCaptureSharpeningEnabled = action.enabled))
     }

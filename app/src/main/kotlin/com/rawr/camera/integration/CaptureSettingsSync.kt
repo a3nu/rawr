@@ -7,7 +7,7 @@ import com.rawr.camera.architecture.SyncToneControls
 import com.rawr.camera.model.CaptureMode
 import com.rawr.camera.settings.model.*
 import com.rawr.camera.video.VideoResolutionMode
-import com.rawr.camera.video.toVideoImageSettings
+import com.rawr.camera.video.toViewfinderImageSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -147,14 +147,17 @@ internal class CaptureSettingsSync(
         syncSetting({ if (it.isVideo) it.videoHighlightEnabled else it.photoHighlightEnabled }) {
             previewCoordinator.setHighlightReconstructionEnabled(it)
         }
-        syncSetting({ it.toVideoImageSettings() }) {
+        syncSetting({ it.toViewfinderImageSettings() }) {
             previewCoordinator.setVideoImageSettings(it)
             // FCC and defringe are part of the prewarmed pipeline.
             prewarmVideo()
         }
         syncSetting({ it.effectiveVideoBitDepth() }) { prewarmVideo() }
         syncSetting({ it.experimentalZeroCopyEnabled }) { previewCoordinator.setExperimentalZeroCopy(it) }
-        syncSetting({ it.experimentalMultiframeEnabled }) { previewCoordinator.setExperimentalMultiframeEnabled(it) }
+        // Video takes no burst, and the multiframe frame ring costs hundreds of MB and a RAW copy every frame.
+        syncSetting({ it.experimentalMultiframeEnabled && !it.isVideo }) {
+            previewCoordinator.setExperimentalMultiframeEnabled(it)
+        }
         syncSetting({
             it.experimentalMultiframeEnabled && it.multiframeRextureBracket && it.rawrAe.enabled &&
                 it.multiframeTuning.mergeAlgorithm == com.rawr.camera.settings.model.MultiframeMergeAlgorithm.Rexture

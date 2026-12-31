@@ -110,6 +110,13 @@ uint32_t prepareExperimentalMultiframe(EngineHandle h, uint32_t maxFrames, bool 
         return UINT32_MAX;  // jint -1: failed acquisition, not an unavailable ZSL ring
     }
 }
+uint64_t startCalibrationCapture(EngineHandle h, const std::string& nonce) noexcept {
+    if (!h || nonce.empty() || nonce.size() > 80) return 0u;
+    try { return engine(h)->startCalibrationCapture(nonce); }
+    catch (const std::exception& e) { LOGE("HOT_PIXEL_CALIBRATION_ACQUIRE_FAILED %s", e.what()); }
+    catch (...) { LOGE("HOT_PIXEL_CALIBRATION_ACQUIRE_FAILED"); }
+    return 0u;
+}
 void setFlashMode(EngineHandle h, int mode) noexcept {
     if (!h) return;
     try {

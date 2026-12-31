@@ -16,6 +16,7 @@
 
 #include "camera/CameraControlCapabilities.h"
 #include "camera/CameraDiscovery.h"
+#include "camera/CameraProfileJson.h"
 #include "camera/CameraKeyInjection.h"
 #include "camera/CompanionStreamSize.h"
 #include "camera/JavaCameraDriver.h"
@@ -366,6 +367,18 @@ std::optional<LensRoute> CameraDeviceSession::select(const LensRoute& requested,
              " order=" + std::to_string(parsed->rawPreviewCfa) + " live=" + std::to_string(route.liveRemosaic) +
              " photo=" + std::to_string(route.photoRemosaic));
 
+    // The full frozen route is a conservative identity (including IDs, vendor
+    // mode and CFA). Do not learn from injected dynamic gate recipes.
+    try {
+        if (std::none_of(route.vendorKeys.begin(), route.vendorKeys.end(), [](const auto& k) {
+                return k.generator != CameraKeySetting::Generator::None;
+            })) {
+            parsed->calibrationRouteIdentity = serializeCameraProfile(CameraProfile{"calibration", {route}}) +
+                "|configured=" + geometry::rawPixelFormatName(route.stream.format) + ":" +
+                std::to_string(route.stream.width) + "x" + std::to_string(route.stream.height);
+            parsed->calibrationDirectBayer = parsed->cfaBlock == 1;
+        }
+    } catch (...) { parsed->calibrationRouteIdentity.clear(); }
     cameraContext_ = std::make_shared<const metadata::CameraContextMetadata>(std::move(*parsed));
     characteristics_ = chars;
     diag(std::string("CAMERA_ZSL_PROBE enableZslInSessionKeys=") +

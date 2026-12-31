@@ -6,13 +6,18 @@
 // 2 = mode 2 only, 1 = mode 1 only, 3 = both. The alternate level is sampled bilinearly with a zero ring around the image.
 // In place on the flow image. Starts from lk_refine.comp.
 
+#ifdef RX_HALF
+#define RX_PYRAMID_STORAGE r16f
+#else
+#define RX_PYRAMID_STORAGE r32f
+#endif
 #ifdef RX_LK_FINE
 layout(local_size_x = 16, local_size_y = 4) in;
 #else
 layout(local_size_x = 16, local_size_y = 16) in;
 #endif
-layout(set = 0, binding = 0, r32f) readonly uniform image2D refI;
-layout(set = 0, binding = 1, r32f) readonly uniform image2D movI;
+layout(set = 0, binding = 0, RX_PYRAMID_STORAGE) readonly uniform image2D refI;
+layout(set = 0, binding = 1, RX_PYRAMID_STORAGE) readonly uniform image2D movI;
 layout(set = 0, binding = 2, rg32f) uniform image2D flowI;
 layout(set = 0, binding = 3, rgba32f) readonly uniform image2D tilesI;
 layout(push_constant) uniform P {

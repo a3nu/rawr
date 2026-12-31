@@ -113,6 +113,7 @@ class MfsrCaptureService {
         // Known when the burst is queued: its frames are already in a journal (a full-size burst), so it never runs on
         // the camera's live frames and a lens switch need not wait for it.
         bool journalOnly = false;
+        bool calibrationOnly = false;  // no recoverable capture job or image outputs
         std::atomic<bool> durable{false};
         JournalTimings journal;  // guarded by mutex; set with ready
     };

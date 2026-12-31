@@ -136,6 +136,7 @@ class SessionEngine {
     void setPersistentEngineEnabled(bool enabled);
     // quadMerge: Rexture merges a quad Photo CFA lens's full-size burst as quad (prepareFullSizeBurst).
     uint32_t prepareExperimentalMultiframe(uint32_t maxFrames, bool bracket, bool quadMerge = false);
+    uint64_t startCalibrationCapture(const std::string& nonce);
     uint32_t preparedBracketFrameCount();
     void setRextureBracketEnabled(bool enabled);
     // 0 off, 1 auto, 2 on, 3 torch.
@@ -394,12 +395,18 @@ class SessionEngine {
     // stills, waits for them, uploads them and prepares the merge. Frames, or 0. quadMerge (quad lens with the
     // per-position correction): the frames are journaled as quad (gain field, disparity, hot pixels repaired) for
     // Rexture's quad merge instead of remosaiced.
-    uint32_t prepareFullSizeBurst(uint32_t maxFrames, bool quadMerge = false);
+    uint32_t prepareFullSizeBurst(uint32_t maxFrames, bool quadMerge = false, bool calibration = false);
     // Long shutter on a viewfinder-stream lens: a burst of post-shutter
     // frames at that shutter, adopted as the prepared merge (0: none).
     uint32_t prepareLadderCapture(uint32_t limit);
-    uint32_t prepareLongExposureBurst(uint32_t maxFrames, int64_t exposureTimeNs);
+    uint32_t prepareLongExposureBurst(uint32_t maxFrames, int64_t exposureTimeNs, bool calibration = false);
     uint32_t prepareFlashBurst(uint32_t maxFrames);
+    uint32_t collectMultiframeBurst(uint32_t maxFrames, bool bracket, bool quadMerge);
+    void applyMultiframeSwitchLocked();
+    // The multiframe switch as last asked for. A press still collecting or holding its frames keeps the ring, so
+    // switching off waits for it.
+    bool multiframeWanted_ = false;
+    bool multiframePressInFlight_ = false;
     uint32_t adoptCollectedBurst(const std::shared_ptr<rawrcam::capture::multiframe::BracketCollector>& collector,
                                  std::chrono::steady_clock::time_point deadline, const char* label,
                                  std::chrono::milliseconds idle = std::chrono::milliseconds(0));

@@ -1,4 +1,7 @@
 #include "capture/multiframe/CpuFlowAligner.h"
+#include "capture/multiframe/BurstDefectMetadata.h"
+#include "capture/multiframe/TemporalBurstDefects.h"
+#include "capture/multiframe/MergeExposure.h"
 #include "capture/multiframe/MultiframeReadbackPolicy.h"
 #include "diagnostics/timing/CaptureStageTimer.h"
 #include <android/log.h>
@@ -6,6 +9,7 @@
 #include <unistd.h>
 #include <rawr/raw_multiframe_output/MultiframeOutputAdapter.h>
 
+#include <cerrno>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -46,6 +50,19 @@ CaptureJob makeBurstJob(multiframe::MultiframeWorkItem& work) {
     job.dng = work.baseDng;
     job.mergedDng = work.mergedDng;
     job.jpeg = work.mergedJpeg;
+    // Reject incompatible live coordinates before serialization: the journal
+    // intentionally omits transient sensor layout/route and seamless-mode
+    // metadata. Recovery must never enable correction that the live burst
+    // could not establish as safe. Ladder/dump routes likewise stay unchanged.
+    if (burst.ladder || work.dumpRzslRequested ||
+        (job.jpeg.singleJpegHotPixelCorrection != develop::BayerDefectSensitivity::Off &&
+         (burst.metadata.size() != burst.frames.size() ||
+          !multiframe::compatibleBurstDefectMetadata(burst.metadata, burst.referenceIndex,
+                                                     job.frame.width, job.frame.height)))) {
+        job.jpeg.singleJpegHotPixelCorrection = develop::BayerDefectSensitivity::Off;
+        job.jpeg.calibratedSites.clear();
+        job.jpeg.correctCalibratedBaseDng = false;
+    }
     job.jpegRequested = work.jpegRequested;
     job.tone = work.frozenTonemap;
     job.filmEnabled = work.filmEnabled;
@@ -151,6 +168,22 @@ struct JournalFrames {
     size_t bytes = 0;
     uint32_t windowY0 = 0, windowRows = 0;  // 0 rows: whole frames
     std::vector<uint8_t> buffer;
+    multiframe::BurstDefectPlan defects;
+    std::vector<uint32_t> calibratedSites;
+    std::vector<develop::BayerDefectPlane> defectPlanes;
+    develop::BayerDefectSensitivity defectSensitivity = develop::BayerDefectSensitivity::Off;
+    void repairUpload(std::size_t i, uint8_t* writable, std::size_t size, uint32_t rows, uint64_t requestId) const noexcept {
+        if ((defects.sites.empty() && calibratedSites.empty()) || i >= defectPlanes.size()) return;
+        const auto begin = std::chrono::steady_clock::now();
+        std::size_t mappedRechecked = 0;
+        const auto result = multiframe::repairBurstDefects(writable, size, defectPlanes[i], windowY0, rows,
+                                                           defects, defectSensitivity, calibratedSites, &mappedRechecked);
+        __android_log_print(ANDROID_LOG_INFO, "RawrCamNative",
+            "HOT_PIXEL_MERGE_FRAME requestId=%llu frame=%zu y0=%u rows=%u status=%d fixed=%zu skipped=%zu mappedRechecked=%zu ms=%.1f",
+            static_cast<unsigned long long>(requestId), i, windowY0, rows, static_cast<int>(result.status),
+            result.replaced, result.skipped, mappedRechecked,
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count());
+    }
     // One byte per frame (not vector<bool>): the prefetch thread loads one frame while the merge releases another.
     std::vector<uint8_t> loaded;
     double readMs = 0.0;  // file reads into `buffer` (the copy-saving path reads inside the upload's fill instead)
@@ -200,8 +233,91 @@ std::unique_ptr<multiframe::MultiframeWorkItem> loadBurst(const std::string& pat
         source->loaded.assign(job.metadata.size(), uint8_t{0});
         source->rowBytes = uint64_t(width) * sizeof(uint16_t);
         source->adviceFd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);  // -1: no hints, loads still work
-        uploaded->initialize(vk, source->bytes);
         auto* burst = work->capture.get();
+        // Discover defects in the unaligned temporal mean of ALL actual
+        // compatible normal frames. Independent positional reads permit a
+        // bounded banded CPU pass without retaining full RAW frames. The
+        // durable original is unchanged; repair happens only on upload.
+        using develop::BayerDefectSensitivity;
+        const auto sensitivity = job.jpeg.singleJpegHotPixelCorrection;
+        if (sensitivity != BayerDefectSensitivity::Off) {
+            const auto started = std::chrono::steady_clock::now();
+            const char* reason = "ok";
+            const bool supportedAlgorithm = job.tuning.mergeAlgorithm == multiframe::kMergeAlgorithmRexture ||
+                                            job.tuning.mergeAlgorithm == multiframe::kMergeAlgorithmHdrPlusQuality;
+            const bool compatible = supportedAlgorithm && !job.tuning.quadMerge &&
+                multiframe::compatibleBurstDefectMetadata(job.metadata, job.referenceIndex, width, height);
+            const bool automatic = compatible && multiframe::burstDefectEligible(
+                width, height, job.metadata.size(), false, sensitivity);
+            const bool mapped = compatible && !job.jpeg.calibratedSites.empty() &&
+                develop::calibration::validSites(width, height, job.jpeg.calibratedSites);
+            if (!supportedAlgorithm) reason = "algorithm";
+            else if (!compatible) reason = job.tuning.quadMerge ? "quad" : "incompatible_metadata";
+            else if (!automatic) reason = "geometry_or_frame_count";
+            if (automatic || mapped) {
+                try {
+                    source->defectSensitivity = sensitivity;
+                    source->defectPlanes.reserve(job.parameters.size());
+                    for (const auto& params : job.parameters) {
+                        const auto& norm = params.normalization;
+                        source->defectPlanes.push_back({width, height, width * 2u, 1u, norm.blackByPhase, norm.whiteLevel});
+                    }
+                    if (mapped) source->calibratedSites = job.jpeg.calibratedSites;
+                    if (automatic) {
+                        multiframe::TemporalDefectNoise noise;
+                        // Match the app's Camera2 S/O -> normalized noise conversion.
+                        // Use the worst valid phase/frame model rather than assume
+                        // the reference represents every frame. The detector also
+                        // estimates a robust dark-noise floor from actual samples.
+                        for (std::size_t i = 0; i < job.metadata.size(); ++i)
+                            multiframe::accumulateTemporalDefectNoise(noise, source->defectPlanes.at(i),
+                                                                       job.metadata[i].sensorNoiseProfile);
+                        const uint32_t cfa = job.metadata[job.referenceIndex].cameraContext->rawPreviewCfa;
+                        const auto readWindow = [source](std::size_t i, uint32_t y0, uint32_t rows,
+                                                         std::vector<uint8_t>& data) {
+                            if (source->adviceFd < 0) throw std::runtime_error("temporal_journal_open_failed");
+                            data.resize(std::size_t(source->rowBytes) * rows);
+                            const uint64_t start = source->offset + i * source->bytes + uint64_t(y0) * source->rowBytes;
+                            std::size_t done = 0;
+                            while (done < data.size()) {
+                                const auto n = ::pread(source->adviceFd, data.data() + done, data.size() - done,
+                                                       off_t(start + done));
+                                if (n < 0 && errno == EINTR) continue;
+                                if (n <= 0) throw std::runtime_error("temporal_journal_read_failed");
+                                done += std::size_t(n);
+                            }
+                        };
+                        source->defects = multiframe::discoverTemporalBurstDefects(source->defectPlanes, job.referenceIndex,
+                                                                                   sensitivity, cfa, noise, readWindow);
+                        if (source->defects.status != develop::BayerDefectStatus::Ok) reason = "scan_failed";
+                        __android_log_print(ANDROID_LOG_INFO, "RawrCamNative",
+                            "HOT_PIXEL_MERGE_NOISE requestId=%llu profiled=%d alpha=%.8g beta=%.8g",
+                            static_cast<unsigned long long>(job.frame.requestId), noise.profiled ? 1 : 0,
+                            double(noise.alpha), double(noise.beta));
+                    }
+                } catch (...) {
+                    source->defects = {};
+                    source->defects.status = develop::BayerDefectStatus::ResourceFailure;
+                    reason = "scan_failed";
+                }
+            }
+            // If a malformed/unsupported replay could not establish eligibility,
+            // do not let the base writer use the persisted coordinate list.
+            if (source->calibratedSites.empty()) job.jpeg.calibratedSites.clear();
+            burst->mergeDefectsPlanned = !source->defects.sites.empty() || !source->calibratedSites.empty();
+            __android_log_print(ANDROID_LOG_INFO, "RawrCamNative",
+                "HOT_PIXEL_MAP_MERGE requestId=%llu mapped=%zu base=%d",
+                static_cast<unsigned long long>(job.frame.requestId), source->calibratedSites.size(),
+                job.jpeg.correctCalibratedBaseDng ? 1 : 0);
+            __android_log_print(ANDROID_LOG_INFO, "RawrCamNative",
+                "HOT_PIXEL_MERGE requestId=%llu sensitivity=%u reason=%s status=%d scanned=%zu fullScans=%zu candidates=%zu confirmed=%zu ms=%.1f method=temporal_trimmed_mean",
+                static_cast<unsigned long long>(job.frame.requestId), static_cast<unsigned>(sensitivity), reason,
+                static_cast<int>(source->defects.status), source->defects.framesScanned, source->defects.fullScans, source->defects.candidates,
+                source->defects.sites.size(),
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
+        }
+        // The discovery array is gone before allocating the GPU staging buffer.
+        uploaded->initialize(vk, source->bytes);
         for (size_t i = 0; i < job.metadata.size(); ++i) {
             rawr::raw_gpu_pipeline::BurstFrame frame;
             frame.raw.ref = {i + 1, job.metadata[i].timestampNs, width, height};
@@ -232,6 +348,7 @@ std::unique_ptr<multiframe::MultiframeWorkItem> loadBurst(const std::string& pat
                                                                       std::streamsize(bytes));
                                                     if (!source->file)
                                                         throw std::runtime_error("capture_job_frame_read_failed");
+                                                    source->repairUpload(i, staging, bytes, rows, requestId);
                                                 });
             } else {
                 diagnostics::CaptureStageTimer readTiming("burst_frame_storage_read", requestId, i + 1);
@@ -240,6 +357,7 @@ std::unique_ptr<multiframe::MultiframeWorkItem> loadBurst(const std::string& pat
                 source->file.seekg(position);
                 source->file.read(reinterpret_cast<char*>(source->buffer.data()), std::streamsize(bytes));
                 if (!source->file) throw std::runtime_error("capture_job_frame_read_failed");
+                source->repairUpload(i, source->buffer.data(), bytes, rows, requestId);
                 source->readMs +=
                     std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - readBegin).count();
                 readTiming.finish();
@@ -306,12 +424,15 @@ std::unique_ptr<multiframe::MultiframeWorkItem> loadBurst(const std::string& pat
         work->capture->refs.push_back(frame.raw.ref);
         uploadMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
     });
+    if (!lazy) job.jpeg.calibratedSites.clear();
     auto& b = *work->capture;
     b.recoveryImages = uploaded;
     // A quad merge builds its Bayer base from the journal's reference, loaded whole or not.
     if (!lazy && job.tuning.quadMerge) b.readJournalFrame = journalFrameReader(path);
     b.metadata = job.metadata;
     b.referenceIndex = job.referenceIndex;
+    // Upstream #267 (4bd0dd49): restore the actual quad flag on journal replay.
+    b.quadMerge = job.tuning.quadMerge != 0;
     b.referenceMetadata = job.frame.metadata;
     b.referenceColor = job.frame.colorState;
     work->requestId = job.frame.requestId;
