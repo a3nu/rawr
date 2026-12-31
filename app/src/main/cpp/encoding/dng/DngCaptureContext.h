@@ -33,7 +33,7 @@ struct DngCaptureContext {
     std::string deviceDisplayModel;  // Optional friendly EXIF Model, frozen at capture.
     std::string displayName;
     std::optional<tinydng_gps> gps;
-    // Camera attitude at the shutter press. Not part of the capture journal: a recovered capture has none.
+    // Camera attitude at the shutter press.
     std::optional<rawrcam::metadata::CaptureLevel> level;
     std::shared_ptr<const tonemap::TonemapParams> captureTone;
     std::shared_ptr<const spektrafilm_native::FilmLook> captureFilm;
@@ -56,6 +56,8 @@ struct DngCaptureContext {
     // reference frame's sensor profile, which describes one frame (and on some devices not even that). The
     // scale above and the sensor profile remain the fallback when the mosaic cannot be measured.
     bool measureNoiseProfile = false;
+    // Merged DNGs: {S, O} for every colour where the mosaic cannot be measured, before that fallback: the burst's own fit.
+    std::optional<std::array<double, 2>> mergedNoiseModel;
     bool reconstructedGeometry = false;       // merged CFA is a synthesized output grid, not sensor-pixel geometry
     // The app's own lens-shading decision for this capture (develop setting
     // lensShadingCorrectionEnabled). It no longer gates the DNG: the stored CFA
