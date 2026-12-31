@@ -1,6 +1,8 @@
 #include "capture/single/SingleFrameCaptureJournal.h"
 
 #include <utility>
+#include <android/log.h>
+#include "capture/CalibratedCaptureDefects.h"
 
 #include "capture/persistence/ProcessingRecipe.h"
 #include "diagnostics/logging/RuntimeTraceRecorder.h"
@@ -10,12 +12,14 @@ void SingleFrameCaptureJournal::setAdmission(persistence::CaptureReservation res
     reservation_ = std::move(reservation);
     durablePath_ = std::move(path);
 }
-void SingleFrameCaptureJournal::freeze(const encoding::dng::DngCaptureContext& dng, const JpegCaptureRequest* jpeg) {
+void SingleFrameCaptureJournal::freeze(const encoding::dng::DngCaptureContext& dng, const JpegCaptureRequest& jpeg,
+                                       bool jpegRequested) {
     frozen_ = {};
     // Copies never carry the output descriptors (encoding::OutputFd).
+    // Retain hot-pixel intent even for a DNG-only capture.
     frozen_.dng = dng;
-    frozen_.jpegRequested = jpeg != nullptr;
-    if (jpeg) frozen_.jpeg = *jpeg;
+    frozen_.jpegRequested = jpegRequested;
+    frozen_.jpeg = jpeg;
 }
 void SingleFrameCaptureJournal::commit(SingleFrameSnapshot& deferred) {
     if (frozen_.dng.captureTone) {
@@ -31,7 +35,18 @@ void SingleFrameCaptureJournal::commit(SingleFrameSnapshot& deferred) {
     frozen_.dng.resolvedRecipe = persistence::resolvedRecipe(deferred.tonemapParams, deferred.aePostGain,
                                                              deferred.filmEnabled, deferred.filmLook);
     job.dng = frozen_.dng;
-    if (frozen_.jpegRequested) job.jpeg = frozen_.jpeg;
+    if (frozen_.jpeg.singleJpegHotPixelCorrection != develop::BayerDefectSensitivity::Off) {
+        bool matched = false;
+        try {
+            if (frozen_.jpeg.calibrationMaps)
+                matched = resolveCalibratedSites(frozen_.jpeg,
+                    multiframe::calibrationMapForFrame(job.frame.metadata, job.frame.width, job.frame.height));
+        } catch (...) { frozen_.jpeg.calibratedSites.clear(); frozen_.jpeg.calibrationMaps.reset(); }
+        __android_log_print(ANDROID_LOG_INFO, "RawrCamNative",
+            "HOT_PIXEL_MAP_MATCH requestId=%llu path=single matched=%d sites=%zu",
+            static_cast<unsigned long long>(job.frame.requestId), matched ? 1 : 0, frozen_.jpeg.calibratedSites.size());
+    }
+    job.jpeg = frozen_.jpeg;
     job.jpegRequested = frozen_.jpegRequested;
     job.tone = deferred.tonemapParams;
     job.gain = deferred.aePostGain;

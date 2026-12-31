@@ -119,7 +119,7 @@ std::optional<FrozenBurst> MultiframeFrameRing::freezeFrame(std::uint64_t frameI
     return out;
 }
 
-std::optional<FrozenBurst> MultiframeFrameRing::freeze(std::size_t maxFrames, std::uint64_t beforeNs) {
+std::optional<FrozenBurst> MultiframeFrameRing::freeze(std::size_t maxFrames, std::uint64_t beforeNs, std::uint64_t afterNs) {
     if (!ring_) return std::nullopt;
     FrozenBurst out;
     const std::size_t requested = std::clamp<std::size_t>(maxFrames, 2u, 30u);
@@ -131,6 +131,7 @@ std::optional<FrozenBurst> MultiframeFrameRing::freeze(std::size_t maxFrames, st
     for (auto it = out.refs.begin(); it != out.refs.end();) {
         const auto meta = metadata_.find(it->frameId);
         if ((beforeNs != 0u && it->timestampNs >= beforeNs) ||
+            (afterNs != 0u && it->timestampNs <= afterNs) ||
             (meta != metadata_.end() && meta->second.optimizedStillRequestId.value_or(0) != 0)) {
             out.snapshot->release(it->frameId);
             it = out.refs.erase(it);

@@ -130,6 +130,9 @@ internal fun LensSettings(state: SettingsUiState, dispatch: SettingsDispatch) {
                 onClick = { confirmReset = true }
             )
         }
+        SettingsGroup {
+            CalibrationMapManagementRow()
+        }
     }
 
     copyTarget?.let { target ->

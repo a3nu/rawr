@@ -9,6 +9,38 @@ import kotlin.test.*
 class SettingsEditsTest {
     private val defaults = SettingsCatalog.initialState().values
 
+    @Test fun hotPixelCorrectionDefaultsOffAndFreezesIntoCaptureRecipe() {
+        assertEquals(HotPixelCorrection.Off, defaults.singleJpegHotPixelCorrection)
+        assertFalse(defaults.correctCalibratedBaseDng)
+        val controller = PersistentSettingsController()
+        controller.dispatch(SetCorrectCalibratedBaseDng(true))
+        for (level in HotPixelCorrection.entries) {
+            controller.dispatch(SetSingleJpegHotPixelCorrection(level))
+            val values = controller.state.value.values
+            assertEquals(level.asToggle(), values.singleJpegHotPixelCorrection)
+            val recipe = org.json.JSONObject(com.rawr.camera.integration.CaptureRecipe.encode(values))
+            assertEquals(level.asToggle().name, recipe.getString("singleJpegHotPixelCorrection"))
+            assertTrue(recipe.getBoolean("correctCalibratedBaseDng"))
+        }
+    }
+
+    @Test fun rextureQualityControlsAreIndependentAndDefaultToFrame035() {
+        assertFalse(defaults.rextureNarrowSearch)
+        assertFalse(defaults.rextureHalfPyramid)
+        assertTrue(defaults.rextureFitMotionCheck)
+        val controller = PersistentSettingsController()
+        controller.dispatch(SetRextureNarrowSearch(true))
+        assertEquals(defaults.copy(rextureNarrowSearch = true), controller.state.value.values)
+        controller.dispatch(SetRextureHalfPyramid(true))
+        controller.dispatch(SetRextureFitMotionCheck(false))
+        val values = controller.state.value.values
+        assertEquals(defaults.copy(rextureNarrowSearch = true, rextureHalfPyramid = true, rextureFitMotionCheck = false), values)
+        val recipe = org.json.JSONObject(com.rawr.camera.integration.CaptureRecipe.encode(values)).getJSONObject("multiframe")
+        assertTrue(recipe.getBoolean("rextureNarrowSearch"))
+        assertTrue(recipe.getBoolean("rextureHalfPyramid"))
+        assertFalse(recipe.getBoolean("rextureFitMotionCheck"))
+    }
+
     @Test fun toneEditsOnlyAffectTheSelectedRenderProfile() {
         val profile = ImportedLutProfile("lut", "LUT", emptyList())
         val other = ImportedLutProfile("other", "Other", emptyList())

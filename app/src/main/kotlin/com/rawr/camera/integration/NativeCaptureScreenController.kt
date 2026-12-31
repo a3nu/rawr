@@ -301,7 +301,7 @@ class NativeCaptureScreenController(
             }
 
             TriggerCapture -> {
-                selfTimer.trigger()
+                triggerCapture()
             }
         }
     }
@@ -408,6 +408,24 @@ class NativeCaptureScreenController(
         }
         pendingLensId = null
         selectLensNow(lensId)
+    }
+
+    // A press while a lens switch is under way (the new lens has reported no exposure yet) was taken on the closing
+    // camera and lost. It waits for the new lens's first exposure, then goes as usual.
+    private var pendingPressJob: Job? = null
+
+    private fun triggerCapture() {
+        val pressed = state.value
+        if (pressed.exposureApplied.shutter != null || CaptureTransitions.isSelfTimerCounting(pressed)) {
+            selfTimer.trigger()
+            return
+        }
+        if (pendingPressJob?.isActive == true) return
+        pendingPressJob = scope.launch {
+            val deadline = android.os.SystemClock.uptimeMillis() + PRESS_WAIT_FOR_LENS_MS
+            while (state.value.exposureApplied.shutter == null && android.os.SystemClock.uptimeMillis() < deadline) delay(30)
+            if (state.value.captureMode == pressed.captureMode) selfTimer.trigger()
+        }
     }
 
     private fun selectLensNow(lensId: String) {
@@ -533,6 +551,7 @@ class NativeCaptureScreenController(
         } finally {
             settleBracketHoldPress()
         }
+        if (nativeRequestId == CALIBRATION_PRESS_RESULT) return
         if (nativeRequestId == 0L) {
             capturePresentation.rejected(format.jpeg)
             return
@@ -598,3 +617,6 @@ class NativeCaptureScreenController(
 
 /** The longest a lens tap waits for a photo's frames to come in before the camera switches anyway. */
 private const val LENS_SWITCH_HOLD_WAIT_MS = 5_000L
+
+/** The longest a shutter press during a lens switch waits for the new lens's first exposure. */
+private const val PRESS_WAIT_FOR_LENS_MS = 3_000L

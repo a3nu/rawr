@@ -8,9 +8,14 @@
 #extension GL_GOOGLE_include_directive : enable
 #include "rx_common.glsl"
 
+#ifdef RX_HALF
+#define RX_PYRAMID_STORAGE r16f
+#else
+#define RX_PYRAMID_STORAGE r32f
+#endif
 layout(local_size_x = 128) in;
-layout(set = 0, binding = 0, r32f) readonly uniform image2D refI;
-layout(set = 0, binding = 1, r32f) readonly uniform image2D movI;
+layout(set = 0, binding = 0, RX_PYRAMID_STORAGE) readonly uniform image2D refI;
+layout(set = 0, binding = 1, RX_PYRAMID_STORAGE) readonly uniform image2D movI;
 layout(set = 0, binding = 2, rg32f) uniform image2D flowI;
 layout(set = 0, binding = 3, rgba32f) readonly uniform image2D tilesI;
 layout(set = 0, binding = 4, r32f) writeonly uniform image2D costI;

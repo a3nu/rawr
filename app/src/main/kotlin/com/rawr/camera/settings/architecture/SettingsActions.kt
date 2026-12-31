@@ -364,6 +364,9 @@ data class SetMultiframeBaseFrameMode(val value: MultiframeBaseFrameMode) : Sett
 
 data class SetMultiframeRextureNativeRgb(val enabled: Boolean) : SettingsApplicationAction
 data class SetMultiframeRextureDetailRestore(val enabled: Boolean) : SettingsApplicationAction
+data class SetRextureNarrowSearch(val enabled: Boolean) : SettingsApplicationAction
+data class SetRextureHalfPyramid(val enabled: Boolean) : SettingsApplicationAction
+data class SetRextureFitMotionCheck(val enabled: Boolean) : SettingsApplicationAction
 data class SetMultiframeRextureGrain(val value: MultiframeRextureGrain) : SettingsApplicationAction
 data class SetMultiframeRextureBracket(val enabled: Boolean) : SettingsApplicationAction
 data class SetMultiframeQuadMerge(val enabled: Boolean) : SettingsApplicationAction
@@ -404,6 +407,10 @@ data class SetDualContrastPercent(val value: Float) : SettingsApplicationAction
     data class SetVideoDefringeEnabled(val enabled: Boolean) : SettingsApplicationAction
 
     data class SetVideoDefringeStrength(val value: Float) : SettingsApplicationAction
+
+    data class SetSingleJpegHotPixelCorrection(val value: HotPixelCorrection) : SettingsApplicationAction
+
+    data class SetCorrectCalibratedBaseDng(val enabled: Boolean) : SettingsApplicationAction
 
     data class SetPhotoCaptureSharpeningEnabled(val enabled: Boolean) : SettingsApplicationAction
 

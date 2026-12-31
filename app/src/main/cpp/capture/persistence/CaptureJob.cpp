@@ -79,8 +79,18 @@ constexpr uint64_t acquisitionMagicV24 = 0x524157524a4f4218ull;
 constexpr uint64_t magicV25 = 0x524157524a4f4219ull;
 constexpr uint64_t acquisitionMagicV26 = 0x524157524a4f421aull;
 // v27/v28 retain the shutter-time JPEG gamut across recovery.
-constexpr uint64_t magic = 0x524157524a4f421bull;
-constexpr uint64_t acquisitionMagic = 0x524157524a4f421cull;
+constexpr uint64_t magicV27 = 0x524157524a4f421bull;
+constexpr uint64_t acquisitionMagicV28 = 0x524157524a4f421cull;
+// v29/v30 append single-frame JPEG hot-pixel sensitivity; old jobs stay Off.
+constexpr uint64_t magicV29 = 0x524157524a4f421dull;
+constexpr uint64_t acquisitionMagicV30 = 0x524157524a4f421eull;
+// v31/v32: same byte layout; a selected sensitivity now opts the burst
+// into correction as well. v29/v30 burst jobs retain their original behavior.
+constexpr uint64_t magicV31 = 0x524157524a4f421full;
+constexpr uint64_t acquisitionMagicV32 = 0x524157524a4f4220ull;
+// v33/v34: immutable, route-resolved calibrated coordinate list and base-DNG intent.
+constexpr uint64_t magic = 0x524157524a4f4221ull;
+constexpr uint64_t acquisitionMagic = 0x524157524a4f4222ull;
 constexpr uint64_t acquisitionPrefixBytes = 2 * (sizeof(uint32_t) + sizeof(uint64_t));
 std::mutex acquisitionMutex;
 constexpr uint64_t footer = 0x434f4d4d49545445ull;
@@ -311,7 +321,10 @@ struct Reader {
         constexpr uint32_t kBeforeQuadBytes = kBeforeCpuAlignBytes + sizeof(uint32_t);
         static_assert(offsetof(multiframe::MultiframeTuning, quadMerge) == kBeforeQuadBytes,
                       "MultiframeTuning journal quad-merge layout");
-        if (n != sizeof(v) && n != kBeforeQuadBytes && n != kBeforeCpuAlignBytes && n != kPrefixBytes && n != kBeforeTileBytes && n != kBeforeBracketBytes &&
+        constexpr uint32_t kBeforeFrameQualityBytes = kBeforeQuadBytes + sizeof(uint32_t);
+        static_assert(offsetof(multiframe::MultiframeTuning, rextureNarrowSearch) == kBeforeFrameQualityBytes,
+                      "MultiframeTuning Frame quality prefix layout");
+        if (n != sizeof(v) && n != kBeforeFrameQualityBytes && n != kBeforeQuadBytes && n != kBeforeCpuAlignBytes && n != kPrefixBytes && n != kBeforeTileBytes && n != kBeforeBracketBytes &&
             n != kBeforeLongFrameBytes && n != kBeforeCurveShareBytes && n != kBeforeDetailRestoreBytes)
             throw std::runtime_error("capture_job_tuning_schema_mismatch");
         v = {};
@@ -530,6 +543,15 @@ void writeHeader(Writer& w, CaptureJob& job) {
       job.jpeg.output.aspectNum, job.jpeg.output.aspectDen);
     uint32_t outputGamut = static_cast<uint32_t>(job.jpeg.output.outputGamut);
     w(outputGamut);
+    uint32_t hotPixel = static_cast<uint32_t>(job.jpeg.singleJpegHotPixelCorrection);
+    w(hotPixel);
+    const bool enabled = job.jpeg.singleJpegHotPixelCorrection != develop::BayerDefectSensitivity::Off;
+    uint32_t base = enabled && job.multiframe && job.jpeg.correctCalibratedBaseDng ? 1u : 0u;
+    const auto& sites = job.jpeg.calibratedSites;
+    uint32_t count = enabled && develop::calibration::validSites(job.frame.width, job.frame.height, sites)
+        ? static_cast<uint32_t>(sites.size()) : 0u;
+    w(base, count);
+    if (count) w.bytes(sites.data(), size_t(count) * sizeof(uint32_t));
 }
 // The context fields predate the lens profile ones; put the job's back on every frame.
 void attachLensProfile(CaptureJob& job, const std::optional<geometry::LensDistortionModel>& distortion,
@@ -843,10 +865,13 @@ CaptureJob loadImpl(const std::string& path,
     RetiredDenoise retired{};
     uint64_t version = 0;
     r(version);
-    const bool acquisition = version == acquisitionMagic || version == acquisitionMagicV26 || version == acquisitionMagicV24 || version == acquisitionMagicV22 || version == acquisitionMagicV20 || version == acquisitionMagicV18 || version == acquisitionMagicV16 ||
+    const bool acquisition = version == acquisitionMagic || version == acquisitionMagicV32 || version == acquisitionMagicV30 || version == acquisitionMagicV28 || version == acquisitionMagicV26 || version == acquisitionMagicV24 || version == acquisitionMagicV22 || version == acquisitionMagicV20 || version == acquisitionMagicV18 || version == acquisitionMagicV16 ||
                              version == acquisitionMagicV14 || version == acquisitionMagicV12 ||
                              version == acquisitionMagicV10;
-    const bool hasOutputGamut = version == magic || version == acquisitionMagic;
+    const bool hasCalibratedMap = version == magic || version == acquisitionMagic;
+    const bool hasBurstHotPixel = hasCalibratedMap || version == magicV31 || version == acquisitionMagicV32;
+    const bool hasHotPixel = hasBurstHotPixel || version == magicV29 || version == acquisitionMagicV30;
+    const bool hasOutputGamut = hasHotPixel || version == magicV27 || version == acquisitionMagicV28;
     const bool hasCompositionAspect = hasOutputGamut || version == magicV25 || version == acquisitionMagicV26;
     const bool hasJpegComposition = hasCompositionAspect || version == magicV23 || version == acquisitionMagicV24;
     const bool hasComposition = hasJpegComposition || version == magicV21 || version == acquisitionMagicV22;
@@ -937,6 +962,25 @@ CaptureJob loadImpl(const std::string& path,
             r(gamut);
             job.jpeg.output.outputGamut = gamut == static_cast<uint32_t>(encoding::jpeg::OutputGamut::DisplayP3)
                 ? encoding::jpeg::OutputGamut::DisplayP3 : encoding::jpeg::OutputGamut::SRgb;
+        }
+        if (hasHotPixel) {
+            uint32_t hotPixel = 0;
+            r(hotPixel);
+            job.jpeg.singleJpegHotPixelCorrection = job.multiframe && !hasBurstHotPixel
+                ? develop::BayerDefectSensitivity::Off : develop::bayerDefectSensitivityFromCode(hotPixel);
+        }
+        if (hasCalibratedMap) {
+            uint32_t base = 0, count = 0;
+            r(base, count);
+            if (count > develop::calibration::kMaxSites)
+                throw std::runtime_error("capture_job_calibrated_site_count_invalid");
+            job.jpeg.calibratedSites.resize(count);
+            if (count) r.bytes(job.jpeg.calibratedSites.data(), size_t(count) * sizeof(uint32_t));
+            if (job.jpeg.singleJpegHotPixelCorrection == develop::BayerDefectSensitivity::Off ||
+                !develop::calibration::validSites(job.frame.width, job.frame.height, job.jpeg.calibratedSites))
+                job.jpeg.calibratedSites.clear();
+            job.jpeg.correctCalibratedBaseDng = base == 1u && job.multiframe &&
+                job.jpeg.singleJpegHotPixelCorrection != develop::BayerDefectSensitivity::Off;
         }
     } else {
         readLegacyJob(r, job);

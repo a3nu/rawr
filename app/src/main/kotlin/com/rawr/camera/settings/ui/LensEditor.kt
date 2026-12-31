@@ -228,6 +228,9 @@ internal fun LensEditorScreen(state: SettingsUiState, lensName: String?, dispatc
             )
         }
         CaptureGroup(draft, camera, onPickStream = { pickStream = true }) { draft = it }
+        SettingsGroup {
+            LensCalibrationRow(draft, saved = original != null && !dirty)
+        }
         ExtendedExposureGroup(draft.image.exposure) { draft = draft.image { copy(exposure = it) } }
         VendorModeGroup(draft, camera, onEditKey = { editKey = it ?: -1 }) { draft = it }
         LevelsGroup(

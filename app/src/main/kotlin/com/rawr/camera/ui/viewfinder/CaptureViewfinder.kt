@@ -261,6 +261,7 @@ internal fun CaptureViewfinder(
                 fullSizeBurstsToSingle = state.fullSizeBurstsToSingle
             )
         }
+        CalibrationNotice(state, dispatch, Modifier.align(Alignment.Center).zIndex(4f).padding(horizontal = 12.dp))
         state.selfTimerRemainingMs?.let { remaining ->
             SelfTimerCountdownOverlay(
                 remainingMs = remaining,

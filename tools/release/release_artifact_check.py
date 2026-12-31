@@ -1,14 +1,19 @@
 #!/usr/bin/env python3
 """Inspect an unsigned or signed release APK without requiring a phone."""
 from pathlib import Path
+import argparse
 import os
 import json
 import struct
 import subprocess
-import sys
 import zipfile
 
-apk = Path(sys.argv[1]).resolve()
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('apk', type=Path)
+parser.add_argument('--release-only', action='store_true',
+                    help='Do not check the size of an unrelated locally built debug APK.')
+args = parser.parse_args()
+apk = args.apk.resolve()
 sdk = os.environ.get('ANDROID_HOME') or os.environ.get('ANDROID_SDK_ROOT')
 root = Path(__file__).resolve().parents[2]
 local = root / 'local.properties'
@@ -44,7 +49,7 @@ with zipfile.ZipFile(apk) as archive:
     assert apk.stat().st_size <= budget['maxApkBytes'], 'Release APK size budget exceeded'
     assert dex <= budget['maxDexBytes'], 'Release DEX size budget exceeded'
     debug = root / 'app/build/outputs/apk/debug/app-debug.apk'
-    if debug.exists():
+    if debug.exists() and not args.release_only:
         debug_budget = json.loads(Path(__file__).with_name('apk_size_budget.json').read_text())['debug']
         assert debug.stat().st_size <= debug_budget['maxApkBytes'], 'Debug APK size budget exceeded'
     print(f'APK_BYTES={apk.stat().st_size} DEX_BYTES={dex}')

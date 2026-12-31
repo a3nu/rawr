@@ -81,6 +81,18 @@ enum class ShaderId : std::uint32_t {
     RxLadderAlign,
     RxShortResolve,
     RxHighlightFill,
+    RxFramePrepHalf,
+    RxFramePrepQuadHalf,
+    RxFramePrepLadderHalf,
+    RxPyramidHalf,
+    RxRefTilesHalf,
+    RxBlockMatchHalf,
+    RxBlockMatchR1Half,
+    RxBlockMatchR4Half,
+    RxBlockMatchR1Sq,
+    RxBlockMatchR1SqHalf,
+    RxLkHalf,
+    RxLkFineHalf,
     Count
 };
 struct ImageBinding {

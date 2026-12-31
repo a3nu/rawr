@@ -12,6 +12,9 @@ internal fun reduceMultiframeSettings(
     is SetMultiframeRextureDetailRestore -> {
         state.withValues(state.values.copy(multiframeRextureDetailRestore = action.enabled))
     }
+    is SetRextureNarrowSearch -> state.withValues(state.values.copy(rextureNarrowSearch = action.enabled))
+    is SetRextureHalfPyramid -> state.withValues(state.values.copy(rextureHalfPyramid = action.enabled))
+    is SetRextureFitMotionCheck -> state.withValues(state.values.copy(rextureFitMotionCheck = action.enabled))
     is SetMultiframeRextureGrain -> {
         state.withValues(state.values.copy(multiframeRextureGrain = action.value))
     }

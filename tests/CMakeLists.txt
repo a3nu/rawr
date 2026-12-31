@@ -32,6 +32,11 @@ function(rawr_test name)
   set_tests_properties(${name} PROPERTIES ENVIRONMENT "TMPDIR=${CMAKE_CURRENT_BINARY_DIR}")
 endfunction()
 
+rawr_test(bayer_defect_correction_test native/bayer_defect_correction_test.cpp "${APP}/develop/BayerDefectCorrection.cpp")
+rawr_test(burst_defect_correction_test native/burst_defect_correction_test.cpp "${APP}/develop/BayerDefectCorrection.cpp" "${APP}/develop/HotPixelCalibration.cpp")
+rawr_test(temporal_burst_defects_test native/temporal_burst_defects_test.cpp "${APP}/develop/BayerDefectCorrection.cpp" "${APP}/develop/HotPixelCalibration.cpp")
+rawr_test(hot_pixel_calibration_test native/hot_pixel_calibration_test.cpp "${APP}/develop/HotPixelCalibration.cpp" "${APP}/develop/BayerDefectCorrection.cpp")
+
 rawr_test(gps_metadata_test native/gps_metadata_test.cpp "${APP}/encoding/jpeg/JpegExif.cpp")
 target_link_libraries(gps_metadata_test PRIVATE rawr_tinydng)
 
@@ -87,6 +92,8 @@ rawr_test(auto_key_exposure_test
   "${RAWR_ROOT}/tests/native/auto_key_exposure_test.cpp")
 rawr_test(rawr_auto_exposure_test
   "${RAWR_ROOT}/tests/native/rawr_auto_exposure_test.cpp")
+rawr_test(scene_meter_color_test
+  "${RAWR_ROOT}/tests/native/scene_meter_color_test.cpp")
 rawr_test(camera_focus_controls_test
   "${RAWR_ROOT}/tests/native/camera_focus_controls_test.cpp"
   "${RAWR_ROOT}/app/src/main/cpp/camera/CameraFocusControls.cpp"
@@ -173,6 +180,7 @@ add_test(NAME camera_white_balance_test_snapshot COMMAND "${UV_EXECUTABLE}" run 
 rawr_test(capture_job_test
   "${RAWR_ROOT}/tests/native/capture_job_test.cpp"
   "${RAWR_ROOT}/app/src/main/cpp/capture/persistence/CaptureJob.cpp"
+  "${APP}/develop/HotPixelCalibration.cpp" "${APP}/develop/BayerDefectCorrection.cpp"
   "${RAWR_ROOT}/app/src/main/cpp/color/DcpProfile.cpp"
   "${RAWR_ROOT}/app/src/main/cpp/color/ColorMath.cpp"
   "${RAWR_ROOT}/app/src/main/cpp/geometry/LensDistortion.cpp")
@@ -361,9 +369,11 @@ find_program(GLSLC glslc REQUIRED)
 include("${RAWR_ROOT}/native/vk_common/cmake/EmbedSpirv.cmake")
 embed_spirv(dcp "${APP}/develop/render/shaders/dcp.comp" dcp_spv
   OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
+embed_spirv(dcp_tex "${APP}/develop/render/shaders/dcp.comp" dcp_tex_spv FLAGS -DRAWR_DCP_TEXTURE=1
+  OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
 rawr_test(dcp_render_test native/dcp_render_test.cpp
   "${APP}/develop/render/DcpRenderStage.cpp"
-  "${APP}/color/DcpRenderData.cpp" "${APP}/color/ColorMath.cpp" ${dcp_HDR})
+  "${APP}/color/DcpRenderData.cpp" "${APP}/color/ColorMath.cpp" ${dcp_HDR} ${dcp_tex_HDR})
 target_include_directories(dcp_render_test PRIVATE "${RAWR_ROOT}/native/vk_common/testing")
 target_link_libraries(dcp_render_test PRIVATE Vulkan::Vulkan)
 

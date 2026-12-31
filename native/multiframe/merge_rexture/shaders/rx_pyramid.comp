@@ -5,9 +5,14 @@
 // no intermediate images).
 #include "rx_tables.glsl"
 
+#ifdef RX_HALF
+#define RX_PYRAMID_STORAGE r16f
+#else
+#define RX_PYRAMID_STORAGE r32f
+#endif
 layout(local_size_x = 8, local_size_y = 8) in;
-layout(set = 0, binding = 0, r32f) readonly uniform image2D srcI;
-layout(set = 0, binding = 1, r32f) writeonly uniform image2D dstI;
+layout(set = 0, binding = 0, RX_PYRAMID_STORAGE) readonly uniform image2D srcI;
+layout(set = 0, binding = 1, RX_PYRAMID_STORAGE) writeonly uniform image2D dstI;
 layout(push_constant) uniform P { int dstW, dstH; } p;
 
 shared float sV[8 * 45];

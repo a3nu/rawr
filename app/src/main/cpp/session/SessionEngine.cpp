@@ -164,6 +164,15 @@ SessionEngine::SessionEngine(std::string filesDir) : filesDir_(std::move(filesDi
                 // The photo output may have a different CFA from the binned viewfinder.
                 context->binnedFallbackContext = lastCameraContext_;
                 context->cfaBlock = context->photoCfaBlock;
+                context->calibrationPhotoStream = true;
+                context->calibrationDirectBayer = context->photoCfaBlock == 1 &&
+                    !context->photoReduced && !context->photoReduced25 && !context->photoHalf && !context->photoPhaseFit;
+                try {
+                    if (!context->calibrationRouteIdentity.empty())
+                        context->calibrationRouteIdentity += "|photoActual=" +
+                            std::to_string(static_cast<unsigned>(format)) + ":" +
+                            std::to_string(width) + "x" + std::to_string(height);
+                } catch (...) { context->calibrationRouteIdentity.clear(); }
                 auto& g = context->geometry;
                 const uint32_t scale = g.pixelArrayWidth ? std::max(1u, width / g.pixelArrayWidth) : 1u;
                 g.rawBufferWidth = std::min(width, scale * g.pixelArrayWidth);
@@ -718,7 +727,7 @@ void SessionEngine::observeFullSizeBurstFrame(const rawrcam::metadata::FrameMeta
     }
     fullSize_.arrived.notify_all();
 }
-uint32_t SessionEngine::prepareFullSizeBurst(uint32_t maxFrames, bool quadMerge) {
+uint32_t SessionEngine::prepareFullSizeBurst(uint32_t maxFrames, bool quadMerge, bool calibration) {
     auto* controller = cameraControls_.controller();
     if (!controller) return 0u;
     uint32_t count = std::clamp<uint32_t>(maxFrames, 2u, capture::kMaxBurstFrames);
@@ -880,7 +889,7 @@ uint32_t SessionEngine::prepareFullSizeBurst(uint32_t maxFrames, bool quadMerge)
     const bool sequential = controller->fullSizeBurstSequential();
     {
         diagnostics::CaptureStageTimer submitTiming("fullres_submit", tag);
-        if (!controller->captureFullSize(tag, sequential ? 1u : count, true, sequential && count > 1))
+        if (!controller->captureFullSize(tag, sequential ? 1u : count, true, sequential && count > 1, calibration))
             return UINT32_MAX;  // acquisition failed; never submit a replacement capture
     }
     const auto exposure = controller->deferredCaptureExposure();
@@ -990,7 +999,7 @@ uint32_t SessionEngine::prepareFullSizeBurst(uint32_t maxFrames, bool quadMerge)
         // frames already in.
         diagnostics::CaptureStageTimer nextSubmitTiming("fullres_next_submit", tag, index + 1);
         if (sequential && index + 1 < count &&
-            (!controller->waitFullSizeIdle(remainingMs()) || !controller->captureFullSize(tag, 1u, true, index + 2 < count))) {
+            (!controller->waitFullSizeIdle(remainingMs()) || !controller->captureFullSize(tag, 1u, true, index + 2 < count, calibration))) {
             appendDiagnostic("FULL_SIZE_BURST_SEQUENTIAL_STOPPED tag=" + std::to_string(tag) +
                              " requested=" + std::to_string(count) + " submitted=" + std::to_string(index + 1));
             for (; count > index + 1; --count) journal->dropExpected();

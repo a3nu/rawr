@@ -166,6 +166,11 @@ class AndroidBurstCoordinator final {
     void setInitialWaitSemaphore(VkSemaphore semaphore) noexcept { initialWait_ = semaphore; }
     // Rexture detail fit (raw_merge_rexture_gpu::Config::detailRestore, "Rexturation") for the next run(); off by default.
     void setRextureDetailRestore(bool on) noexcept { rextureDetailRestore_ = on; }
+    void setRextureQualityOptions(bool narrowSearch, bool halfPyramid, bool fitMotionCheck) noexcept {
+        rextureNarrowSearch_ = narrowSearch;
+        rextureHalfPyramid_ = halfPyramid;
+        rextureFitMotionCheck_ = fitMotionCheck;
+    }
     // Quad-direct merge (experimental, replay only): the frames are 2x2 quad CFA (gain field + disparity already applied)
     // and bayerBase is an R16 view of the reference remosaiced to plain Bayer (fallback, fit and restore base).
     void setRextureQuad(bool on, VkImageView bayerBase) noexcept { rextureQuad_ = on; rextureQuadBase_ = bayerBase; }
@@ -257,6 +262,8 @@ class AndroidBurstCoordinator final {
     ExternalFlowFetch ladderBrightnessFetch_{};
     bool rextureDebug_ = false, arenaRextureDebug_ = false;
     bool rextureDetailRestore_ = false;
+    bool rextureNarrowSearch_ = false, rextureHalfPyramid_ = false, rextureFitMotionCheck_ = true;
+    bool arenaRextureHalfPyramid_ = false, arenaRextureFitMotionCheck_ = true;
     bool rextureQuad_ = false;
     VkImageView rextureQuadBase_ = VK_NULL_HANDLE;
     bool rextureFullDetailStep_ = false;

@@ -311,6 +311,15 @@ class SettingsBackupStoreTest {
         assertEquals(two, differences(defaults, result))
     }
 
+    @Test fun rextureQualityControlsRoundTripInCaptureBackup() {
+        val changed = defaults.copy(rextureNarrowSearch = true, rextureHalfPyramid = true, rextureFitMotionCheck = false)
+        val contents = store.read(export(changed, setOf(BackupSection.Capture)))
+        val restored = store.prepare(contents, setOf(BackupSection.Capture)).merge(defaults)
+        assertTrue(restored.rextureNarrowSearch)
+        assertTrue(restored.rextureHalfPyramid)
+        assertFalse(restored.rextureFitMotionCheck)
+    }
+
     @Test fun aPartialBackupOnlyHoldsAndRestoresItsSections() {
         val uri = export(everySection, setOf(BackupSection.Video))
         val contents = store.read(uri)
@@ -386,7 +395,7 @@ class SettingsBackupStoreTest {
     @Test fun photoAndVideoCopiesOfAnImageSettingStayTogether() {
         for (key in listOf("denoise_strength", "video_denoise_strength", "video_defringe_enabled", "video_fcc_enabled",
             "video_highlight_method", "video_color_render_profile", "video_lens_shading", "video_agx_preset",
-            "video_auto_key_exposure", "auto_key_exposure", "photo_defringe_enabled", "film_sim_enabled")) {
+            "video_auto_key_exposure", "auto_key_exposure", "photo_defringe_enabled", "photo_single_jpeg_hot_pixel_correction", "photo_correct_calibrated_base_dng", "film_sim_enabled")) {
             assertEquals(BackupSection.Image, BackupSection.classify(key), key)
         }
         for (key in listOf("video_fps", "video_bitrate_mode", "video_audio_codec", "video_log_profile", "video_resolution_id")) {

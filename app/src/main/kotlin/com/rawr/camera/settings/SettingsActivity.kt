@@ -407,7 +407,7 @@ class SettingsActivity : ComponentActivity() {
         lutPicker.launchPicker(this, arrayOf("application/octet-stream", "text/plain", "*/*"))
     }
 
-    private fun returnToCapture() {
+    internal fun returnToCapture() {
         startActivity(
             Intent(this, MainActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)

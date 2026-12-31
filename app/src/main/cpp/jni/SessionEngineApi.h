@@ -48,6 +48,7 @@ void setPersistentDiagnosticsEnabled(EngineHandle handle, bool enabled) noexcept
 void setPersistZslRingEnabled(EngineHandle handle, bool enabled) noexcept;
 uint32_t prepareExperimentalMultiframe(EngineHandle handle, uint32_t maxFrames, bool bracket,
                                        bool quadMerge = false) noexcept;
+uint64_t startCalibrationCapture(EngineHandle handle, const std::string& nonce) noexcept;
 void setFlashMode(EngineHandle handle, int mode) noexcept;
 uint64_t startPreparedMultiframeCapture(EngineHandle handle, rawrcam::encoding::dng::DngCaptureContext baseDng,
                                         rawrcam::encoding::dng::DngCaptureContext mergedDng,

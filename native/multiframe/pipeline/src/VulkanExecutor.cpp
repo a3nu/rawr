@@ -102,6 +102,18 @@
 #include "mf_rx_ladder_align_prod.h"
 #include "mf_rx_short_resolve_prod.h"
 #include "mf_rx_highlight_fill_prod.h"
+#include "mf_rx_frame_prep_half_prod.h"
+#include "mf_rx_frame_prep_quad_half_prod.h"
+#include "mf_rx_frame_prep_ladder_half_prod.h"
+#include "mf_rx_pyramid_half_prod.h"
+#include "mf_rx_ref_tiles_half_prod.h"
+#include "mf_rx_block_match_half_prod.h"
+#include "mf_rx_block_match_r1_half_prod.h"
+#include "mf_rx_block_match_r4_half_prod.h"
+#include "mf_rx_block_match_r1_sq_prod.h"
+#include "mf_rx_block_match_r1_sq_half_prod.h"
+#include "mf_rx_lk_half_prod.h"
+#include "mf_rx_lk_fine_half_prod.h"
 namespace rawr::raw_gpu_pipeline {
 namespace {
 struct B {
@@ -377,7 +389,31 @@ const std::array<Spec, static_cast<size_t>(ShaderId::Count)> specs{{{"noise_esti
                                   {"rx_short_resolve", mf_rx_short_resolve_prod_spv, mf_rx_short_resolve_prod_spv_size, mf_rx_short_resolve_prod_spv, mf_rx_short_resolve_prod_spv_size,
                                    {{0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}}},
                                   {"rx_highlight_fill", mf_rx_highlight_fill_prod_spv, mf_rx_highlight_fill_prod_spv_size, mf_rx_highlight_fill_prod_spv, mf_rx_highlight_fill_prod_spv_size,
-                                   {{0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {2, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {3, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {4, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}}}}};
+                                   {{0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {2, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {3, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {4, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}}},
+                                  {"rx_frame_prep_half", mf_rx_frame_prep_half_prod_spv, mf_rx_frame_prep_half_prod_spv_size, mf_rx_frame_prep_half_prod_spv, mf_rx_frame_prep_half_prod_spv_size,
+                                   {{0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {2, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {3, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {4, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {5, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}}},
+                                  {"rx_frame_prep_quad_half", mf_rx_frame_prep_quad_half_prod_spv, mf_rx_frame_prep_quad_half_prod_spv_size, mf_rx_frame_prep_quad_half_prod_spv, mf_rx_frame_prep_quad_half_prod_spv_size,
+                                   {{0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {2, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {3, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {4, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {5, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}}},
+                                  {"rx_frame_prep_ladder_half", mf_rx_frame_prep_ladder_half_prod_spv, mf_rx_frame_prep_ladder_half_prod_spv_size, mf_rx_frame_prep_ladder_half_prod_spv, mf_rx_frame_prep_ladder_half_prod_spv_size,
+                                   {{0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {2, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {3, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {4, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {5, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}}},
+                                  {"rx_pyramid_half", mf_rx_pyramid_half_prod_spv, mf_rx_pyramid_half_prod_spv_size, mf_rx_pyramid_half_prod_spv, mf_rx_pyramid_half_prod_spv_size,
+                                   {{0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}}},
+                                  {"rx_ref_tiles_half", mf_rx_ref_tiles_half_prod_spv, mf_rx_ref_tiles_half_prod_spv_size, mf_rx_ref_tiles_half_prod_spv, mf_rx_ref_tiles_half_prod_spv_size,
+                                   {{0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}}},
+                                  {"rx_block_match_half", mf_rx_block_match_half_prod_spv, mf_rx_block_match_half_prod_spv_size, mf_rx_block_match_half_prod_spv, mf_rx_block_match_half_prod_spv_size,
+                                   {{0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {2, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {3, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {4, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}}},
+                                  {"rx_block_match_r1_half", mf_rx_block_match_r1_half_prod_spv, mf_rx_block_match_r1_half_prod_spv_size, mf_rx_block_match_r1_half_prod_spv, mf_rx_block_match_r1_half_prod_spv_size,
+                                   {{0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {2, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {3, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {4, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}}},
+                                  {"rx_block_match_r4_half", mf_rx_block_match_r4_half_prod_spv, mf_rx_block_match_r4_half_prod_spv_size, mf_rx_block_match_r4_half_prod_spv, mf_rx_block_match_r4_half_prod_spv_size,
+                                   {{0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {2, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {3, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {4, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}}},
+                                  {"rx_block_match_r1_sq", mf_rx_block_match_r1_sq_prod_spv, mf_rx_block_match_r1_sq_prod_spv_size, mf_rx_block_match_r1_sq_prod_spv, mf_rx_block_match_r1_sq_prod_spv_size,
+                                   {{0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {2, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {3, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {4, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}}},
+                                  {"rx_block_match_r1_sq_half", mf_rx_block_match_r1_sq_half_prod_spv, mf_rx_block_match_r1_sq_half_prod_spv_size, mf_rx_block_match_r1_sq_half_prod_spv, mf_rx_block_match_r1_sq_half_prod_spv_size,
+                                   {{0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {2, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {3, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {4, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}}},
+                                  {"rx_lk_half", mf_rx_lk_half_prod_spv, mf_rx_lk_half_prod_spv_size, mf_rx_lk_half_prod_spv, mf_rx_lk_half_prod_spv_size,
+                                   {{0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {2, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {3, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}}},
+                                  {"rx_lk_fine_half", mf_rx_lk_fine_half_prod_spv, mf_rx_lk_fine_half_prod_spv_size, mf_rx_lk_fine_half_prod_spv, mf_rx_lk_fine_half_prod_spv_size,
+                                   {{0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {2, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {3, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}}}}};
 void ck(VkResult r, const char* w) {
     if (r != VK_SUCCESS) throw std::runtime_error(std::string(w) + " VkResult=" + std::to_string(r));
 }
@@ -478,6 +514,18 @@ void VulkanExecutor::initialize(VkDevice d, bool wantTrace) {
         "rx_ladder_align",
         "rx_short_resolve",
         "rx_highlight_fill",
+        "rx_frame_prep_half",
+        "rx_frame_prep_quad_half",
+        "rx_frame_prep_ladder_half",
+        "rx_pyramid_half",
+        "rx_ref_tiles_half",
+        "rx_block_match_half",
+        "rx_block_match_r1_half",
+        "rx_block_match_r4_half",
+        "rx_block_match_r1_sq",
+        "rx_block_match_r1_sq_half",
+        "rx_lk_half",
+        "rx_lk_fine_half",
     };
     static_assert(sizeof(kOrder) / sizeof(kOrder[0]) == static_cast<size_t>(ShaderId::Count),
                   "executor spec order table out of sync with ShaderId");

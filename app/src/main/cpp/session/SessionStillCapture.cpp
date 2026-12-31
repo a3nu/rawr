@@ -6,8 +6,10 @@
 #include "capture/CaptureRequest.h"
 #include "capture/BurstLimits.h"
 #include "capture/multiframe/MergeExposure.h"
+#include "capture/multiframe/CalibrationBurst.h"
 #include "capture/persistence/CaptureJob.h"
 #include "develop/render/DenoiseProfile.h"
+#include "develop/HotPixelCalibration.h"
 #include "local_tone/ExposureFusion.h"
 // Still + multiframe capture routing.
 #include "camera/NativeCameraController.h"
@@ -175,11 +177,19 @@ void SessionEngine::setPersistZslRingEnabled(bool enabled) {
 }
 void SessionEngine::setExperimentalMultiframeEnabled(bool enabled) {
     std::lock_guard<std::mutex> lock(mu_);
-    capture_.multiframe().setExperimentalMultiframeEnabled(enabled);
+    multiframeWanted_ = enabled;
+    if (enabled || !multiframePressInFlight_) applyMultiframeSwitchLocked();
+}
+void SessionEngine::applyMultiframeSwitchLocked() {
+    // A ring toggle calls resetZsl(), which would cancel calibration collection.
+    // Apply the latest requested normal mode once its private lease is released.
+    if (capture_.multiframe().calibrationCollecting()) return;
+    if (capture_.multiframe().experimentalMultiframeEnabled() == multiframeWanted_) return;
+    capture_.multiframe().setExperimentalMultiframeEnabled(multiframeWanted_);
     // Fill the bridge the ring copies from, so the toggle needs no camera
     // restart. Turning off keeps it until the next reconfigure drops it.
-    if (enabled) realtime_.ensureMultiframeBridge();
-    LOGI("MULTIFRAME_EXPERIMENTAL enabled=%s", enabled ? "true" : "false");
+    if (multiframeWanted_) realtime_.ensureMultiframeBridge();
+    LOGI("MULTIFRAME_EXPERIMENTAL enabled=%s", multiframeWanted_ ? "true" : "false");
 }
 rawr::local_tone::LiftNoise SessionEngine::liftNoiseFor(const metadata::FrameMetadataSnapshot& m, float renderGain,
                                                         std::uint32_t frames) noexcept {
@@ -217,7 +227,116 @@ void SessionEngine::setRextureBracketEnabled(bool enabled) {
     std::lock_guard<std::mutex> lock(mu_);
     capture_.multiframe().setRextureBracketEnabled(enabled);
 }
+uint64_t SessionEngine::startCalibrationCapture(const std::string& nonce) {
+    namespace calibration = develop::calibration;
+    using namespace std::chrono_literals;
+    if (!calibration::claimAcquisition(nonce)) return 0u;
+    auto* controller = cameraControls_.controller();
+    if (!controller) return 0u;
+    const bool fullSize = controller->hasFullSizeCapture();
+    const auto deferred = controller->deferredCaptureExposure();
+    const uint32_t cap = fullSize
+        ? capture::fullSizeBurstCount(calibration::kRequestedFrames, controller->fullSizeBurstLimit())
+        : calibration::kRequestedFrames;
+    auto& multiframe = capture_.multiframe();
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        auto context = lastCameraContext_;
+        if (fullSize) {
+            std::lock_guard<std::mutex> stillLock(fullSize_.mutex);
+            context = fullSize_.context;
+        }
+        const char* reason = !context ? "unsupported_route_or_frame_metadata" :
+            !calibration::matchesTargetLens(nonce, context->lensId) ? "wrong_lens" :
+            capture::multiframe::calibrationContextRejection(*context);
+        if (!reason && cap < calibration::kMinFrames) reason = "calibration_profile_frame_limit";
+        if (reason) {
+            LOGI("HOT_PIXEL_CALIBRATION_PREFLIGHT nonce=%s requested=%u acquired=0 reason=%s",
+                 nonce.c_str(), calibration::kRequestedFrames, reason);
+            calibration::reject(nonce, reason);
+            return 0u;
+        }
+        if (multiframePressInFlight_ || !multiframe.beginCalibrationCollection()) return 0u;
+    }
+    // One-shot lease. Clear on every success, rejection, exception or camera
+    // reset; never write the user's multiframe flag, frame count or outputs.
+    struct Lease {
+        SessionEngine& engine;
+        std::mutex& mutex;
+        capture::multiframe::MultiframeCaptureCoordinator& coordinator;
+        ~Lease() {
+            std::lock_guard<std::mutex> lock(mutex);
+            coordinator.endCalibrationCollection();
+            try {
+                engine.applyMultiframeSwitchLocked();
+            } catch (const std::exception& e) {
+                LOGE("MULTIFRAME_SWITCH_AFTER_CALIBRATION_FAILED %s", e.what());
+            } catch (...) {
+                LOGE("MULTIFRAME_SWITCH_AFTER_CALIBRATION_FAILED unknown");
+            }
+        }
+    } lease{*this, mu_, multiframe};
+    uint32_t frames = 0;
+    const char* route = fullSize ? "full_size" : deferred ? "long_exposure" : "live_raw";
+    if (fullSize) {
+        frames = prepareFullSizeBurst(cap, false, true);
+    } else {
+        {
+            std::lock_guard<std::mutex> lock(mu_);
+            if (!multiframe.calibrationCollecting()) return 0u;
+            realtime_.ensureMultiframeBridge();
+        }
+        if (deferred) {
+            frames = prepareLongExposureBurst(calibration::kRequestedFrames, deferred->exposureTimeNs, true);
+        } else {
+            // Wait for fresh independent RAW frames after this press, not a
+            // previously cached (possibly uncovered) burst. No session lock
+            // is held while waiting for the frame pipeline to retire copies.
+            const auto deadline = std::chrono::steady_clock::now() + 8s;
+            for (;;) {
+                const bool timedOut = std::chrono::steady_clock::now() >= deadline;
+                {
+                    std::lock_guard<std::mutex> lock(mu_);
+                    if (!multiframe.calibrationCollecting()) return 0u;
+                    frames = multiframe.prepareCalibrationFrames(timedOut);
+                }
+                if (frames || timedOut || !calibration::isArmed(nonce)) break;
+                std::this_thread::sleep_for(40ms);
+            }
+        }
+    }
+    LOGI("HOT_PIXEL_CALIBRATION_ACQUIRE nonce=%s requested=%u acquired=%u route=%s",
+         nonce.c_str(), calibration::kRequestedFrames, frames == UINT32_MAX ? 0u : frames, route);
+    if (frames < calibration::kMinFrames || frames > calibration::kRequestedFrames) {
+        calibration::reject(nonce, "need_at_least_four_frames");
+        return 0u;
+    }
+    std::lock_guard<std::mutex> lock(mu_);
+    if (!multiframe.calibrationCollecting() || !calibration::isArmed(nonce)) return 0u;
+    capture::JpegCaptureRequest intent{};
+    intent.hotPixelCalibrationNonce = nonce;
+    // No destinations, no exports, no user merge tuning, no image development.
+    return multiframe.startPreparedMultiframeCapture({}, {}, std::move(intent), false, {},
+        capture::multiframe::MultiframeBaseFrameMode::Middle, look_.toneParams(), false, look_.filmLook());
+}
+
 uint32_t SessionEngine::prepareExperimentalMultiframe(uint32_t maxFrames, bool bracket, bool quadMerge) {
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        if (capture_.multiframe().calibrationCollecting()) return 0u;
+        multiframePressInFlight_ = true;
+    }
+    const auto frames = collectMultiframeBurst(maxFrames, bracket, quadMerge);
+    // Fewer than two frames is no merge: nothing further is started or cancelled. Otherwise the press ends in
+    // startPreparedMultiframeCapture or cancelPreparedMultiframeCapture.
+    if (frames < 2u) {
+        std::lock_guard<std::mutex> lock(mu_);
+        multiframePressInFlight_ = false;
+        applyMultiframeSwitchLocked();
+    }
+    return frames;
+}
+uint32_t SessionEngine::collectMultiframeBurst(uint32_t maxFrames, bool bracket, bool quadMerge) {
     // Long exposure (shutter past the viewfinder cap): the ZSL ring holds only
     // viewfinder frames, so the merge takes a burst
     // of post-shutter frames at that shutter (full-size stills below on a
@@ -365,13 +484,13 @@ uint32_t SessionEngine::prepareLadderCapture(uint32_t limit) {
          static_cast<unsigned long long>(requestId), normalCount, plan.size(), received, attached);
     return multiframe.preparedFrameCount();
 }
-uint32_t SessionEngine::prepareLongExposureBurst(uint32_t maxFrames, int64_t exposureTimeNs) {
+uint32_t SessionEngine::prepareLongExposureBurst(uint32_t maxFrames, int64_t exposureTimeNs, bool calibration) {
     auto* controller = cameraControls_.controller();
     if (!controller) return 0u;
     std::shared_ptr<rawrcam::capture::multiframe::BracketCollector> collector;
     {
         std::lock_guard<std::mutex> lock(mu_);
-        collector = capture_.multiframe().armLongExposureBurst(std::min<uint32_t>(maxFrames, capture::kMaxBurstFrames));
+        collector = capture_.multiframe().armLongExposureBurst(std::min<uint32_t>(maxFrames, capture::kMaxBurstFrames), calibration);
     }
     if (!collector) return 0u;
     const auto requestId = collector->requestId();
@@ -379,7 +498,7 @@ uint32_t SessionEngine::prepareLongExposureBurst(uint32_t maxFrames, int64_t exp
         std::lock_guard<std::mutex> lock(mu_);
         capture_.multiframe().abandonBracket(requestId);
     };
-    if (!controller->captureLongExposure(requestId, nullptr, collector->expected())) {
+    if (!controller->captureLongExposure(requestId, nullptr, collector->expected(), calibration)) {
         abandon();
         LOGW("MULTIFRAME_LONG_BURST_SUBMIT_FAIL request=%llu", static_cast<unsigned long long>(requestId));
         return 0u;
@@ -488,12 +607,16 @@ uint64_t SessionEngine::startPreparedMultiframeCapture(
         requestId = capture_.multiframe().startPreparedMultiframeCapture(
             std::move(baseDng), std::move(mergedDng), std::move(mergedJpeg), dumpRzslRequested, tuning, baseFrameMode,
             tone, look_.requestedFilmEnabled(), look_.filmLook());
+        multiframePressInFlight_ = false;
+        applyMultiframeSwitchLocked();
     }
     return requestId;
 }
 void SessionEngine::cancelPreparedMultiframeCapture() {
     std::lock_guard<std::mutex> lock(mu_);
     capture_.multiframe().cancelPreparedMultiframeCapture();
+    multiframePressInFlight_ = false;
+    applyMultiframeSwitchLocked();
 }
 
 }  // namespace rawrcam::session

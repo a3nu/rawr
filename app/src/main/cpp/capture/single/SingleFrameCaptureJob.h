@@ -54,6 +54,7 @@ class SingleFrameCaptureJob final {
         if (diagnostic_) diagnostic_(line);
     }
     CaptureDiagnostic diagnostic_;
+    std::string filesDir_;
     // Destruction order: outputs joins encoding before develop releases pixels;
     // acquisition joins before its borrowed journal is destroyed.
     SingleFrameCaptureJournal journal_;

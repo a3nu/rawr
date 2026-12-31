@@ -15,11 +15,15 @@
 #include <limits>
 #include <rawr/raw_gpu_pipeline/ReplayMetadata.h>
 #include <rawr/raw_merge_rexture_gpu/BaseSelection.h>
+#include <rawr/raw_multiframe_output/MultiframeOutputAdapter.h>
 #include <sstream>
 #include <stdexcept>
 
 #include "capture/CaptureRequest.h"
+#include "capture/CalibratedCaptureDefects.h"
 #include "capture/multiframe/BracketCollector.h"
+#include "capture/multiframe/BurstDefectMetadata.h"
+#include "capture/multiframe/CalibrationBurst.h"
 #include "capture/multiframe/MergeExposure.h"
 #include "capture/multiframe/MergeArenaEstimate.h"
 #include "capture/multiframe/CpuAlignPolicy.h"
@@ -72,6 +76,59 @@ std::shared_ptr<CpuFlowAligner> makeCpuFlowAligner(const FrozenBurst& burst, std
                                  frame.parameters.normalization.blackByPhase == setup.black);
     }
     return std::make_shared<CpuFlowAligner>(std::move(setup));
+}
+// Calibration reads frozen RAW directly, without committing an acquired
+// journal or creating a normal still job. The existing acquisition journal
+// (when full-size capture needs one) is unlinked by its owner on release.
+void measureCalibrationOnly(MultiframeWorkItem& work, const std::string& filesDir,
+                            const rawrcam::vulkan::VulkanContext& vk, std::mutex& queueMutex) {
+    const auto& nonce = work.mergedJpeg.hotPixelCalibrationNonce;
+    auto& burst = *work.capture;
+    const auto algorithm = work.tuning.mergeAlgorithm;
+    if (burst.frames.empty() || burst.ladder || burst.pendingBracket || burst.quadMerge ||
+        work.dumpRzslRequested || burst.metadata.size() != burst.frames.size() ||
+        (algorithm != kMergeAlgorithmRexture && algorithm != kMergeAlgorithmHdrPlusQuality)) {
+        develop::calibration::reject(nonce, "unsupported_route_or_frame_metadata");
+        return;
+    }
+    const auto w = burst.frames.front().raw.ref.width;
+    const auto h = burst.frames.front().raw.ref.height;
+    auto map = calibrationMapForBurst(burst.metadata, burst.referenceIndex, w, h);
+    if (!map) {
+        develop::calibration::reject(nonce, "unsupported_route_or_frame_metadata");
+        return;
+    }
+    std::vector<develop::BayerDefectPlane> planes;
+    planes.reserve(burst.frames.size());
+    for (const auto& frame : burst.frames) {
+        const auto& norm = frame.parameters.normalization;
+        planes.push_back({frame.raw.ref.width, frame.raw.ref.height, frame.raw.ref.width * 2u,
+                          1u, norm.blackByPhase, norm.whiteLevel});
+    }
+    // Exactly one bounded RAW16 CPU vector, reused by measure(). The readback
+    // adapter is needed only for live GPU-resident frames.
+    std::unique_ptr<rawr::raw_multiframe_output::MultiframeOutputAdapter> adapter;
+    if (!burst.acquiredJournal && !burst.cpuFrame) {
+        adapter = std::make_unique<rawr::raw_multiframe_output::MultiframeOutputAdapter>();
+        adapter->initialize(vk.physicalDevice(), vk.device(), vk.queueFamily(),
+            [&](const VkSubmitInfo& info, VkFence fence) {
+                std::lock_guard<std::mutex> lock(queueMutex);
+                if (vkQueueSubmit(vk.queue(), 1, &info, fence) != VK_SUCCESS)
+                    throw std::runtime_error("calibration_readback_submit_failed");
+            }, w, h);
+    }
+    develop::calibration::calibrate(filesDir, nonce, std::move(*map), planes,
+        [&](std::size_t i, std::vector<uint8_t>& raw) {
+            if (burst.acquiredJournal) {
+                raw.resize(std::size_t(w) * h * 2u);
+                burst.acquiredJournal->readAt(static_cast<uint32_t>(i), 0, raw.data(), raw.size());
+            } else if (burst.cpuFrame) {
+                raw.resize(std::size_t(w) * h * 2u);
+                burst.cpuFrame(i, raw);
+            } else {
+                adapter->readBaseInto(burst.frames.at(i).raw.image, raw);
+            }
+        });
 }
 }  // namespace
 
@@ -217,20 +274,25 @@ std::uint64_t MfsrCaptureService::start(std::unique_ptr<PendingMultiframeCapture
                                         bool filmEnabled, const spektrafilm_native::FilmLook& filmLook) {
     // A rejected request closes its destinations as the contexts go out of scope.
     const bool jpegRequested = mergedJpeg.output.outputFd.valid();
-    if (!capture || (!baseDng.outputFd.valid() && !mergedDng.outputFd.valid() && !jpegRequested) ||
+    const bool calibrationOnly = !mergedJpeg.hotPixelCalibrationNonce.empty();
+    const bool hasOutput = baseDng.outputFd.valid() || mergedDng.outputFd.valid() || jpegRequested;
+    if (!capture || capture->frames.empty() || !validMultiframeOutputIntent(calibrationOnly, hasOutput, dumpRzslRequested) ||
         (jpegRequested && (mergedJpeg.output.quality < 95 || mergedJpeg.output.quality > 100))) {
         return 0u;
     }
 
     const std::size_t reservedFrames =
         capture->frames.size() + (capture->pendingBracket ? capture->pendingBracket->expected() : 0u);
-    auto reservation = capture->acquiredJournal
-                           ? capture->acquiredJournal->reservation()
-                           : persistence::reserve(filesDir_,
-                                                  uint64_t(capture->frames.front().raw.ref.width) *
-                                                      capture->frames.front().raw.ref.height * 2 * reservedFrames,
-                                                  false);
-    if (!reservation) return 0;
+    std::shared_ptr<void> reservation;
+    if (!calibrationOnly) {
+        reservation = capture->acquiredJournal
+                          ? capture->acquiredJournal->reservation()
+                          : persistence::reserve(filesDir_,
+                                                 uint64_t(capture->frames.front().raw.ref.width) *
+                                                     capture->frames.front().raw.ref.height * 2 * reservedFrames,
+                                                 false);
+        if (!reservation) return 0;
+    }
     const uint64_t requestId = nextRequestId_++;
     auto work = std::make_unique<MultiframeWorkItem>();
     work->requestId = requestId;
@@ -238,6 +300,7 @@ std::uint64_t MfsrCaptureService::start(std::unique_ptr<PendingMultiframeCapture
     work->capture = std::move(capture);
     work->baseDng = std::move(baseDng);
     work->mergedDng = std::move(mergedDng);
+    freezeCalibrationMaps(mergedJpeg, filesDir_);
     work->mergedJpeg = std::move(mergedJpeg);
     work->jpegRequested = jpegRequested;
     work->dumpRzslRequested = dumpRzslRequested;
@@ -250,7 +313,8 @@ std::uint64_t MfsrCaptureService::start(std::unique_ptr<PendingMultiframeCapture
     diagnostics::RuntimeTraceRecorder::instance().record(diagnostics::RuntimeTraceStage::StillAccepted, 0, requestId,
                                                          -1, 0, 0, 1u);
     auto pending = std::make_shared<SpoolingWork>();
-    pending->path = persistence::jobPath(filesDir_, work->baseDng.displayName);
+    pending->calibrationOnly = calibrationOnly;
+    if (!calibrationOnly) pending->path = persistence::jobPath(filesDir_, work->baseDng.displayName);
     pending->journalOnly = work->capture && work->capture->acquiredJournal != nullptr;
     pending->work = std::move(work);
     pending->reservation = std::move(reservation);
@@ -292,7 +356,11 @@ std::uint64_t MfsrCaptureService::start(std::unique_ptr<PendingMultiframeCapture
                 const bool liveJpegRequested = original.jpegRequested;
                 const std::string liveJpegName = original.mergedJpeg.output.displayName;
                 try {
-                    if (live) {
+                    if (current->calibrationOnly) {
+                        // Internal completion transport only. Kotlin never
+                        // publishes this marker as a DNG or a photo result.
+                        dngBox_.push(std::to_string(liveRequestId) + "\t1\tcalibration_only");
+                    } else if (live) {
                         SpoolingWork* spool = current.get();
                         original.awaitDurable = [spool] {
                             std::unique_lock<std::mutex> lock(spool->mutex);
@@ -473,6 +541,25 @@ void MfsrCaptureService::spoolLoop() {
             pending = spoolQueue_.front();
             spoolQueue_.pop_front();
         }
+        if (pending->calibrationOnly) {
+            const auto& nonce = pending->work->mergedJpeg.hotPixelCalibrationNonce;
+            try {
+                measureCalibrationOnly(*pending->work, filesDir_, vulkan_, queue0Mutex_);
+            } catch (...) {
+                develop::calibration::reject(nonce, "calibration_readback_failed");
+            }
+            pending->work->capture.reset();
+            pending->reservation.reset();
+            LOGI("HOT_PIXEL_CALIBRATION_ONLY requestId=%llu outputs=none",
+                 static_cast<unsigned long long>(pending->work->requestId));
+            spooling_.fetch_sub(1, std::memory_order_acq_rel);
+            {
+                std::lock_guard<std::mutex> lock(pending->mutex);
+                pending->ready = true;
+            }
+            pending->readyCondition.notify_all();
+            continue;
+        }
         bool liveRun = false;
         JournalTimings journal;
         try {
@@ -598,7 +685,49 @@ void MfsrCaptureService::spoolLoop() {
                 }
             }
             const auto requestId = pending->work->requestId;
-            const bool live = burst.snapshot && !burst.cpuFrame && !burst.acquiredJournal && !burst.pendingBracket &&
+            // Enabled normal Bayer bursts use the existing durable/lazy path:
+            // private upload correction happens before GPU noise fit, alignment
+            // and accumulation. Live CPU alignment would read uncorrected inputs,
+            // so it is intentionally not supplied for these captures.
+            const auto sensitivity = pending->work->mergedJpeg.singleJpegHotPixelCorrection;
+            const auto algorithm = pending->work->tuning.mergeAlgorithm;
+            const bool privateDefectRoute = sensitivity != develop::BayerDefectSensitivity::Off &&
+                !burst.frames.empty() && burst.metadata.size() == burst.frames.size() &&
+                !burst.ladder && !pending->work->dumpRzslRequested &&
+                (algorithm == kMergeAlgorithmRexture || algorithm == kMergeAlgorithmHdrPlusQuality) &&
+                burstDefectEligible(burst.frames.front().raw.ref.width, burst.frames.front().raw.ref.height,
+                                    burst.frames.size(), burst.quadMerge, sensitivity) &&
+                compatibleBurstDefectMetadata(burst.metadata, burst.referenceIndex,
+                                              burst.frames.front().raw.ref.width, burst.frames.front().raw.ref.height);
+            if (sensitivity != develop::BayerDefectSensitivity::Off && !privateDefectRoute)
+                LOGI("HOT_PIXEL_MERGE_ROUTE requestId=%llu route=baseline reason=%s",
+                     static_cast<unsigned long long>(requestId),
+                     burst.ladder ? "ladder" : pending->work->dumpRzslRequested ? "raw_dump" : "unsupported_or_incompatible");
+            if (privateDefectRoute)
+                LOGI("HOT_PIXEL_MERGE_ROUTE requestId=%llu route=private_journal",
+                     static_cast<unsigned long long>(requestId));
+            // Resolve once against the complete frozen live burst; never
+            // try to reconstruct a route from a journal or apply a fresh map
+            // learned during this same calibration shot.
+            auto& mapIntent = pending->work->mergedJpeg;
+            bool mapMatched = false;
+            if (mapIntent.calibrationMaps) {
+                try {
+                    if (!burst.frames.empty() && !burst.ladder && !burst.quadMerge &&
+                        !pending->work->dumpRzslRequested && burst.metadata.size() == burst.frames.size() &&
+                        (algorithm == kMergeAlgorithmRexture || algorithm == kMergeAlgorithmHdrPlusQuality))
+                        mapMatched = resolveCalibratedSites(mapIntent, calibrationMapForBurst(
+                            burst.metadata, burst.referenceIndex, burst.frames.front().raw.ref.width,
+                            burst.frames.front().raw.ref.height, 2u));
+                } catch (...) { mapIntent.calibratedSites.clear(); }
+                mapIntent.calibrationMaps.reset();
+            }
+            if (sensitivity != develop::BayerDefectSensitivity::Off)
+                LOGI("HOT_PIXEL_MAP_MATCH requestId=%llu path=merge matched=%d sites=%zu base=%d",
+                     static_cast<unsigned long long>(requestId), mapMatched ? 1 : 0,
+                     mapIntent.calibratedSites.size(), mapIntent.correctCalibratedBaseDng ? 1 : 0);
+            const bool hasCalibratedSites = !mapIntent.calibratedSites.empty();
+            const bool live = !hasCalibratedSites && !privateDefectRoute && burst.snapshot && !burst.cpuFrame && !burst.acquiredJournal && !burst.pendingBracket &&
                               // A bracket stays live for its dump too: the journal holds the normal frames only.
                               (!pending->work->dumpRzslRequested || burst.ladder);
             if (live) {

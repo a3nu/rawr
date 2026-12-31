@@ -70,7 +70,7 @@ class NativeCameraController {
     // Submits that exposure as `count` AE-off one-shot requests tagged with
     // requestId; the viewfinder stalls until the last returns. False when not
     // needed or not submitted.
-    bool captureLongExposure(uint64_t requestId, LongExposure* submitted, uint32_t count = 1);
+    bool captureLongExposure(uint64_t requestId, LongExposure* submitted, uint32_t count = 1, bool calibration = false);
     // Bracketed capture: the exposures around [base] (the normal burst's), submitted as tagged one-shot frames
     // that are kept off the viewfinder until endLadderCapture.
     std::vector<capture::multiframe::LadderFrame> planLadderFrames(const metadata::FrameMetadataSnapshot& base,
@@ -85,7 +85,7 @@ class NativeCameraController {
     bool captureFlash(uint64_t requestId, uint32_t count = 1);
     // Capture-stream routes (LensRoute::photoStream): `count` full-size
     // stills at the viewfinder's exposure, tagged requestId.
-    bool captureFullSize(uint64_t requestId, uint32_t count, bool retainFocus = false, bool moreExposures = false);
+    bool captureFullSize(uint64_t requestId, uint32_t count, bool retainFocus = false, bool moreExposures = false, bool calibration = false);
     bool waitFullSizeIdle(int64_t timeoutMs);
     // The submitted full-size sequence has not ended (and has not failed): more of its frames can still arrive.
     bool fullSizeSequenceRunning() const;

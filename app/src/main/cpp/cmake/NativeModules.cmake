@@ -98,6 +98,8 @@ rawrcam_module(develop
   SOURCES
     develop/SharedHighlightRuntime.cpp
     develop/HotPixelConceal.cpp
+    develop/BayerDefectCorrection.cpp
+    develop/HotPixelCalibration.cpp
     develop/DevelopContextBuilder.cpp
     develop/demosaic/AmazeStillProcessor.cpp
     develop/demosaic/RcdStillProcessor.cpp

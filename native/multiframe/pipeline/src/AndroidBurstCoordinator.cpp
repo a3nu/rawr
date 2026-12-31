@@ -186,17 +186,20 @@ void AndroidBurstCoordinator::ensureExecutionInfra(VkPhysicalDevice physical, Vk
 bool AndroidBurstCoordinator::arenaMatchesSelection() const noexcept {
     if (arenaAlgorithm_ != algorithm_) return false;
     if (algorithm_ == MergeAlgorithm::Rexture) return arenaRextureDebug_ == rextureDebug_ && arenaRextureDetail_ == rextureDetailRestore_ &&
-               arenaRextureLadder_ == rextureFirstLadderFrame_.has_value();
+               arenaRextureLadder_ == rextureFirstLadderFrame_.has_value() &&
+               arenaRextureHalfPyramid_ == rextureHalfPyramid_ && arenaRextureFitMotionCheck_ == rextureFitMotionCheck_;
     return arenaHdrPlus_.tileSize == hdrplus_.tileSize && arenaHdrPlus_.searchDistance == hdrplus_.searchDistance;
 }
 void AndroidBurstCoordinator::initializeArenaLocked(VkPhysicalDevice physical, VkDevice device) {
     if (algorithm_ == MergeAlgorithm::Rexture) {
         arena_.initialize(physical, device,
                           makeRextureScratchLayout(makeMultiframeGeometry(width_, height_, 1.0f), rextureDebug_, rextureDetailRestore_,
-                                                    rextureFirstLadderFrame_.has_value()));
+                                                    rextureFirstLadderFrame_.has_value(), rextureHalfPyramid_, rextureFitMotionCheck_));
         arenaRextureDebug_ = rextureDebug_;
         arenaRextureDetail_ = rextureDetailRestore_;
         arenaRextureLadder_ = rextureFirstLadderFrame_.has_value();
+        arenaRextureHalfPyramid_ = rextureHalfPyramid_;
+        arenaRextureFitMotionCheck_ = rextureFitMotionCheck_;
     } else {
         arena_.initialize(physical, device,
                           makeHdrPlusFrequencyScratchLayout(
@@ -591,6 +594,8 @@ BurstRunResult AndroidBurstCoordinator::runRexture(const std::vector<BurstFrame>
     config.whiteBalance = frames[ref].parameters.whiteBalance;
     config.burstFrames = float(frames.size());
     config.detailRestore = rextureDetailRestore_;
+    config.narrowAlignmentSearch = rextureNarrowSearch_;
+    config.fitMotionCheck = rextureFitMotionCheck_;
     config.fullDetailStep = rextureFullDetailStep_;
     config.movingRestore = rextureMovingRestore_;
     config.shadowWeighting = rextureShadowWeighting_;
@@ -672,6 +677,7 @@ BurstRunResult AndroidBurstCoordinator::runRexture(const std::vector<BurstFrame>
     };
     const bool initializeLayouts = !layoutsInitialized_;
     const std::uint32_t fitMark = rextureDetailRestore_ ? 1u : 0u;  // the detail fit's own profiling marks
+    const std::uint32_t motionMark = config.detailRestore && config.fitMotionCheck ? 1u : 0u;
     timings.referencePrepareMs = profiled(1u, ref, 3u + fitMark, [&] {
         if (initializeLayouts) arena_.recordInitializeLayouts(command_);
         recorder.recordBurstClear(command_);
@@ -812,7 +818,7 @@ BurstRunResult AndroidBurstCoordinator::runRexture(const std::vector<BurstFrame>
                                            frames[ref].parameters, gainOf(i), longFrame, first);
             });
             if (rextureObserver_) rextureObserver_("companion_align", i, arena_);
-            timings.robustnessMs += profiled(13u, i, 1u + fitMark, [&] {
+            timings.robustnessMs += profiled(13u, i, 1u + motionMark, [&] {
                 recorder.recordRobustness(command_, false, 0, gainOf(i), allowShadow(i), shortFrame(i));
                 recorder.recordFitMotion(command_, frames[i].raw.view, frames[i].parameters, gainOf(i));
             });
@@ -836,7 +842,7 @@ BurstRunResult AndroidBurstCoordinator::runRexture(const std::vector<BurstFrame>
                     recorder.recordAlignmentLevel(command_, level, rextureDebug_);
                 });
             rextureObserver_("companion_align", i, arena_);
-            timings.robustnessMs += profiled(13u, i, 1u + fitMark, [&] {
+            timings.robustnessMs += profiled(13u, i, 1u + motionMark, [&] {
                 recorder.recordRobustness(command_, rextureDebug_, 0, gainOf(i), allowShadow(i), shortFrame(i));
                 recorder.recordFitMotion(command_, frames[i].raw.view, frames[i].parameters, gainOf(i));
             });
@@ -853,7 +859,7 @@ BurstRunResult AndroidBurstCoordinator::runRexture(const std::vector<BurstFrame>
                 if (suppliedFlow) return;
                 for (std::uint32_t level = 0; level < 3u; ++level) recorder.recordAlignmentLevel(command_, level, false);
             });
-            const double alignChunkMs = profiled(11u, i, (suppliedFlow ? 0u : 3u) + 1u + fitMark, [&] {
+            const double alignChunkMs = profiled(11u, i, (suppliedFlow ? 0u : 3u) + 1u + motionMark, [&] {
                 if (suppliedFlow) uploadFlow(suppliedFlow, 0u);
                 else recorder.recordAlignmentLevel(command_, 3u, false);
                 recorder.recordRobustness(command_, false, 0, gainOf(i), allowShadow(i), shortFrame(i));
@@ -888,7 +894,7 @@ BurstRunResult AndroidBurstCoordinator::runRexture(const std::vector<BurstFrame>
                 timings.companionPrepareMs += ms;
                 if (gpuAligned) timings.gpuAlignedMs += ms;
             });
-            companionChunk(11u, i, (suppliedFlow ? 0u : 3u) + 1u + fitMark, [&] {
+            companionChunk(11u, i, (suppliedFlow ? 0u : 3u) + 1u + motionMark, [&] {
                 if (suppliedFlow) uploadFlow(suppliedFlow, slot);
                 else recorder.recordAlignmentLevel(command_, 3u, false, slot);
                 recorder.recordRobustness(command_, false, slot, gainOf(i), allowShadow(i));

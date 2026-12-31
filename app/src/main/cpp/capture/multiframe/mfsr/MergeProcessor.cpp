@@ -41,6 +41,12 @@ rawr::raw_gpu_pipeline::BurstRunResult MergeProcessor::run(
     // Strength and tile size are fixed (Config defaults); the journaled tuning slots are reserved.
     coordinator.setRextureDetailRestore(tuning.rextureDetailRestore != 0);
     coordinator.setRextureFullDetailStep(tuning.rextureDetailRestore == 2u);
+    coordinator.setRextureQualityOptions(tuning.rextureNarrowSearch == 1u, tuning.rextureHalfPyramid == 1u,
+                                        tuning.rextureFitMotionCheck != 0u);
+    if (algorithm == rawr::raw_gpu_pipeline::MergeAlgorithm::Rexture)
+        LOGI("MULTIFRAME_REXTURE_QUALITY candidates=%u pyramid=FP%u fitMotion=%u",
+             tuning.rextureNarrowSearch == 1u ? 9u : 81u, tuning.rextureHalfPyramid == 1u ? 16u : 32u,
+             tuning.rextureFitMotionCheck != 0u ? 1u : 0u);
     std::optional<std::uint32_t> firstLongFrame;
     // Bracketed capture: the ladder frames follow the normal ones. Whole frames only (not strips or quad).
     std::optional<LadderMergeFrames> ladder;

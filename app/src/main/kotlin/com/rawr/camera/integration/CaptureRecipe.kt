@@ -73,6 +73,8 @@ internal object CaptureRecipe {
         put("defringeStrength", v.photoDefringeStrength)
         put("defringeEdgeThreshold", v.photoDefringeEdgeThreshold)
         put("defringeLumaFloor", v.photoDefringeLumaFloor)
+        put("singleJpegHotPixelCorrection", v.singleJpegHotPixelCorrection.name)
+        put("correctCalibratedBaseDng", v.correctCalibratedBaseDng)
         put("captureSharpeningEnabled", v.photoCaptureSharpeningEnabled)
         put("rextureNativeRgb",
             v.multiframeRextureNativeRgb && v.multiframeTuning.mergeAlgorithm == MultiframeMergeAlgorithm.Rexture)
@@ -259,6 +261,9 @@ internal object CaptureRecipe {
             put("rextureDetailRestore",
                 v.multiframeRextureDetailRestore && value.mergeAlgorithm == MultiframeMergeAlgorithm.Rexture)
             put("rextureGrain", v.multiframeRextureGrain.name)
+            put("rextureNarrowSearch", v.rextureNarrowSearch)
+            put("rextureHalfPyramid", v.rextureHalfPyramid)
+            put("rextureFitMotionCheck", v.rextureFitMotionCheck)
             put("rextureBracket",
                 v.multiframeRextureBracket && value.mergeAlgorithm == MultiframeMergeAlgorithm.Rexture)
             put("quadMerge", v.multiframeQuadMerge && value.mergeAlgorithm == MultiframeMergeAlgorithm.Rexture)

@@ -43,7 +43,7 @@ std::string jString(JNIEnv* env, jstring value) {
 }
 bool multiframeChromaDenoise(JNIEnv* env, jfloatArray values) {
     const jsize count = values ? env->GetArrayLength(values) : 0;
-    if (count != 23 && count != 25 && count != 26 && count != 28 && count != 29 && count != 30 && count != 31) return false;
+    if (count != 23 && count != 25 && count != 26 && count != 28 && count != 29 && count != 30 && count != 31 && count != 34) return false;
     jfloat flag = 0.0f;
     env->GetFloatArrayRegion(values, 22, 1, &flag);
     return flag > 0.5f;
@@ -56,8 +56,8 @@ rawrcam::capture::multiframe::MultiframeTuning multiframeTuning(JNIEnv* env, jfl
     // flag (read separately by multiframeChromaDenoise()), then the merge
     // algorithm, HDR+ strength, (optionally) HDR+ tile size and (optionally)
     // the bracket EV (headroom limit), long-frame count and (optionally) the
-    // long-frame EV, then (optionally) the Rexture detail-restoration flag (index 29) and the CPU-alignment mode (index 30).
-    if (count != 22 && count != 23 && count != 25 && count != 26 && count != 28 && count != 29 && count != 30 && count != 31) return out;
+    // long-frame EV, then (optionally) the Rexture detail-restoration flag (index 29) and the CPU-alignment mode (index 30), then Frame quality options (31-33).
+    if (count != 22 && count != 23 && count != 25 && count != 26 && count != 28 && count != 29 && count != 30 && count != 31 && count != 34) return out;
     std::array<jfloat, 22> v{};
     env->GetFloatArrayRegion(values, 0, 22, v.data());
     out.outputScale = v[0];
@@ -125,6 +125,14 @@ rawrcam::capture::multiframe::MultiframeTuning multiframeTuning(JNIEnv* env, jfl
         env->GetFloatArrayRegion(values, 30, 1, &mode);
         if (!(mode == 0.0f || mode == 1.0f || mode == 2.0f)) return {};
         out.cpuAlignMode = static_cast<std::uint32_t>(mode);
+    }
+    if (count >= 34) {
+        std::array<jfloat, 3> quality{};
+        env->GetFloatArrayRegion(values, 31, 3, quality.data());
+        if (!std::all_of(quality.begin(), quality.end(), [](float v) { return v == 0.0f || v == 1.0f; })) return {};
+        out.rextureNarrowSearch = static_cast<std::uint32_t>(quality[0]);
+        out.rextureHalfPyramid = static_cast<std::uint32_t>(quality[1]);
+        out.rextureFitMotionCheck = static_cast<std::uint32_t>(quality[2]);
     }
     return out;
 }
@@ -772,6 +780,12 @@ static void fillCaptureSharpening(JNIEnv* env, rawrcam::capture::JpegCaptureRequ
         env->ExceptionClear();
         return;
     }
+    jpeg.correctCalibratedBaseDng = recipe.flag("correctCalibratedBaseDng", false);
+    const auto hotPixel = recipe.text("singleJpegHotPixelCorrection");
+    using Sensitivity = rawrcam::develop::BayerDefectSensitivity;
+    jpeg.singleJpegHotPixelCorrection = hotPixel == "Low" ? Sensitivity::Low
+                                      : hotPixel == "Medium" ? Sensitivity::Medium
+                                      : hotPixel == "High" ? Sensitivity::High : Sensitivity::Off;
     jpeg.develop.captureSharpenIterations = rawrcam::jni::captureSharpenIterations(recipe);
     jpeg.develop.captureSharpenFineDetail = rawrcam::jni::captureSharpenFineDetail(recipe);
     jpeg.develop.multiframeNativeRgb = recipe.flag("rextureNativeRgb", false);
@@ -804,7 +818,7 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_rawr_camera_integration_NativePrevie
     jfloatArray denoiseStrengths, jstring captureRecipe, jfloatArray captureTone, jfloatArray captureFilmValues,
     jintArray captureFilmEnums, jboolean captureFilmEnabled, jboolean ultraHdrEnabled, jint ultraHdrGainmapQuality,
     jint dngCompression, jobject gps, jfloatArray level, jint compositionFactor100, jint jpegCompositionFactor100,
-    jint aspectNum, jint aspectDen, jint jpegAspectNum, jint jpegAspectDen) {
+    jint aspectNum, jint aspectDen, jint jpegAspectNum, jint jpegAspectDen, jstring calibrationDevice) {
     const std::string deviceMake = jString(env, make);
     const std::string deviceModel = jString(env, model);
     const DenoiseIntent denoise = parseDenoiseSpec(env, denoiseModes, denoiseStrengths);
@@ -835,6 +849,7 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_rawr_camera_integration_NativePrevie
                     defringeEdgeThreshold, defringeLumaFloor, denoise, ultraHdrEnabled, ultraHdrGainmapQuality);
     fillHighlightIntent(env, jpeg, captureTone);
     fillCaptureSharpening(env, jpeg, captureRecipe);
+    jpeg.calibrationDevice = jString(env, calibrationDevice);
     jpeg.output.gps = dng.gps;
     jpeg.output.level = dng.level;
     jpeg.output.compositionFactor100 = rawrcam::encoding::compositionFactorOrNative(jpegCompositionFactor100);
@@ -856,7 +871,7 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_rawr_camera_integration_NativePrevie
     jfloatArray denoiseStrengths, jstring captureRecipe, jfloatArray captureTone, jfloatArray captureFilmValues,
     jintArray captureFilmEnums, jboolean captureFilmEnabled, jboolean ultraHdrEnabled, jint ultraHdrGainmapQuality,
     jint dngCompression, jobject gps, jfloatArray level, jlong pressedAtNs, jint compositionFactor100, jint jpegCompositionFactor100,
-    jint aspectNum, jint aspectDen, jint jpegAspectNum, jint jpegAspectDen) {
+    jint aspectNum, jint aspectDen, jint jpegAspectNum, jint jpegAspectDen, jstring calibrationNonce, jstring calibrationDevice) {
     const std::string deviceMake = jString(env, make);
     const std::string deviceModel = jString(env, model);
     const DenoiseIntent denoise = parseDenoiseSpec(env, denoiseModes, denoiseStrengths);
@@ -891,6 +906,9 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_rawr_camera_integration_NativePrevie
                     ultraHdrEnabled, ultraHdrGainmapQuality);
     fillHighlightIntent(env, jpeg, captureTone);
     fillCaptureSharpening(env, jpeg, captureRecipe);
+    const auto nonce = jString(env, calibrationNonce);
+    if (nonce.size() <= 80) jpeg.hotPixelCalibrationNonce = nonce;
+    jpeg.calibrationDevice = jString(env, calibrationDevice);
     jpeg.develop.multiframeChromaDenoise = multiframeChromaDenoise(env, tuningValues);
     jpeg.output.gps = base.gps;
     jpeg.output.level = base.level;
@@ -905,6 +923,12 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_rawr_camera_integration_NativePrevie
     return static_cast<jlong>(rawrcam::session::startPreparedMultiframeCapture(
         handle(h), std::move(base), std::move(merged), std::move(jpeg), dumpRzslRequested == JNI_TRUE,
         multiframeTuning(env, tuningValues), baseMode));
+}
+extern "C" JNIEXPORT jlong JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_startCalibrationCapture(
+    JNIEnv* env, jobject, jlong h, jstring nonce) {
+    try {
+        return static_cast<jlong>(rawrcam::session::startCalibrationCapture(handle(h), jString(env, nonce)));
+    } catch (...) { return 0; }
 }
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_rawr_camera_integration_NativePreviewEngine_pollDngWriteCompletion(JNIEnv* env, jobject, jlong h) {

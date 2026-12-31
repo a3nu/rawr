@@ -37,6 +37,12 @@ class MultiframeCaptureCoordinator final {
     void setPersistZslRingEnabled(bool enabled) noexcept;
     void setExperimentalMultiframeEnabled(bool enabled) noexcept;
     bool experimentalMultiframeEnabled() const noexcept { return experimentalMultiframeEnabled_; }
+    // Only the live RAW feed sees this temporary, session-scoped calibration lease.
+    bool liveRawRingNeeded() const noexcept { return experimentalMultiframeEnabled_ || (calibrationCollecting_ && !fullSizeOnly_); }
+    bool calibrationCollecting() const noexcept { return calibrationCollecting_; }
+    bool beginCalibrationCollection() noexcept;
+    void endCalibrationCollection() noexcept;
+    uint32_t prepareCalibrationFrames(bool allowPartial) noexcept;
     bool multiframeWorkActive() const noexcept { return mfsrService_ && mfsrService_->isWorkerActive(); }
     // A started burst not yet saved still needs the camera (see MfsrCaptureService::spoolingActive).
     bool holdsCameraFrames() const noexcept { return mfsrService_ && mfsrService_->spoolingActive(); }
@@ -72,7 +78,7 @@ class MultiframeCaptureCoordinator final {
     // Long exposure burst (shutter past the viewfinder cap): a collector for
     // up to maxFrames post-shutter frames tagged with its requestId, sized to
     // the free ring slots. Null when the ring cannot take a burst.
-    std::shared_ptr<BracketCollector> armLongExposureBurst(std::uint32_t maxFrames) noexcept;
+    std::shared_ptr<BracketCollector> armLongExposureBurst(std::uint32_t maxFrames, bool calibration = false) noexcept;
     // Bracketed Rexture capture: the setting gives the ring room for the extra frames. Arm after
     // prepareExperimentalMultiframeOnShutter.
     void setRextureBracketEnabled(bool enabled) noexcept;
@@ -95,6 +101,8 @@ class MultiframeCaptureCoordinator final {
     }
 
    private:
+    uint32_t freezePreparedFrames(uint32_t count, std::uint64_t beforeNs, std::uint64_t afterNs,
+                                  uint32_t minimum) noexcept;
     void initializeZslIfNeeded() noexcept;
     void resetZsl() noexcept;
     vulkan::VulkanContext& vulkanContext_;
@@ -105,6 +113,8 @@ class MultiframeCaptureCoordinator final {
     bool fullSizeOnly_ = false;
     bool fullSizeExpected_ = false;
     bool experimentalMultiframeEnabled_ = false;
+    bool calibrationCollecting_ = false;
+    std::uint64_t calibrationAfterNs_ = 0;
     std::unique_ptr<MultiframeFrameRing> multiframeFrameRing_;
     std::size_t ringCapacity_ = 0;
     bool rextureBracketEnabled_ = false;
