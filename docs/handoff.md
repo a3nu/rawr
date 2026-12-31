@@ -12,9 +12,10 @@ belongs in Git and [CHANGELOG.md](../CHANGELOG.md).
 
 ## MFSR (experimental, not in the app)
 
-Branch `claude/relaxed-brahmagupta-xdacuo` carries the MFSR work through Stage 20; see [mfsr.md](mfsr.md). Waiting on
-the owner to run the Freeze benchmark APK ([gpu-tests/freeze](../gpu-tests/freeze/README.md)) on a phone. Choose no
-kernel variant and claim no speed before those logs exist.
+Branch `claude/relaxed-brahmagupta-xdacuo` carries the MFSR work through Stage 20; see [mfsr.md](mfsr.md). The
+Freeze benchmark passed on both target phones ([results](../native/multiframe/merge_mfsr/STAGE20.md#phone-results)).
+Next: threaded alignment, then app integration with `exact_combined`. The benchmark uses synthetic input; no real
+photograph has gone through MFSR on a phone.
 
 Cloud build notes: the SDK hosts are allowed in the owner's Default environment. Maven Central answered HTTP 429;
 `https://maven-central.storage-download.googleapis.com/maven2/` through a `-I` init script outside the repository

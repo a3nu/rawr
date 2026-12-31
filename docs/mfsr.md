@@ -54,13 +54,15 @@ All synthetic. None of it shows optical resolution gain or handheld success on a
 
 ## Next
 
-1. Run the [benchmark APK](../gpu-tests/freeze/README.md) on both phones. Choose the kernel variant from the
-   measurements. Until then the control stays the default.
-2. Decide whether GLES is fast enough, or the kernel has to move to Vulkan beside the rest of the app.
+1. Use `exact_combined` (variant 22): same output as the control and 1.5 to 3.3 times less GPU time on both
+   target phones ([results](../native/multiframe/merge_mfsr/STAGE20.md#phone-results)). The adapter's default is
+   still the control until the app selects it.
+2. Run alignment on several threads. It is single-threaded and takes 2 to 13 s on the phones.
 3. Integration: capture dispatch, memory admission, fallback to the saved base frame, lens shading, distortion and
    DNG metadata, hot-pixel order, concurrent captures, composition and aspect interaction, menu persistence. No
    silent loss of a DNG and no change to the framing the user chose. The adapter rejects shading maps today, so the
    first phone photograph depends on that item.
 4. Real-scene comparisons: text, motion, highlights and seams.
+5. Move to Vulkan only if GLES proves too slow or unstable inside the app.
 
 The version goal mentioned for this is 0.4.0. Bump it when MFSR is usable in the app, not before.
