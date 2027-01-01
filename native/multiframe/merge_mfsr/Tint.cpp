@@ -6,23 +6,35 @@
 #include <thread>
 namespace rawr::mfsr {
 namespace {
-constexpr int rows=96,overlap=24;     // a strip, and the rows solved beyond it on both sides
-constexpr int sweeps=10;
-constexpr float over=1.5f;            // over-relaxation
-constexpr float bendLight=.2f,bendColour=.6f; // cost of bending against one sample: 20 times the weight of the stencil
+constexpr int rows=96,overlap=16;     // a strip, and the rows solved beyond it on both sides
+constexpr int rounds=2,sweeps=3;      // how often the links between the colours are measured anew, and the sweeps for each
+constexpr int most=10;                // sweeps of a cell that still changes, as along coloured edges
+constexpr float settled=2e-3f,settledNoise=.3f; // change per sweep that ends it, and the same as a share of the noise
+constexpr float over=1.55f;           // over-relaxation
+constexpr float bend=2;               // variance of bending, against one sample's
+constexpr float loose=.1f;            // least independence of the three colours
+constexpr float linkNoise=4,linkFloor=9e-6f; // changes below this (noise variances, and absolute) count as grey
+// Fine grey detail looks slightly coloured to any mosaic. Colour that varies this little against the brightness around it
+// (variances) is taken for that, unless it varies along with the brightness, as it does at a real edge.
+constexpr float falseShare=.2f;
 constexpr int cell=8;                 // whole periods of either mosaic
 constexpr int reach=5;                // radius of the smoothing
 constexpr float noiseShare=4;          // variance of the solved colour against one sample's over the samples per photosite, with margin
-// Fine grey detail looks slightly coloured to any mosaic. Colour changing this little against the brightness around it
-// (variances) is taken for that.
-constexpr float falseShare=.1f;
 // GCC and Clang, as everywhere in this library's builds.
 typedef float V4 __attribute__((vector_size(16)));
+// How readily the three colours bend together: the inverse of a covariance.
+struct Link { float gg,gr,gb,rr,rb,bb; };
+struct Cells { V4 sum{},count{}; };
 struct Strip {
-    std::vector<V4> value,data; // brightness (green), red and blue less green; sums of weighted samples per colour
+    std::vector<V4> value,data; // green, red and blue; sums of weighted samples per colour
     std::vector<V4> weight;
+    std::vector<V4> own,mixed;  // squares of the changes of each colour with their number, and products
+    std::vector<Link> links;    // per two by two photosites
     std::vector<V4> blurData,blurWeight,line;
-    std::vector<float> agree;
+    std::vector<Cells> still,moving;
+    std::vector<std::array<int,2>> shift;
+    std::vector<float> agree,change;
+    std::vector<uint8_t> live;
 };
 int mirror(int i,int n){return i<0?-i:i>=n?2*n-2-i:i;}
 // Window sums over 2*reach+1 rows and columns, edges repeated.
@@ -65,7 +77,39 @@ void narrow(std::vector<V4>& v,std::vector<V4>& line,int w,int h) {
         std::swap(above,row);
     }
 }
-struct Cells { std::array<float,3> sum{},count{}; };
+// Edges change the colours in a fixed proportion, which differs from edge to edge. It is measured around each place from
+// the solution so far, across whole blocks of the mosaic, and the solution then refined with it.
+void measure(Strip& t,int w,int h,int lag,float shot,float read) {
+    const int cw=(w+1)/2,ch=(h+1)/2;
+    t.own.assign(size_t(cw)*ch,V4{}); t.mixed.assign(t.own.size(),V4{});
+    for(int y=0;y<h;++y){
+        const V4* p=t.value.data()+size_t(y)*w;
+        const V4* u=t.value.data()+size_t(std::max(y-lag,0))*w; const V4* d=t.value.data()+size_t(std::min(y+lag,h-1))*w;
+        V4* own=t.own.data()+size_t(y/2)*cw; V4* mixed=t.mixed.data()+size_t(y/2)*cw;
+        const auto one=[&](int x,int l,int r){
+            const V4 a=p[r]-p[l],b=d[x]-u[x];
+            V4 square=a*a+b*b; square[3]=1;
+            own[x/2]+=square;
+            mixed[x/2]+=V4{a[0],a[0],a[1],0}*V4{a[1],a[2],a[2],0}+V4{b[0],b[0],b[1],0}*V4{b[1],b[2],b[2],0};
+        };
+        for(int x=0;x<lag;++x)one(x,0,x+lag);
+        for(int x=lag;x<w-lag;++x)one(x,x-lag,x+lag);
+        for(int x=w-lag;x<w;++x)one(x,x-lag,w-1);
+    }
+    for(int k=0;k<2;++k){narrow(t.own,t.line,cw,ch);narrow(t.mixed,t.line,cw,ch);}
+    for(int y=0;y<ch;++y)for(int x=0;x<cw;++x){
+        const size_t i=size_t(y)*cw+x;
+        const V4 own=t.own[i],mixed=t.mixed[i];
+        const float light=t.value[size_t(2*y)*w+2*x][0];
+        const float grey=(linkNoise*(shot*std::max(0.f,light)+read)+linkFloor)*own[3];
+        const float scale=3*bend/(own[0]+own[1]+own[2]+3*grey*(1+loose)),least=.02f*loose*bend;
+        const float a=(own[0]+grey*(1+loose))*scale+least,d=(own[1]+grey*(1+loose))*scale+least,
+                    f=(own[2]+grey*(1+loose))*scale+least;
+        const float b=(mixed[0]+grey)*scale,c=(mixed[1]+grey)*scale,e=(mixed[2]+grey)*scale;
+        const float A=d*f-e*e,B=c*e-b*f,C=b*e-c*d,k=1/(a*A+b*B+c*C);
+        t.links[i]={A*k,B*k,C*k,(a*f-c*c)*k,(b*c-a*e)*k,(a*d-b*b)*k};
+    }
+}
 }
 RGB Tint::at(float x,float y) const {
     x=std::clamp(x,0.f,float(w-1)); y=std::clamp(y,0.f,float(h-1));
@@ -92,6 +136,12 @@ bool makeTint(Size s,Bayer phase,const Alignment& aligned,Tint& out,const std::a
     result.rb.resize(size_t(s.w)*s.h*2);
     const int strips=(s.h+rows-1)/rows;
     const auto stopped=[&]{return cancel && cancel->load(std::memory_order_relaxed);};
+    // Which colour a photosite measures, as green, red and blue; either mosaic repeats after four.
+    V4 filter[4][4]{};
+    for(int y=0;y<4;++y)for(int x=0;x<4;++x){
+        constexpr int slot[]={1,0,2};
+        filter[y][x][slot[cfaColour(phase,x,y)]]=1;
+    }
     const auto solve=[&](int strip,Strip& t,std::vector<float>* scratch){
         // Whole cells, so that no strip judges movement differently from its neighbour.
         const int first=strip*rows,last=std::min(first+rows,s.h);
@@ -99,47 +149,49 @@ bool makeTint(Size s,Bayer phase,const Alignment& aligned,Tint& out,const std::a
         const size_t n=size_t(w)*h;
         t.data.assign(n,V4{}); t.weight.assign(n,V4{}); t.value.assign(n,V4{});
         const int cw=(w+cell-1)/cell,ch=(h+cell-1)/cell;
-        std::vector<Cells> still(size_t(cw)*ch),moving(still.size());
-        t.agree.resize(still.size());
-        std::vector<int> column(w),line(w);
+        t.agree.resize(size_t(cw)*ch); t.change.resize(t.agree.size()); t.live.resize(t.agree.size());
+        t.still.resize(t.agree.size()); t.moving.resize(t.agree.size()); t.shift.resize(size_t(cw)*h);
         for(size_t k=0;k<frames.size();++k){
             const Frame& f=*frames[k];
-            auto& cells=k?moving:still;
+            // The mesh changes over 32 photosites: once per cell across is enough.
+            for(int y=0;y<h;++y)for(int x=0;x<cw;++x){
+                const auto r=f.mesh.at(float(std::min(x*cell+4,w-1)),float(top+y));
+                t.shift[size_t(y)*cw+x]={int(std::lround(f.dx+r.x)),int(std::lround(f.dy+r.y))};
+            }
+            auto& cells=k?t.moving:t.still;
             std::fill(cells.begin(),cells.end(),Cells{});
             // The sample nearest to each photosite of the reference. First pass: colours per cell; second: add them.
             for(int pass=0;pass<2;++pass){
-                if(pass && k)for(size_t i=0;i<still.size();++i){
+                if(pass && k)for(size_t i=0;i<t.still.size();++i){
                     float d=0,light=0;
-                    for(int c=0;c<3;++c)if(moving[i].count[c]>0 && still[i].count[c]>0){
-                        const float a=still[i].sum[c]/still[i].count[c];
-                        d=std::max(d,std::abs(moving[i].sum[c]/moving[i].count[c]-a));
+                    const Cells &was=t.still[i],&is=t.moving[i];
+                    for(int c=0;c<3;++c)if(is.count[c]>0 && was.count[c]>0){
+                        const float a=was.sum[c]/was.count[c];
+                        d=std::max(d,std::abs(is.sum[c]/is.count[c]-a));
                         light+=a/3;
                     }
                     const float e=std::min(1.f,d/(.035f+4*std::min(.02f,std::sqrt(shot*std::max(0.f,light)+read))));
                     t.agree[i]=(1-e*e)*(1-e*e)*f.sharpness;
                 }else if(pass)std::fill(t.agree.begin(),t.agree.end(),f.sharpness);
-                for(int y=0;y<h;++y){
-                    const bool flat=f.mesh.columns==0;
-                    const size_t base=size_t(y)*w;
-                    for(int x=0;x<w;++x){
-                        // The mesh changes over 32 photosites: every eighth is enough.
-                        if(flat?x==0:x%8==0){
-                            const auto r=f.mesh.at(float(std::min(x+4,w-1)),float(top+y));
-                            const int dx=int(std::lround(f.dx+r.x)),dy=int(std::lround(f.dy+r.y));
-                            const int until=flat?w:std::min(x+8,w);
-                            for(int i=x;i<until;++i){column[i]=i+dx;line[i]=top+y+dy;}
+                for(int y=0;y<h;++y)for(int cx=0;cx<cw;++cx){
+                    const auto [dx,dy]=t.shift[size_t(y)*cw+cx];
+                    const int j=top+y+dy;
+                    if(j<0 || j>=s.h)continue;
+                    const int from=std::max(cx*cell,-dx),to=std::min({(cx+1)*cell,w,w-dx});
+                    const float* raw=f.raw.data()+size_t(j)*w+dx;
+                    const V4* of=filter[j&3];
+                    const size_t at=size_t(y/cell)*cw+cx;
+                    if(!pass){
+                        Cells& sum=cells[at];
+                        for(int x=from;x<to;++x)if(const float v=raw[x];std::isfinite(v)){
+                            const V4 one=of[(x+dx)&3];
+                            sum.sum+=one*v; sum.count+=one;
                         }
-                        const int i=column[x],j=line[x];
-                        if(i<0 || j<0 || i>=w || j>=s.h)continue;
-                        const float v=f.raw[size_t(j)*w+i];
-                        if(!std::isfinite(v))continue;
-                        const int c=cfaColour(phase,i,j);
-                        const size_t at=size_t(y/cell)*cw+x/cell;
-                        if(!pass){cells[at].sum[c]+=v;cells[at].count[c]+=1;}
-                        else {
-                            constexpr int slot[]={1,0,2};
-                            const float a=t.agree[at];
-                            t.weight[base+x][slot[c]]+=a; t.data[base+x][slot[c]]+=a*v;
+                    }else if(const float a=t.agree[at];a>0){
+                        V4* data=t.data.data()+size_t(y)*w; V4* weight=t.weight.data()+size_t(y)*w;
+                        for(int x=from;x<to;++x)if(const float v=raw[x];std::isfinite(v)){
+                            const V4 one=a*of[(x+dx)&3];
+                            weight[x]+=one; data[x]+=one*v;
                         }
                     }
                 }
@@ -148,61 +200,96 @@ bool makeTint(Size s,Bayer phase,const Alignment& aligned,Tint& out,const std::a
         // Start from each colour's average over the nearest samples, and the brightness of each sample given those.
         t.blurData=t.data; t.blurWeight=t.weight;
         for(int k=0;k<2;++k){narrow(t.blurData,t.line,w,h);narrow(t.blurWeight,t.line,w,h);}
-        for(int y=0;y<h;++y)for(int x=0;x<w;++x){
-            const size_t i=size_t(y)*w+x;
-            const V4 mean=t.blurData[i]/(t.blurWeight[i]+1e-6f);
-            const V4 start{mean[0],mean[1]-mean[0],mean[2]-mean[0],0};
-            float sum=0,mass=0;
-            for(int k=0;k<3;++k){sum+=t.data[i][k]-t.weight[i][k]*(k?start[k]:0);mass+=t.weight[i][k];}
-            t.value[i]=start;
-            if(mass>1e-3f)t.value[i][0]=sum/mass;
+        for(size_t i=0;i<n;++i){
+            const V4 mean=t.blurData[i]/(t.blurWeight[i]+1e-6f),off=t.data[i]-t.weight[i]*mean,W=t.weight[i];
+            const float mass=W[0]+W[1]+W[2],lift=mass>1e-3f?(off[0]+off[1]+off[2])/mass:0;
+            t.value[i]=mean+V4{lift,lift,lift,0};
         }
-        for(int sweep=0;sweep<sweeps;++sweep){
-            if(stopped())return;
-            for(int y=0;y<h;++y){
-                V4* p=t.value.data()+size_t(y)*w;
-                const V4* u=t.value.data()+size_t(mirror(y-1,h))*w; const V4* d=t.value.data()+size_t(mirror(y+1,h))*w;
-                const V4* uu=t.value.data()+size_t(mirror(y-2,h))*w; const V4* dd=t.value.data()+size_t(mirror(y+2,h))*w;
-                const auto one=[&](int x,int l,int r,int ll,int rr){
-                    const V4 q=(8*(p[l]+p[r]+u[x]+d[x])-2*(u[l]+u[r]+d[l]+d[r])-(p[ll]+p[rr]+uu[x]+dd[x]))*.05f;
-                    const size_t i=size_t(y)*w+x;
-                    const V4 W=t.weight[i],M=t.data[i];
-                    // Brightness with red and blue eliminated, then those two.
-                    const float er=bendColour/(W[1]+bendColour),eb=bendColour/(W[2]+bendColour);
-                    const float light=(bendLight*q[0]+M[0]+er*(M[1]-W[1]*q[1])+eb*(M[2]-W[2]*q[2]))/
-                                      (bendLight+W[0]+er*W[1]+eb*W[2]);
-                    const V4 next{light,(M[1]-W[1]*light+bendColour*q[1])/(W[1]+bendColour),
-                                  (M[2]-W[2]*light+bendColour*q[2])/(W[2]+bendColour),0};
-                    p[x]+=over*(next-p[x]);
-                };
-                one(0,1,1,2,2); one(1,0,2,1,3);
-                for(int x=2;x<w-2;++x)one(x,x-1,x+1,x-2,x+2);
-                one(w-2,w-3,w-1,w-4,w-2); one(w-1,w-2,w-2,w-3,w-3);
+        // At first green bends three times less readily than red and blue bend from it.
+        t.links.assign(size_t((w+1)/2)*((h+1)/2),Link{1.4f,-.6f,-.6f,.6f,0,.6f});
+        for(int round=0;round<=rounds;++round){
+            if(round)measure(t,w,h,cfaShift(phase)?2:1,shot,read);
+            std::fill(t.change.begin(),t.change.end(),1.f);
+            for(int sweep=0;sweep<most;++sweep){
+                if(stopped())return;
+                // Every cell at first, then those which change or have a neighbour that does.
+                bool any=false;
+                for(int cy=0;cy<ch;++cy)for(int cx=0;cx<cw;++cx){
+                    bool live=sweep<sweeps;
+                    for(int y=std::max(cy-1,0);!live && y<=std::min(cy+1,ch-1);++y)
+                        for(int x=std::max(cx-1,0);x<=std::min(cx+1,cw-1);++x)live|=t.change[size_t(y)*cw+x]>1;
+                    t.live[size_t(cy)*cw+cx]=live; any|=live;
+                }
+                if(!any)break;
+                if(sweep+1>=sweeps)std::fill(t.change.begin(),t.change.end(),0.f);
+                // Each place waits for the one before it. Four rows together, each two places behind the one above,
+                // give the processor something to do meanwhile and the same result as one after the other.
+                constexpr int together=4;
+                for(int first=0;first<h;first+=together){
+                    const int count=std::min(together,h-first);
+                    struct Row { V4 *p,*u,*d,*uu,*dd; const V4 *weight,*data; const Link* links; size_t cells; V4 top; bool live; };
+                    Row lines[together];
+                    for(int k=0;k<count;++k){
+                        const int y=first+k;
+                        const auto at=[&](int j){return t.value.data()+size_t(mirror(j,h))*w;};
+                        lines[k]={at(y),at(y-1),at(y+1),at(y-2),at(y+2),t.weight.data()+size_t(y)*w,t.data.data()+size_t(y)*w,
+                                  t.links.data()+size_t(y/2)*((w+1)/2),size_t(y/cell)*cw,V4{},false};
+                    }
+                    const auto one=[&](const Row& o,int x,int l,int r,int ll,int rr){
+                        V4* p=o.p;
+                        const V4 q=(8*(p[l]+p[r]+o.u[x]+o.d[x])-2*(o.u[l]+o.u[r]+o.d[l]+o.d[r])-(p[ll]+p[rr]+o.uu[x]+o.dd[x]))*.05f;
+                        const V4 W=o.weight[x],e=o.data[x]-W*q;
+                        const Link& k=o.links[x/2];
+                        const float a=k.gg+W[0],b=k.gr,c=k.gb,f=k.rr+W[1],g=k.rb,m=k.bb+W[2];
+                        const float A=f*m-g*g,B=c*g-b*m,C=b*g-c*f,E=b*c-a*g;
+                        const float det=1/(a*A+b*B+c*C);
+                        const V4 next{A*e[0]+B*e[1]+C*e[2],B*e[0]+(a*m-c*c)*e[1]+E*e[2],C*e[0]+E*e[1]+(a*f-b*b)*e[2],0};
+                        const V4 move=q+next*det-p[x];
+                        p[x]+=over*move;
+                        return move;
+                    };
+                    for(int column=0;column<w+2*(count-1);++column)for(int k=0;k<count;++k){
+                        const int x=column-2*k;
+                        if(x<0 || x>=w)continue;
+                        Row& o=lines[k];
+                        if(x%cell==0){o.live=t.live[o.cells+x/cell];o.top=V4{};}
+                        if(!o.live)continue;
+                        const V4 move=x>=2 && x<w-2?one(o,x,x-1,x+1,x-2,x+2)
+                                                   :one(o,x,mirror(x-1,w),mirror(x+1,w),mirror(x-2,w),mirror(x+2,w));
+                        const V4 size=move*move;
+                        o.top=size>o.top?size:o.top;
+                        if(x%cell==cell-1 || x==w-1){
+                            const float light=o.p[x/cell*cell][0];
+                            const float limit=settled*settled+settledNoise*settledNoise*(shot*std::max(0.f,light)+read);
+                            float& change=t.change[o.cells+x/cell];
+                            change=std::max(change,std::max({o.top[0],o.top[1],o.top[2]})/limit);
+                        }
+                    }
+                }
             }
         }
         // Keep what stands out from the noise around it, and the local mean of the rest.
-        auto &red=scratch[0],&blue=scratch[1],&power=scratch[2],&noise=scratch[3],&tmp=scratch[4];
-        for(int k=0;k<4;++k)scratch[k].resize(n);
+        auto &red=scratch[0],&blue=scratch[1],&power=scratch[2],&noise=scratch[3],&light=scratch[4];
+        auto &contrast=scratch[5],&redLight=scratch[6],&blueLight=scratch[7],&tmp=scratch[8];
+        for(int k=0;k<8;++k)scratch[k].resize(n);
         for(size_t i=0;i<n;++i){
-            const V4 v=t.value[i],W=t.weight[i];
+            const V4 v=t.value[i]-t.value[i][0],W=t.weight[i];
             red[i]=v[1]; blue[i]=v[2]; power[i]=v[1]*v[1]+v[2]*v[2];
-            noise[i]=W[0]+W[1]+W[2];
-            tmp.resize(n);
+            noise[i]=W[0]+W[1]+W[2]; light[i]=t.value[i][0]+.25f*(v[1]+v[2]);
+            contrast[i]=light[i]*light[i]; redLight[i]=v[1]*light[i]; blueLight[i]=v[2]*light[i];
         }
-        auto &light=scratch[5],&contrast=scratch[6];
-        light.resize(n); contrast.resize(n);
-        for(size_t i=0;i<n;++i){
-            light[i]=t.value[i][0]+.25f*(t.value[i][1]+t.value[i][2]); // brightness, not green
-            contrast[i]=light[i]*light[i];
-        }
-        blur(red,tmp,w,h); blur(blue,tmp,w,h); blur(power,tmp,w,h); blur(noise,tmp,w,h); blur(light,tmp,w,h); blur(contrast,tmp,w,h);
+        for(int k=0;k<8;++k)blur(scratch[k],tmp,w,h);
         for(int y=first;y<last;++y)for(int x=0;x<w;++x){
             const size_t i=size_t(y-top)*w+x;
             const float spread=std::max(1e-12f,power[i]-red[i]*red[i]-blue[i]*blue[i]);
+            const float varies=std::max(1e-12f,contrast[i]-light[i]*light[i]);
+            const float a=redLight[i]-red[i]*light[i],c=blueLight[i]-blue[i]*light[i];
+            const float alone=1-std::min(1.f,(a*a+c*c)/(varies*spread)); // share of the colour's variance
             const float expected=noiseShare*(shot*std::max(0.f,light[i])+read)/std::max(.05f,noise[i])+
-                                 falseShare*std::max(0.f,contrast[i]-light[i]*light[i]);
+                                 falseShare*varies*alone*alone*alone;
             const float keep=std::max(0.f,1-expected/spread);
-            const float r=red[i]+keep*(t.value[i][1]-red[i]),b=blue[i]+keep*(t.value[i][2]-blue[i]);
+            const V4 v=t.value[i]-t.value[i][0];
+            const float r=red[i]+keep*(v[1]-red[i]),b=blue[i]+keep*(v[2]-blue[i]);
             const float mean=.25f*(r+b);
             const auto put=[&](int c,float v){
                 result.rb[(size_t(y)*w+x)*2+c]=int16_t(std::lround(std::clamp(v/Tint::step,-32767.f,32767.f)));
@@ -216,7 +303,7 @@ bool makeTint(Size s,Bayer phase,const Alignment& aligned,Tint& out,const std::a
     const auto work=[&]{
         try{
             Strip strip;
-            std::vector<float> scratch[7];
+            std::vector<float> scratch[9];
             for(int i;!stopped() && (i=next.fetch_add(1))<strips;)solve(i,strip,scratch);
         }catch(...){
             std::lock_guard guard(lock);

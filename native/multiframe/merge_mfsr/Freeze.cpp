@@ -244,20 +244,23 @@ bool Freeze::run(Size s,Bayer phase,Scale scale,const Alignment& a,const Sink<T>
         local.packMs+=packed-t;
         buffers.fill(slot.input,slot.inputSize,0,input.size()*4,input.data());
         buffers.fill(slot.meta,slot.metaSize,1,n*sizeof(Meta),meta.data());
-        buffers.fill(buffers.taps,buffers.tapSize,2,n*w*h*tapStride);
+        // With the colour map two by two pixels share what is gathered.
+        const int gatherW=tinted?(w+1)/2:w,gatherH=tinted?(h+1)/2:h;
+        const size_t tapBytes=n*gatherW*gatherH*tapStride;
+        buffers.fill(buffers.taps,buffers.tapSize,2,tapBytes);
         buffers.fill(slot.output,slot.outputSize,3,w*h*sizeof(T));
         if(glGetError())return false;
         double uploaded=now();
         local.uploadMs+=uploaded-packed;
         local.uploadBytes+=input.size()*4+n*sizeof(Meta);
-        local.tapBytes+=uint64_t(n)*w*h*tapStride;
+        local.tapBytes+=tapBytes;
         local.peakBufferBytes=std::max<uint64_t>(local.peakBufferBytes,buffers.bytes());
         local.tiles++;
         glUniform4i(1,x,y,w,h);
         if(tinted)glUniform4i(3,tintRect[0],tintRect[1],tintRect[2],tintRect[3]);
         for(int pass=0;pass<2;pass++){
             glUniform4i(2,int(n),int(phase),int(a.anchor),pass);
-            glDispatchCompute((w+7)/8,(h+7)/8,pass?1:n);
+            glDispatchCompute(((pass?w:gatherW)+7)/8,((pass?h:gatherH)+7)/8,pass?1:n);
             glMemoryBarrier(storageBarrier|updateBarrier);
             if(glGetError())return false;
         }

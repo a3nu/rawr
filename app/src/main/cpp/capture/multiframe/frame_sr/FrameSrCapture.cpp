@@ -17,8 +17,8 @@ std::string describe(const FrameSrMergeResult& r, bool strict) {
         << r.cropWidth << 'x' << r.cropHeight << " sensor pixels" << (r.quad ? " (quad, before any remosaic)" : "") << "\n- Frames: " << r.usable << " used of " << r.frames
         << " read" << (r.blurred ? ", " + std::to_string(r.blurred) + " left out as blurred" : std::string()) << ", reference " << r.referenceIndex + 1 << (strict ? ", strict selection" : "") << '\n';
     if (!r.note.empty()) out << "- " << r.note << '\n';
-    out << "- Time: " << r.totalMs << " ms (read " << r.prepareMs << ", align " << r.alignMs << ", reconstruct "
-        << r.renderMs << ")\n";
+    out << "- Time: " << r.totalMs << " ms (read " << r.prepareMs << ", align " << r.alignMs
+        << ", colours " << r.colourMs << ", reconstruct " << r.renderMs << ")\n";
     return out.str();
 }
 }  // namespace

@@ -116,8 +116,18 @@ float sampleAt(ivec4 r,ivec2 p){
     ivec2 d=p-r.xy;
     return src[r.w+d.y*r.z+d.x];
 }
-#if defined(TAP_COMPACT) || defined(TAP_MIXED)
+// With the colour map two by two output pixels share what is gathered: only broad averages are used from it. Votes and
+// source positions are then each pixel's own, as in the smaller layouts.
+#if defined(TAP_COMPACT) || defined(TAP_MIXED) || defined(TINT)
+#define OWN_POINT
 float votes[32];
+// Recomputed exactly as in the gathering pass.
+vec4 ownPoint(int f,float quality){
+    ivec2 q=ivec2(gl_GlobalInvocationID.xy);
+    return vec4(sourcePosition(meta[f],outputPosition(q)),quality,votes[f]);
+}
+#endif
+#if defined(TAP_COMPACT) || defined(TAP_MIXED)
 #ifdef TAP_MIXED
 uvec2 pack4(vec4 v){return uvec2(packHalf2x16(v.xy),packHalf2x16(v.zw));}
 vec4 unpack4(uvec2 v){return vec4(unpackHalf2x16(v.x),unpackHalf2x16(v.y));}
@@ -135,13 +145,7 @@ void store(int id,vec4 guide,vec4 wide,vec4 sum,vec4 mass){
 float sigmaAt(int i){return taps[i].guide.w;}
 #endif
 float quality(int i,int f){return sigmaAt(i)<0.?0.:meta[f].shift.z;}
-float vote(int i,int f){return votes[f];}
-void setVote(int i,int f,float w){votes[f]=w;}
-// Recomputed exactly as in the gathering pass.
-vec4 pointAt(int i,int f){
-    ivec2 q=ivec2(gl_GlobalInvocationID.xy);
-    return vec4(sourcePosition(meta[f],outputPosition(q)),quality(i,f),votes[f]);
-}
+vec4 pointAt(int i,int f){return ownPoint(f,quality(i,f));}
 Tap loadTap(int i,int f){
     Stored s=taps[i];
 #ifdef TAP_MIXED
@@ -158,10 +162,19 @@ void store(int id,vec4 guide,vec4 wide,vec4 sum,vec4 mass){
     taps[id].guide=guide;taps[id].wide=wide;taps[id].sum=sum;taps[id].mass=mass;
 }
 float quality(int i,int f){return taps[i].point.z;}
+#ifdef TINT
+vec4 pointAt(int i,int f){return ownPoint(f,quality(i,f));}
+Tap loadTap(int i,int f){Tap t=taps[i];t.point=pointAt(i,f);return t;}
+#else
 float vote(int i,int f){return taps[i].point.w;}
 void setVote(int i,int f,float w){taps[i].point.w=w;}
 vec4 pointAt(int i,int f){return taps[i].point;}
 Tap loadTap(int i,int f){return taps[i];}
+#endif
+#endif
+#ifdef OWN_POINT
+float vote(int i,int f){return votes[f];}
+void setVote(int i,int f,float w){votes[f]=w;}
 #endif
 void storePoint(int id,vec4 point){
 #if !defined(TAP_COMPACT) && !defined(TAP_MIXED)
@@ -219,20 +232,20 @@ void collect(int id,int frame,vec2 p){
           vec4(sum,grad.x),vec4(mass,grad.y));
     storePoint(id,vec4(u,m.shift.z,0.));
 }
-void combine(int pix,int stride){
+void combine(int pix,int tap,int stride){
     int ref=-1,count=0;
-    for(int f=0;f<opt.x;f++)if(quality(pix+stride*f,f)>0.){
+    for(int f=0;f<opt.x;f++)if(quality(tap+stride*f,f)>0.){
         if(ref<0||f==opt.z)ref=f;
         count++;
     }
     emit(pix,vec3(0),0.);
     if(ref<0)return;
-    vec4 anchor=loadTap(pix+stride*ref,ref).guide;
+    vec4 anchor=loadTap(tap+stride*ref,ref).guide;
     vec3 rgb=vec3(0),den=vec3(0);
     float support=0.,var=0.,total=0.;
     for(int f=0;f<opt.x;f++){
-        int i=pix+stride*f;
-#if defined(TAP_COMPACT) || defined(TAP_MIXED)
+        int i=tap+stride*f;
+#ifdef OWN_POINT
         votes[f]=0.;
 #endif
         if(quality(i,f)<=0.)continue;
@@ -247,13 +260,15 @@ void combine(int pix,int stride){
         var+=w*max(1.e-10,a.guide.w*a.guide.w);total+=w;
     }
     rgb/=den;
+#ifndef TINT
     if(count==1){emit(pix,rgb,support);return;}
+#endif
     float meanVar=var/total;
     float sw=0.,sq=0.,ind=0.,textureEnergy=0.;
     vec3 guide=vec3(0),wide=vec3(0);
     vec2 grad=vec2(0),cs=vec2(0),sn=vec2(0);
     for(int f=0;f<opt.x;f++){
-        int i=pix+stride*f;
+        int i=tap+stride*f;
         if(quality(i,f)<=0. || vote(i,f)<=0.)continue;
         Tap a=loadTap(i,f);
         float v=a.guide.w*a.guide.w;
@@ -283,7 +298,7 @@ void combine(int pix,int stride){
     loadTint(here);
 #endif
     for(int f=0;f<opt.x;f++){
-        int i=pix+stride*f;
+        int i=tap+stride*f;
         if(quality(i,f)<=0. || vote(i,f)<=0.)continue;
         vec4 pt=pointAt(i,f);
         ivec2 cell=ivec2(floor(pt.xy));
@@ -333,11 +348,27 @@ void combine(int pix,int stride){
 }
 void main(){
     ivec2 q=ivec2(gl_GlobalInvocationID.xy);
-    if(any(greaterThanEqual(q,tile.zw)))return;
-    int pix=q.y*tile.z+q.x,stride=tile.z*tile.w;
+    // Tiles start at even positions.
+#ifdef TINT
+    ivec2 cells=(tile.zw+1)>>1;
+    int part=1;
+#else
+    ivec2 cells=tile.zw;
+    int part=0;
+#endif
+    int stride=cells.x*cells.y;
     if(opt.w==0){
+        if(any(greaterThanEqual(q,cells)))return;
         int f=int(gl_GlobalInvocationID.z);
-        collect(pix+stride*f,f,outputPosition(q));
-    }else combine(pix,stride);
+#ifdef TINT
+        vec2 p=(vec2(tile.xy+2*q)+1.)*vec2(shape.xy)/vec2(shape.zw)-.5;
+#else
+        vec2 p=outputPosition(q);
+#endif
+        collect(q.y*cells.x+q.x+stride*f,f,p);
+    }else{
+        if(any(greaterThanEqual(q,tile.zw)))return;
+        combine(q.y*tile.z+q.x,(q.y>>part)*cells.x+(q.x>>part),stride);
+    }
 }
 )GLSL"

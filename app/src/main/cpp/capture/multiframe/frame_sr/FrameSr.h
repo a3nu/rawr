@@ -61,7 +61,7 @@ struct Result {
     bool cpu = false; // reconstructed without the GPU
     float coverage{};
     // Wall time per phase. Conversion is inside renderMs, except with kFreezeCfaOutput.
-    float prepareMs{}, alignMs{}, renderMs{}, convertMs{}, deblurMs{};
+    float prepareMs{}, alignMs{}, colourMs{}, renderMs{}, convertMs{}, deblurMs{};
     // 16-bit codes, sensor black/white times Request::codeScale. The reference's CFA, or with
     // linearRgb R, G, B per pixel, where green's black is the mean of the two green sites.
     // The caller must transform crop, lens shading and distortion metadata.

@@ -1,4 +1,4 @@
-// The colour map: no mosaic pattern on a coloured edge held still, the same on any number of threads, cancellation;
+// The colour map: a straight coloured edge stays straight, no mosaic pattern on a coloured edge held still, the same on any number of threads, cancellation;
 // and the choice of blurred frames.
 #include "Tint.h"
 #include <cmath>
@@ -55,6 +55,42 @@ double distance(const std::vector<double>& a,const std::vector<double>& b) {
     return std::sqrt(sum/a.size());
 }
 }
+// Red against white, straight down the photo: how much the brightness of the finished photo varies along the edge.
+double unevenness(Bayer phase,float place) {
+    std::mt19937 gen(1);
+    std::normal_distribution<float> normal;
+    constexpr float red[]={.42f,.01f,.01f},white[]={.6f,.6f,.58f};
+    std::vector<std::vector<float>> data;
+    Alignment a;
+    for(int i=0;i<12;++i){
+        const float dx=i?.5f*normal(gen):0,dy=i?.5f*normal(gen):0;
+        auto& raw=data.emplace_back(size_t(size.w)*size.h);
+        for(int y=0;y<size.h;++y)for(int x=0;x<size.w;++x){
+            const int c=cfaColour(phase,x,y);
+            raw[size_t(y)*size.w+x]=red[c]+(white[c]-red[c])*(.5f+.5f*std::tanh((x-dx-place)/.8f))+.002f*normal(gen);
+        }
+        // The edge alone says nothing about vertical movement: the offsets are given.
+        Frame f; f.dx=dx; f.dy=dy; f.noise.iso=100; f.noise.shot.fill(1e-5f); f.noise.read.fill(1e-6f);
+        a.frames.push_back(f);
+    }
+    for(size_t i=0;i<data.size();++i)a.frames[i].raw=data[i];
+    Tint tint;
+    require(makeTint(size,phase,a,tint),"straight edge");
+    std::vector<double> sum(24),squares(24);
+    std::vector<Pixel> row(size.w*2);
+    constexpr int lines=64;
+    for(int y=200;y<200+lines;++y){
+        require(reconstructRow(size,phase,a.frames,Scale::Double,Blend::Freeze,.004f,y,row,a.anchor,Pooling::Adaptive,&tint),"row");
+        for(int k=0;k<24;++k){
+            const auto& p=row[int(2*place)-12+k].linear;
+            const double v=.25*p[0]+.5*p[1]+.25*p[2];
+            sum[k]+=v;squares[k]+=v*v;
+        }
+    }
+    double total=0;
+    for(int k=0;k<24;++k)total+=squares[k]/lines-sum[k]*sum[k]/lines/lines;
+    return total/24;
+}
 int main() {
     for(Bayer phase:{Bayer::RGGB,Bayer::QuadRGGB}){
         Burst b(phase,.1f,.002f); // a steady hand: every frame samples nearly the same places
@@ -73,6 +109,13 @@ int main() {
         std::atomic<bool> cancel{true};
         Tint kept=one;
         require(!makeTint(size,phase,a,kept,&cancel) && kept.rb==one.rb,"cancel");
+    }
+    for(Bayer phase:{Bayer::RGGB,Bayer::QuadRGGB}){
+        double total=0; // wherever the edge falls on the mosaic
+        for(int k=0;k<4;++k)total+=unevenness(phase,128.3f+k)/4;
+        const double uneven=std::sqrt(total);
+        std::printf("mosaic %d: straight edge uneven by %.4f\n",int(phase),uneven);
+        require(uneven<(cfaShift(phase)?.0025:.0015),"straight coloured edge");
     }
     {
         Burst b(Bayer::QuadRGGB,1,.01f,5);

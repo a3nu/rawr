@@ -6,7 +6,8 @@ the detail are in [native/multiframe/merge_mfsr](../native/multiframe/merge_mfsr
 **In the app as a merge of its own** (Multiframe → Merge Algorithm → MFSR,
 [Stage 22](../native/multiframe/merge_mfsr/STAGE22.md), [Stage 23](../native/multiframe/merge_mfsr/STAGE23.md),
 [Stage 24](../native/multiframe/merge_mfsr/STAGE24.md),
-[Stage 25](../native/multiframe/merge_mfsr/STAGE25.md)). First real photographs: 1 January 2027, see
+[Stage 25](../native/multiframe/merge_mfsr/STAGE25.md),
+[Stage 26](../native/multiframe/merge_mfsr/STAGE26.md)). First real photographs: 1 January 2027, see
 [Next](#next).
 
 ## Goal and constraints (from the owner)
@@ -82,7 +83,14 @@ the detail are in [native/multiframe/merge_mfsr](../native/multiframe/merge_mfsr
   so the DNG still holds sensor colours. The kernel shares fine detail between the colours; without this every edge
   was tinted green (phone, 1 January 2027; simulated false colour 4.8% without, 0.4% with, on Bayer data).
 - **Colour.** One colour map is made from the whole burst first, the same way for every mosaic, and taken off each
-  sample while brightness is merged (`Tint.h`). Without it the mosaic shows as dots on coloured edges.
+  sample while brightness is merged (`Tint.h`). Without it the mosaic shows as dots on coloured edges. At an edge the
+  colours are taken to change in the proportion measured around it.
+- **Changing lens while it works.** MFSR runs from the saved burst, never from the camera's buffers, so the viewfinder and
+  the next photo only wait until the burst is saved.
+- **Processor and GPU.** Reading, aligning, the colour map and the deblur use the processor's cores, the reconstruction
+  the GPU. The description lists the time of each.
+- **Hot pixel correction.** Quad frames are always repaired, whatever the setting. Ordinary Bayer frames always get the
+  camera's own list; the setting adds defects found by comparing the burst's frames.
 - **Blurred frames** are left out while enough sharp ones remain. The reference is the newest frame before the press, or
   a clearly sharper one within 0.25 s. If the phone settled only just before the press, new frames are taken after it.
 - **Exposure.** Frames within 5% of the base frame's exposure are scaled to it; others are left out.
@@ -137,10 +145,11 @@ All synthetic. None of it shows optical resolution gain or handheld success on a
 
 1. More photographs on the two target phones (the first, at 2x, showed the green edges and jagged lines): size, orientation, colour, corners, distortion
    correction, processing time, the notes in the description, and the drift dot's direction.
-2. Stage 25 on the phone: base DNG colours, coloured print at 2x, text at 6x, flat areas at 20x, processing time. The log line
+2. Stage 26 on the phone: straight coloured edges, packaging, a lens change during processing, processing time. The log line
    `MULTIFRAME_RING_QUAD` shows that the original rows arrive, `FRAME_SR ... mosaic=quad` that they were merged.
    Then the false colour that stays on fine text, and bare repeating patterns (Stage 24).
-3. Taking another photo while MFSR processes: it holds the burst's ring frames for longer than Rexture does.
+3. Quad frames of out-of-focus areas: Rexture corrects the sensor's focus-pixel shift there (`QuadDisparity.h`), MFSR does
+   not yet. Check blurred edges in phone photos first.
 4. Real-scene comparisons with Rexture: text, motion, highlights and seams. Then tune the automatic frame count,
    whose noise target and movement floors are estimates.
 5. Cancel MFSR when the capture service shuts down (the aligner and kernel accept a flag; nothing sets it yet).

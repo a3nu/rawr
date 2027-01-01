@@ -431,8 +431,8 @@ std::unique_ptr<multiframe::MultiframeWorkItem> loadBurst(const std::string& pat
     if (!lazy) job.jpeg.calibratedSites.clear();
     auto& b = *work->capture;
     b.recoveryImages = uploaded;
-    // A quad merge builds its Bayer base from the journal's reference, loaded whole or not.
-    if (!lazy && job.tuning.quadMerge) b.readJournalFrame = journalFrameReader(path);
+    // A quad merge builds its Bayer base from the journal's reference, loaded whole or not; MFSR reads every frame there.
+    if (!lazy && (job.tuning.quadMerge || job.tuning.mfsr)) b.readJournalFrame = journalFrameReader(path);
     b.metadata = job.metadata;
     b.referenceIndex = job.referenceIndex;
     // Upstream #267 (4bd0dd49): restore the actual quad flag on journal replay.

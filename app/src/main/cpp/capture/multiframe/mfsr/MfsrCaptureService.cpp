@@ -718,7 +718,9 @@ void MfsrCaptureService::spoolLoop() {
                      static_cast<unsigned long long>(requestId), mapMatched ? 1 : 0,
                      mapIntent.calibratedSites.size(), mapIntent.correctCalibratedBaseDng ? 1 : 0);
             const bool hasCalibratedSites = !mapIntent.calibratedSites.empty();
-            const bool live = !hasCalibratedSites && !privateDefectRoute && burst.snapshot && !burst.cpuFrame && !burst.acquiredJournal && !burst.pendingBracket &&
+            // MFSR works for seconds after the photo is saved, and from the saved copy: a live merge would hold the
+            // camera's buffers, and a lens change would wait for it.
+            const bool live = !pending->work->tuning.mfsr && !hasCalibratedSites && !privateDefectRoute && burst.snapshot && !burst.cpuFrame && !burst.acquiredJournal && !burst.pendingBracket &&
                               // A bracket stays live for its dump too: the journal holds the normal frames only.
                               (!pending->work->dumpRzslRequested || burst.ladder);
             if (live) {
@@ -730,8 +732,7 @@ void MfsrCaptureService::spoolLoop() {
                 auto* liveBurst = pending->work->capture.get();
                 // The journal's frame copies also feed the CPU alignment; set before the worker owns the burst.
                 const auto cpuFlow = makeCpuFlowAligner(*liveBurst, pending->work->tuning.mergeAlgorithm,
-                                                        // MFSR aligns on the CPU itself; the fallback merge aligns on the GPU.
-                                                        pending->work->tuning.mfsr ? 2u : pending->work->tuning.cpuAlignMode);
+                                                        pending->work->tuning.cpuAlignMode);
                 liveBurst->cpuFlow = cpuFlow;
                 liveBurst->readJournalFrame = persistence::journalFrameReader(pending->path);
                 {

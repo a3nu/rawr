@@ -178,10 +178,12 @@ Status run(const Request& r,Result& result) {
         out.support=Support::Single;
     }
     // The colour of the burst, for the GPU and the CPU alike. Without the memory for it the photo is still made.
+    const double placed=now();
+    out.alignMs=float(placed-prepared);
     try{makeTint(roi,phase,aligned,aligned.tint,r.cancel);}catch(const std::bad_alloc&){aligned.tint={};}
     if(stopped(r))return Status::Cancelled;
     const double registered=now();
-    out.alignMs=float(registered-prepared);
+    out.colourMs=float(registered-placed);
 #ifdef FRAME_SR_HOST_REPORT
     std::fprintf(stderr,"aligned %zu effective %.3f coverage %.5f supported_scale_x2 %d support %d\n",
                  kept,info.effective,info.coverage,int(info.scale)+2,int(out.support));

@@ -233,12 +233,22 @@ bool reconstructRow(Size s, Bayer cfa, std::span<const Frame> frames, Scale scal
             !(f.sharpness>0 && f.sharpness<=1) || !(f.quality>=0 && f.quality<=1)) return false;
     const bool profiled=std::any_of(frames.begin(),frames.end(),[](const Frame& f){return f.noise.iso>0;});
     const bool adaptive=profiled && pooling!=Pooling::Previous;
+    // With the colour map only broad averages are used of what is gathered: two by two output pixels share it.
+    const int part=tint?2:1;
+    std::array<Sample,limit> gathered{};
     for (int x=0;x<out.w;++x) {
-        std::array<Sample,limit> a{};
+        if(x%part==0) for (size_t i=0;i<n;++i)
+            gathered[i]=gather(s,cfa,frames[i],(x/part*part+.5f*part)*s.w/out.w-.5f,
+                               (y/part*part+.5f*part)*s.h/out.h-.5f,adaptive);
+        std::array<Sample,limit> a=gathered;
         size_t first=n, count=0;
         for (size_t i=0;i<n;++i) {
-            a[i]=gather(s,cfa,frames[i],(x+.5f)*s.w/out.w-.5f,(y+.5f)*s.h/out.h-.5f,adaptive);
             if (a[i].quality>0) {
+                if(tint) {
+                    const float px=(x+.5f)*s.w/out.w-.5f,py=(y+.5f)*s.h/out.h-.5f;
+                    const auto local=frames[i].mesh.at(px,py);
+                    a[i].u=px+(frames[i].dx+local.x); a[i].v=py+(frames[i].dy+local.y);
+                }
                 first=std::min(first,i);
                 ++count;
             }
@@ -296,7 +306,7 @@ bool reconstructRow(Size s, Bayer cfa, std::span<const Frame> frames, Scale scal
             }
         }
         for (int c=0;c<3;++c) p.linear[c]/=den[c];
-        if(!moving && !p.uncertain && count>1) {
+        if(!moving && !p.uncertain && (count>1 || tint)) {
             float local=sigma,flatMix=0,wideMix=0;
             bool reliableTexture=false;
             if(profiled) {
