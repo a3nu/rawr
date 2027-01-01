@@ -4,7 +4,8 @@ The durable record of the MFSR work: goal, constraints, where the code is and wh
 the detail are in [native/multiframe/merge_mfsr](../native/multiframe/merge_mfsr/).
 
 **In the app as a merge of its own** (Multiframe → Merge Algorithm → MFSR,
-[Stage 22](../native/multiframe/merge_mfsr/STAGE22.md), [Stage 23](../native/multiframe/merge_mfsr/STAGE23.md)). It has not taken a real photograph on a phone yet; see
+[Stage 22](../native/multiframe/merge_mfsr/STAGE22.md), [Stage 23](../native/multiframe/merge_mfsr/STAGE23.md)). No real photograph has gone through it on a phone yet: the
+first test build never started it (the engine refused the app's settings list, since fixed). See
 [Next](#next).
 
 ## Goal and constraints (from the owner)
@@ -69,6 +70,9 @@ the detail are in [native/multiframe/merge_mfsr](../native/multiframe/merge_mfsr
 - **Memory.** One RAW frame is read at a time: 6 bytes per frame and sensor pixel, 6 bytes per output pixel
   (300 MB at 50 MP) and 256 MiB, within half of the available memory and at most 2.5 GiB.
   The GPU delivers finished tiles straight into the photo; a second copy would take 800 MB at 50 MP.
+- **Exposure.** Frames within 5% of the base frame's exposure are scaled to it; others are left out.
+- **No focus or exposure lock in ordinary shots,** the same as Rexture: the frames were buffered before the press.
+  Collecting after the press holds the app's auto exposure, but not the camera's own, and does not lock focus.
 - Captures journaled by the first MFSR build carry no scale and are finished at 1×.
 
 ## Code
@@ -80,6 +84,7 @@ the detail are in [native/multiframe/merge_mfsr](../native/multiframe/merge_mfsr
 | RAW16 adapter, app step and output metadata | `app/src/main/cpp/capture/multiframe/frame_sr/` |
 | Call site | `app/src/main/cpp/capture/multiframe/mfsr/MfsrCaptureJob.cpp` (`runMfsr`) |
 | Settings, lens rule, automatic frame count | `settings/model/Mfsr.kt` |
+| Settings sent at the press | `integration/MultiframeWire.kt` → `capture/multiframe/MultiframeWire.h` |
 | Collection after the press, gyroscope | `integration/MfsrCollection.kt`, `integration/HandMotion.kt` |
 | Viewfinder | `ui/viewfinder/MfsrViewfinderOverlay.kt` |
 | Host replay and benchmark | `tools/frame_sr/` |

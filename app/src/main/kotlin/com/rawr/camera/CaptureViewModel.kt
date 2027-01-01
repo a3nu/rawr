@@ -134,7 +134,8 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
             onDngPublished = ::refreshLatestGalleryImage,
             gpsSnapshot = cameraLocation::snapshot,
             levelSnapshot = levelSensor::snapshot,
-            handMotion = handMotion
+            handMotion = handMotion,
+            shownLensId = { controller.state.value.selectedLensId }
         )
     val controller: CaptureScreenController =
         NativeCaptureScreenController(

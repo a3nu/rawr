@@ -79,16 +79,21 @@ class GlesContext {
     bool current_ = false, ready_ = false;
 };
 
-// The frames that share the reference's exposure, capped to the `limit` nearest to it, in capture order.
+// Auto exposure may still be settling during a burst: a small difference is scaled out.
+constexpr double kExposureTolerance = 0.05;
+
+// The reference's exposure over frame i's. The post-RAW boost is not in the samples.
+double exposureGain(const FrozenBurst& burst, std::size_t i) {
+    const auto light = [](const metadata::FrameMetadataSnapshot& m) { return double(m.exposureTimeNs) * m.sensitivity; };
+    const double frame = light(burst.metadata[i]);
+    return frame > 0 ? light(burst.metadata[burst.referenceIndex]) / frame : 0.0;
+}
+
+// The frames with the reference's exposure, or nearly, capped to the `limit` nearest to it, in capture order.
 std::vector<std::size_t> selectFrames(const FrozenBurst& burst, std::size_t limit) {
-    const auto& reference = burst.metadata[burst.referenceIndex];
     std::vector<std::size_t> out;
-    for (std::size_t i = 0; i < burst.metadata.size(); ++i) {
-        const auto& m = burst.metadata[i];
-        if (m.exposureTimeNs == reference.exposureTimeNs && m.sensitivity == reference.sensitivity &&
-            m.postRawSensitivityBoost == reference.postRawSensitivityBoost)
-            out.push_back(i);
-    }
+    for (std::size_t i = 0; i < burst.metadata.size(); ++i)
+        if (i == burst.referenceIndex || std::abs(exposureGain(burst, i) - 1.0) <= kExposureTolerance) out.push_back(i);
     const auto distance = [&](std::size_t i) {
         return i > burst.referenceIndex ? i - burst.referenceIndex : burst.referenceIndex - i;
     };
@@ -191,6 +196,8 @@ bool reconstruct(FrozenBurst& burst, FrameReader& reader, const Source& source, 
     request.loadCount = selected.size();
     for (std::size_t i = 0; i < selected.size(); ++i)
         if (selected[i] == burst.referenceIndex) request.preferred = i;
+    for (const std::size_t i : selected)
+        request.gains.push_back(i == burst.referenceIndex ? 1.0f : float(exposureGain(burst, i)));
     request.cfa = cfa;
     request.scaleX2 = options.scaleX2;
     request.ordinaryBayer = true;

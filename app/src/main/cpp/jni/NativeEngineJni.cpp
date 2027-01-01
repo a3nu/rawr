@@ -21,6 +21,7 @@
 #include "camera/CameraVideoCapabilities.h"
 #include "camera/NativeCameraController.h"
 #include "capture/CaptureRequest.h"
+#include "capture/multiframe/MultiframeWire.h"
 #include "encoding/CompositionFactor.h"
 #include "color/DcpProfile.h"
 #include "diagnostics/logging/RuntimeTraceRecorder.h"
@@ -41,113 +42,9 @@ std::string jString(JNIEnv* env, jstring value) {
     if (c) env->ReleaseStringUTFChars(value, c);
     return out;
 }
-bool multiframeChromaDenoise(JNIEnv* env, jfloatArray values) {
-    const jsize count = values ? env->GetArrayLength(values) : 0;
-    if (count != 23 && count != 25 && count != 26 && count != 28 && count != 29 && count != 30 && count != 31 && count != 34) return false;
-    jfloat flag = 0.0f;
-    env->GetFloatArrayRegion(values, 22, 1, &flag);
-    return flag > 0.5f;
-}
-rawrcam::capture::multiframe::MultiframeTuning multiframeTuning(JNIEnv* env, jfloatArray values) {
-    rawrcam::capture::multiframe::MultiframeTuning out{};
-    if (!values) return out;
-    const jsize count = env->GetArrayLength(values);
-    // 22 tuning values, optionally followed by the multiframe chroma-denoise
-    // flag (read separately by multiframeChromaDenoise()), then the merge
-    // algorithm, HDR+ strength, (optionally) HDR+ tile size and (optionally)
-    // the bracket EV (headroom limit), long-frame count and (optionally) the
-    // long-frame EV, then (optionally) the Rexture detail-restoration flag (index 29) and the CPU-alignment mode (index 30), then Frame quality options (31-33).
-    if (count != 22 && count != 23 && count != 25 && count != 26 && count != 28 && count != 29 && count != 30 && count != 31 && count != 34) return out;
-    std::array<jfloat, 22> v{};
-    env->GetFloatArrayRegion(values, 0, 22, v.data());
-    out.outputScale = v[0];
-    out.lkIterations = static_cast<std::uint32_t>(std::max(0L, std::lround(v[1])));
-    out.hessianEpsilon = v[2];
-    out.kDetail = v[3];
-    out.kDenoise = v[4];
-    out.dThreshold = v[5];
-    out.dTransition = v[6];
-    out.kStretch = v[7];
-    out.kShrink = v[8];
-    out.flatSigma = v[9];
-    out.detailFloorSigma = v[10];
-    out.scaleBandwidthGain = v[11];
-    out.coverageNeffLo = v[12];
-    out.coverageNeffHi = v[13];
-    out.coverageMassLo = v[14];
-    out.coverageMassHi = v[15];
-    out.robustnessT = v[16];
-    out.robustnessS1 = v[17];
-    out.robustnessS2 = v[18];
-    out.motionThreshold = v[19];
-    out.fallbackChromaGain = v[20];
-    out.fallbackLumaGain = v[21];
-    const auto inRange = [](float value, float minimum, float maximum) noexcept {
-        return std::isfinite(value) && value >= minimum && value <= maximum;
-    };
-    if (!inRange(out.outputScale, 1.0f, 1.386f) || out.lkIterations < 2u || out.lkIterations > 5u ||
-        !inRange(out.hessianEpsilon, 1.0e-12f, 1.0e-7f) || !inRange(out.kDetail, 0.08f, 0.33f) ||
-        !inRange(out.kDenoise, 1.0f, 8.0f) || !inRange(out.dThreshold, 0.20f, 1.0f) ||
-        !inRange(out.dTransition, 0.30f, 2.0f) || !inRange(out.kStretch, 1.0f, 6.0f) ||
-        !inRange(out.kShrink, 1.0f, 10.0f) || !inRange(out.robustnessT, 0.05f, 0.25f) ||
-        !inRange(out.robustnessS1, 1.0f, 4.0f) || !inRange(out.robustnessS2, 6.0f, 24.0f) ||
-        !inRange(out.motionThreshold, 0.5f, 1.0f))
-        return {};
-    if (!inRange(out.flatSigma, -1.0f, 2.0f) || !inRange(out.detailFloorSigma, 0.0f, 0.25f) ||
-        !inRange(out.scaleBandwidthGain, 0.0f, 2.0f) || !inRange(out.coverageNeffLo, 0.0f, 6.0f) ||
-        !inRange(out.coverageNeffHi, 0.0f, 6.0f) || out.coverageNeffHi < out.coverageNeffLo ||
-        !inRange(out.coverageMassLo, 0.0f, 0.1f) || !inRange(out.coverageMassHi, 0.0f, 0.1f) ||
-        out.coverageMassHi < out.coverageMassLo)
-        return {};
-    if (!inRange(out.fallbackChromaGain, 0.0f, 8.0f) || !inRange(out.fallbackLumaGain, 0.0f, 8.0f)) return {};
-    if (count >= 25) {
-        std::array<jfloat, 6> merge{4.0f, 13.0f, 32.0f, -2.0f, 2.0f, 0.0f};
-        env->GetFloatArrayRegion(values, 23, std::min<jsize>(count - 23, jsize(merge.size())), merge.data());
-        if (!(merge[0] == 2.0f || merge[0] == 4.0f) ||
-            !inRange(merge[1], 1.0f, 22.0f) || !(merge[2] == 16.0f || merge[2] == 32.0f) ||
-            !inRange(merge[3], -4.0f, -1.0f) || !inRange(merge[4], 0.0f, 16.0f) || !inRange(merge[5], 0.0f, 3.0f))
-            return {};
-        out.longFrameEv = merge[5];
-        out.mergeAlgorithm = static_cast<std::uint32_t>(merge[0]);
-        out.hdrplusStrength = merge[1];
-        out.hdrplusTileSize = static_cast<std::uint32_t>(merge[2]);
-        out.bracketEv = merge[3];
-        out.bracketFrames = static_cast<std::uint32_t>(std::lround(merge[4]));
-    }
-    if (count >= 30) {
-        jfloat detail = 1.0f;
-        env->GetFloatArrayRegion(values, 29, 1, &detail);
-        if (!(detail == 0.0f || detail == 1.0f || detail == 2.0f)) return {};
-        out.rextureDetailRestore = static_cast<std::uint32_t>(detail);
-    }
-    if (count >= 31) {
-        jfloat mode = 0.0f;
-        env->GetFloatArrayRegion(values, 30, 1, &mode);
-        if (!(mode == 0.0f || mode == 1.0f || mode == 2.0f)) return {};
-        out.cpuAlignMode = static_cast<std::uint32_t>(mode);
-    }
-    if (count >= 34) {
-        std::array<jfloat, 3> quality{};
-        env->GetFloatArrayRegion(values, 31, 3, quality.data());
-        if (!std::all_of(quality.begin(), quality.end(), [](float v) { return v == 0.0f || v == 1.0f; })) return {};
-        out.rextureNarrowSearch = static_cast<std::uint32_t>(quality[0]);
-        out.rextureHalfPyramid = static_cast<std::uint32_t>(quality[1]);
-        out.rextureFitMotionCheck = static_cast<std::uint32_t>(quality[2]);
-    }
-    if (count >= 35) {
-        jfloat mfsr = 0.0f;
-        env->GetFloatArrayRegion(values, 34, 1, &mfsr);
-        if (!(mfsr == 0.0f || mfsr == 1.0f)) return {};
-        out.mfsr = static_cast<std::uint32_t>(mfsr);
-    }
-    if (count >= 37) {
-        std::array<jfloat, 2> options{};
-        env->GetFloatArrayRegion(values, 35, 2, options.data());
-        if (!(options[0] == 2.0f || options[0] == 3.0f || options[0] == 4.0f) || !(options[1] == 0.0f || options[1] == 1.0f))
-            return {};
-        out.mfsrScaleX2 = static_cast<std::uint32_t>(options[0]);
-        out.mfsrStrict = static_cast<std::uint32_t>(options[1]);
-    }
+std::vector<jfloat> floats(JNIEnv* env, jfloatArray values) {
+    std::vector<jfloat> out(values ? static_cast<size_t>(env->GetArrayLength(values)) : 0u);
+    if (!out.empty()) env->GetFloatArrayRegion(values, 0, static_cast<jsize>(out.size()), out.data());
     return out;
 }
 
@@ -949,7 +846,12 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_rawr_camera_integration_NativePrevie
     const auto nonce = jString(env, calibrationNonce);
     if (nonce.size() <= 80) jpeg.hotPixelCalibrationNonce = nonce;
     jpeg.calibrationDevice = jString(env, calibrationDevice);
-    jpeg.develop.multiframeChromaDenoise = multiframeChromaDenoise(env, tuningValues);
+    const auto wireValues = floats(env, tuningValues);
+    const auto tuning = rawrcam::capture::multiframe::multiframeWireTuning(wireValues);
+    // Only a mismatch between the app and this library gets here: the photo is still taken, with plain defaults.
+    if (!tuning)
+        __android_log_print(ANDROID_LOG_ERROR, "RawrCamNative", "MULTIFRAME_SETTINGS_REJECTED count=%zu", wireValues.size());
+    jpeg.develop.multiframeChromaDenoise = rawrcam::capture::multiframe::multiframeWireChromaDenoise(wireValues);
     jpeg.output.gps = base.gps;
     jpeg.output.level = base.level;
     jpeg.output.compositionFactor100 = rawrcam::encoding::compositionFactorOrNative(jpegCompositionFactor100);
@@ -962,7 +864,7 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_rawr_camera_integration_NativePrevie
     if (baseFrameMode == 0) baseMode = rawrcam::capture::multiframe::MultiframeBaseFrameMode::Middle;
     return static_cast<jlong>(rawrcam::session::startPreparedMultiframeCapture(
         handle(h), std::move(base), std::move(merged), std::move(jpeg), dumpRzslRequested == JNI_TRUE,
-        multiframeTuning(env, tuningValues), baseMode));
+        tuning.value_or(rawrcam::capture::multiframe::MultiframeTuning{}), baseMode));
 }
 extern "C" JNIEXPORT jlong JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_startCalibrationCapture(
     JNIEnv* env, jobject, jlong h, jstring nonce) {

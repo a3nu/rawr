@@ -40,7 +40,8 @@ class StillCaptureCoordinator(
     private val onDngPublished: () -> Unit = {},
     private val gpsSnapshot: () -> com.rawr.camera.location.CaptureGps?,
     private val levelSnapshot: () -> CaptureLevel? = { null },
-    handMotion: HandMotion = HandMotion(application)
+    handMotion: HandMotion = HandMotion(application),
+    private val shownLensId: () -> String? = { null }
 ) {
     data class CompletionEvent(val requestId: Long, val artifact: Artifact, val success: Boolean, val jpegRequested: Boolean = false,
                                 val filmFallbackMemory: Boolean = false, val dngFailed: Boolean = false) {
@@ -110,7 +111,7 @@ class StillCaptureCoordinator(
         StillProcessingService.acquire(application, this)
         // lookResolved: with the look engine on, the profile fields carry the look's tonemap.
         val snapshot = settings().copy(dngEnabled = format.dng, jpegEnabled = format.jpeg).lookResolved()
-            .withMergeForLens(DeviceLensDefaults.lenses)
+            .withMergeForLens(DeviceLensDefaults.lenses, shownLensId())
         val releaseAssets = com.rawr.camera.settings.preferences.CaptureLutPins.acquire(
             snapshot.userLutProfiles.firstOrNull { it.id == snapshot.selectedUserLutProfileId })
         queuedInputs.add(CaptureInput(snapshot, CaptureTime.snapshot(), releaseAssets,
@@ -214,7 +215,7 @@ class StillCaptureCoordinator(
             "workerElapsedMs=${(android.os.SystemClock.elapsedRealtimeNanos() - workerStartedNs) / 1e6}")
         val acquireStartedNs = if (BuildConfig.DEBUG) android.os.SystemClock.elapsedRealtimeNanos() else 0L
         if (BuildConfig.DEBUG) Log.i(TAG, "CAPTURE_TIMING stage=acquire event=begin token=${input.requestedAtNs} monoMs=${System.nanoTime() / 1e6}")
-        val multiframeFrames =
+        val preparedFrames =
             if (current.experimentalMultiframeEnabled) {
                 val tuning = current.multiframeTuning
                 if (current.mfsrSelected) mfsrCollector.prepare(current.mfsr)
@@ -227,9 +228,9 @@ class StillCaptureCoordinator(
                 )
             } else {
                 0
-            }.also { frames ->
-                check(frames >= 0) { "Full-resolution acquisition failed; no replacement capture was submitted" }
-            }.coerceAtMost(30)
+            }
+        check(preparedFrames >= 0) { "Full-resolution acquisition failed; no replacement capture was submitted" }
+        val multiframeFrames = preparedFrames.coerceAtMost(30)
         if (BuildConfig.DEBUG) Log.i(TAG, "CAPTURE_TIMING stage=acquire event=end token=${input.requestedAtNs} frames=$multiframeFrames " +
             "wallMs=${(android.os.SystemClock.elapsedRealtimeNanos() - acquireStartedNs) / 1e6}")
         // Device binding for ordinary correction only; never persist the hash.

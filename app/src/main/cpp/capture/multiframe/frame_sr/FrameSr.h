@@ -23,6 +23,8 @@ struct Request {
     // by `load` one at a time. A pointer is valid until the next call; null skips that frame.
     std::function<const imaging::RawSnapshot*(std::size_t)> load;
     std::size_t loadCount = 0;
+    // Per frame: the reference's exposure over this frame's, within 6% of 1. Empty: all are exposed alike.
+    std::vector<float> gains;
     std::size_t preferred = 0; // reference to use when it is usable
     // Image area inside the frame, all of which is reconstructed. Zero size is the whole frame.
     unsigned areaLeft = 0, areaTop = 0, areaWidth = 0, areaHeight = 0;

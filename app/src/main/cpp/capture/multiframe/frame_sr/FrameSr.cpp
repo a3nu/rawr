@@ -66,6 +66,8 @@ Status run(const Request& r,Result& result) {
     if(!r.ordinaryBayer || r.cfa>3 || count<1 || count>maxFrames || r.preferred>=count ||
        !(r.equivalentMm>0 && r.equivalentMm<=1000) || r.scaleX2<2 || r.scaleX2>4 ||
        !(r.codeScale>0 && r.codeScale<=65535))return Status::Invalid;
+    if(!r.gains.empty() && (r.gains.size()!=count ||
+       !std::all_of(r.gains.begin(),r.gains.end(),[](float g){return g>=.94f && g<=1.06f;})))return Status::Invalid;
     const auto phase=Bayer(r.cfa);
     const auto scale=Scale(r.scaleX2-2);
     const double started=now();
@@ -109,9 +111,10 @@ Status run(const Request& r,Result& result) {
         metadata.push_back(meta);
         source.push_back(i);
         const auto& first=metadata[0];
-        if(meta.exposureTimeNs<=0 || meta.exposureTimeNs!=first.exposureTimeNs ||
-           meta.sensitivity<=0 || meta.sensitivity!=first.sensitivity ||
-           meta.postRawSensitivityBoost!=first.postRawSensitivityBoost)return Status::Invalid;
+        if(meta.exposureTimeNs<=0 || meta.sensitivity<=0 ||
+           (r.gains.empty() && (meta.exposureTimeNs!=first.exposureTimeNs || meta.sensitivity!=first.sensitivity)))
+            return Status::Invalid;
+        const float gain=r.gains.empty()?1.f:r.gains[i];
         const auto black=geometry::reorderRggbByCode(meta.blackLevelPhysicalRggb,r.cfa);
         const float white=meta.effectiveWhiteLevel;
         for(float b:black)if(!(b>=0 && b+1<=white && white<=65535))return Status::Invalid;
@@ -121,7 +124,9 @@ Status run(const Request& r,Result& result) {
             const auto* row=src->raw16.data()+size_t(y+out.top)*src->packedRowStrideBytes+2*out.left;
             for(int x=0;x<roi.w;++x){
                 float b=black[2*(y&1)+(x&1)];
-                plane[size_t(y)*roi.w+x]=(float(row[2*x]+256*row[2*x+1])-b)/(white-b);
+                const float v=(float(row[2*x]+256*row[2*x+1])-b)/(white-b);
+                // A clipped sample stays clipped: scaled down it would tint blown highlights.
+                plane[size_t(y)*roi.w+x]=v<.98f?v*gain:v;
             }
         }
         Frame f{plane};

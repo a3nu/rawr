@@ -57,6 +57,11 @@ class MfsrTest {
         assertFalse(wide.mfsrActive(lenses))
         assertEquals(MultiframeMergeAlgorithm.Rexture, wide.withMergeForLens(lenses).multiframeTuning.mergeAlgorithm)
         assertEquals(wide.multiframeTuning.maxFrames, wide.withMergeForLens(lenses).multiframeTuning.maxFrames)
+        // The lens on screen decides, not a saved choice that is missing, stale or behind.
+        for (saved in listOf(null, "gone", "H1x"))
+            assertTrue(values.copy(lastLensId = saved).withMergeForLens(lenses, "2x").mfsrSelected)
+        assertFalse(zoom.withMergeForLens(lenses, "H1x").mfsrSelected)
+        assertTrue(zoom.withMergeForLens(lenses, "").mfsrSelected)
         val off = zoom.copy(experimentalMultiframeEnabled = false)
         assertFalse(off.mfsrActive(lenses))
     }

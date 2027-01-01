@@ -150,6 +150,29 @@ int main() {
     level(1, 0, frame_sr::Support::Single, 1);
     level(6, 5, frame_sr::Support::Single, 1);
 
+    // Auto exposure drifted by 4% between the frames: scaled out, the picture keeps the reference's brightness.
+    auto drifted = plain;
+    for (unsigned i = 1; i < kFrames; ++i) {
+        drifted[i].metadata.exposureTimeNs = 10'400'000;
+        for (std::size_t p = 0; p < drifted[i].raw16.size(); p += 2) {
+            const int code = int(std::lround(64 + (read(drifted[i].raw16, p / 2) - 64) * 1.04));
+            drifted[i].raw16[p] = std::uint8_t(code);
+            drifted[i].raw16[p + 1] = std::uint8_t(code >> 8);
+        }
+    }
+    auto uneven = request;
+    uneven.frames.clear();
+    for (const auto& f : drifted) uneven.frames.push_back(&f);
+    frame_sr::Result even;
+    assert(frame_sr::merge(uneven, even) == frame_sr::Status::Invalid);  // not without its gains
+    uneven.gains.assign(kFrames, 1.0f / 1.04f);
+    uneven.gains[0] = 1.0f;
+    assert(frame_sr::merge(uneven, even) == frame_sr::Status::Ok && even.reference == base.reference);
+    double difference = 0;
+    const std::size_t sites = std::size_t(base.width) * base.height;
+    for (std::size_t i = 0; i < sites; ++i) difference += std::abs(int(read(even.pixels, i)) - int(read(base.pixels, i)));
+    assert(difference / double(sites) < 1.0);
+
     // Nothing readable publishes nothing.
     loaded.load = [](std::size_t) -> const RawSnapshot* { return nullptr; };
     frame_sr::Result failed;

@@ -67,9 +67,12 @@ val SettingsValues.mfsrSelected: Boolean
 fun SettingsValues.mfsrActive(deviceDefaults: List<LensProfile>): Boolean =
     mfsrSelected && lensInUse(deviceDefaults)?.let { mfsrRunsOn(it, effectiveLensProfiles(deviceDefaults), deviceDefaults) } == true
 
-/** The settings a capture runs with: Rexture where MFSR is selected but the lens is not one of its own. */
-fun SettingsValues.withMergeForLens(deviceDefaults: List<LensProfile>): SettingsValues =
-    if (!mfsrSelected || mfsrActive(deviceDefaults)) this
+/**
+ * The settings a capture runs with: Rexture where MFSR is selected but the lens is not one of its own. [shownLensId] is
+ * the lens the viewfinder shows; the saved choice can lag behind it or name a lens that is gone.
+ */
+fun SettingsValues.withMergeForLens(deviceDefaults: List<LensProfile>, shownLensId: String? = lastLensId): SettingsValues =
+    if (!mfsrSelected || copy(lastLensId = shownLensId?.takeIf { it.isNotEmpty() } ?: lastLensId).mfsrActive(deviceDefaults)) this
     else copy(multiframeTuning = multiframeTuning.copy(mergeAlgorithm = MultiframeMergeAlgorithm.Rexture))
 
 /** What the camera reports at the press, for [mfsrAutoFrames]. Unknown values are 0. */
