@@ -17,12 +17,12 @@ internal fun MfsrSettingsGroups(mfsr: MfsrSettings, enabled: Boolean, onChange: 
             selected = mfsr.scale,
             values = MfsrScale.entries,
             label = { it.label },
-            supportingText = "1.5× and 2× enlarge the centre of the frame to about full size. A box in the viewfinder shows the area.",
+            supportingText = "Width and height of the photo compared with the sensor's. The photo always shows the whole view; larger sizes take longer.",
             optionText = {
                 when (it) {
-                    MfsrScale.X1 -> "The whole frame, cleaner and with truer colour detail"
-                    MfsrScale.X15 -> "The centre two thirds of each side"
-                    MfsrScale.X2 -> "The centre half of each side; needs the most frames"
+                    MfsrScale.X1 -> "Same megapixels, cleaner and sharper: 12.5 MP stays 12.5 MP"
+                    MfsrScale.X15 -> "2.25 times the megapixels: 12.5 MP becomes about 28 MP"
+                    MfsrScale.X2 -> "4 times the megapixels: 12.5 MP becomes about 50 MP; needs the most frames"
                 }
             },
             enabled = enabled,

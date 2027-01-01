@@ -3,6 +3,8 @@
 The owner's sign-off changed Stage 21's design: no hand-over to Rexture, own settings, selected lenses only, linear
 DNG. The behaviour is described in [docs/mfsr.md](../../../docs/mfsr.md); this is the evidence.
 
+**Superseded in part:** here 1.5× and 2× still enlarged the centre of the frame; see [Stage 23](STAGE23.md).
+
 ## Weak bursts (synthetic, PSNR in dB against the truth)
 
 `plain` is ordinary enlargement of one frame. One frame is reconstructed as a pair of copies with a doubled noise

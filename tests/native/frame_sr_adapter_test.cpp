@@ -58,12 +58,26 @@ int main() {
     request.scaleX2 = 3;
     request.equivalentMm = 24;
     request.ordinaryBayer = true;
+    request.areaLeft = 1024;
+    request.areaTop = 512;
+    request.areaWidth = request.areaHeight = 1024;
     frame_sr::Result base;
     assert(frame_sr::merge(request, base) == frame_sr::Status::Ok);
-    assert(base.cropWidth == 2728 && base.cropHeight == 1364 && base.width == 4092 && base.height == 2046);
+    // The whole area, larger: never a crop of it.
+    assert(base.cropWidth == 1024 && base.cropHeight == 1024 && base.width == 1536 && base.height == 1536);
+    assert(base.left == 1024 && base.top == 512);
     assert(base.pixels.size() == std::size_t(base.width) * base.height * 2);
 
-    // Loaded one at a time from a buffer with a border, centred in the image area, codes times 16.
+    // Without an area it is the whole frame.
+    auto single = request;
+    single.frames.resize(1);
+    single.scaleX2 = 2;
+    single.areaLeft = single.areaTop = single.areaWidth = single.areaHeight = 0;
+    frame_sr::Result full;
+    assert(frame_sr::merge(single, full) == frame_sr::Status::Ok);
+    assert(full.width == kWidth && full.height == kHeight && full.left == 0 && full.cropWidth == kWidth);
+
+    // Loaded one at a time from a buffer with a border, codes times 16.
     RawSnapshot resident;
     auto loaded = request;
     loaded.frames.clear();
@@ -72,10 +86,8 @@ int main() {
         resident = padded[i];
         return &resident;
     };
-    loaded.areaLeft = kBorderLeft;
-    loaded.areaTop = kBorderTop;
-    loaded.areaWidth = kWidth;
-    loaded.areaHeight = kHeight;
+    loaded.areaLeft += kBorderLeft;
+    loaded.areaTop += kBorderTop;
     loaded.codeScale = 16;
     frame_sr::Result scaled;
     assert(frame_sr::merge(loaded, scaled) == frame_sr::Status::Ok);
@@ -86,13 +98,14 @@ int main() {
 
     // Three colours per pixel: the CFA output is the same reconstruction, one colour per site.
     auto colour = loaded;
-    colour.areaWidth = colour.areaHeight = 1024;
+    colour.areaWidth = colour.areaHeight = 512;
     frame_sr::Result mosaic;
     assert(frame_sr::merge(colour, mosaic) == frame_sr::Status::Ok);
     colour.linearRgb = true;
     frame_sr::Result rgb;
     assert(frame_sr::merge(colour, rgb) == frame_sr::Status::Ok);
-    assert(rgb.support == frame_sr::Support::Full && rgb.usable == kFrames && rgb.cpu);
+    // The CPU takes five frames at this size, one too few for the movement in this burst.
+    assert(rgb.support == frame_sr::Support::Limited && rgb.usable == 5 && rgb.cpu);
     assert(rgb.pixels.size() == mosaic.pixels.size() * 3);
     constexpr unsigned kBggr[4] = {2, 1, 1, 0};
     for (std::size_t y = 0; y < mosaic.height; ++y)
@@ -106,9 +119,9 @@ int main() {
         auto few = request;
         few.frames.clear();
         few.scaleX2 = 4;
-        few.areaLeft = 1024;
-        few.areaTop = 512;
-        few.areaWidth = few.areaHeight = 1024;
+        few.areaLeft = 1280;
+        few.areaTop = 768;
+        few.areaWidth = few.areaHeight = 512;
         few.linearRgb = true;
         few.loadCount = count;
         few.preferred = count - 1;
@@ -131,7 +144,7 @@ int main() {
             }
         assert(error < 0.002 * spread);
     };
-    level(6, 0, frame_sr::Support::Limited, 6);  // 2x needs eight
+    level(6, 0, frame_sr::Support::Limited, 4);  // the CPU takes four at 2x
     level(4, 1, frame_sr::Support::Few, 3);
     level(2, 0, frame_sr::Support::Few, 2);
     level(1, 0, frame_sr::Support::Single, 1);

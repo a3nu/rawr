@@ -23,10 +23,8 @@ bool stopped(const Request& r) {
 double now(){
     return std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
-// The 12.5 MP class includes 4096 x 3072 readouts.
-constexpr int64_t maxOutputPixels=12'600'000;
-// The CPU needs seconds per frame at this size: it takes the frames nearest the reference.
-constexpr size_t maxCpuFrames=8;
+// The CPU needs seconds per frame and 12 MP of output: it takes the frames nearest the reference.
+constexpr size_t maxCpuFrames(Scale scale){return scale==Scale::Native?8:scale==Scale::OneAndHalf?5:4;}
 constexpr float softSharpness=.7f;
 constexpr size_t minStrictFrames=8;
 
@@ -96,12 +94,10 @@ Status run(const Request& r,Result& result) {
             if((areaLeft|areaTop)&1 || areaWidth>width || areaLeft>width-areaWidth ||
                areaHeight>height || areaTop>height-areaHeight ||
                areaWidth<256 || areaHeight<256)return Status::Invalid;
-            // Native-sized output with a centred zoom crop. Keep the sensor origin even and
-            // each output dimension even.
-            const auto dim=[&](unsigned n){return (n*2/r.scaleX2)/4*4;};
-            roi={int(dim(areaWidth)),int(dim(areaHeight))};
+            // The whole image area, enlarged. Multiples of four keep the sensor origin and every
+            // output size even.
+            roi={int(areaWidth/4*4),int(areaHeight/4*4)};
             size=outputSize(roi,scale);
-            if(int64_t(size.w)*size.h>maxOutputPixels)return Status::Invalid;
             out.width=size.w; out.height=size.h;
             out.left=areaLeft+(areaWidth-roi.w)/4*2; out.top=areaTop+(areaHeight-roi.h)/4*2;
             out.cropWidth=roi.w; out.cropHeight=roi.h;
@@ -205,24 +201,24 @@ Status run(const Request& r,Result& result) {
     if(r.useGles){
         const bool direct=(r.glesVariant&kFreezeCfaOutput)!=0;
         if(direct && r.linearRgb)return Status::Invalid;
-        std::vector<std::array<float,4>> rgb;
         std::vector<float> mosaic;
+        const auto take=[&](int x,int y,int w,int h,const std::array<float,4>* tile){
+            for(int j=0;j<h;++j)for(int i=0;i<w;++i)if(!store(x+i,y+j,tile[size_t(j)*w+i]))return false;
+            return true;
+        };
         bool drawn=false;
         // Out of memory here must not lose the photo: the CPU path needs far less.
         try{
             Freeze device(r.glesVariant);
             drawn=direct ? device.renderCfa(roi,phase,scale,aligned,mosaic,r.cancel,r.glesStats)
-                         : device.render(roi,phase,scale,aligned,rgb,r.cancel,r.glesStats);
+                         : device.renderTiles(roi,phase,scale,aligned,take,r.cancel,r.glesStats);
         }catch(const std::bad_alloc&){}
         if(stopped(r))return Status::Cancelled;
         const double rendered=now();
-        for(int y=0;drawn && y<size.h;++y)
+        for(int y=0;direct && drawn && y<size.h;++y)
             for(int x=0;drawn && x<size.w;++x){
-                const size_t p=size_t(y)*size.w+x;
-                if(direct){
-                    const float v=mosaic[p];
-                    drawn=store(x,y,std::array<float,3>{v,v,v});
-                }else drawn=store(x,y,rgb[p]);
+                const float v=mosaic[size_t(y)*size.w+x];
+                drawn=store(x,y,std::array<float,3>{v,v,v});
             }
         if(drawn){
             out.renderMs=float(rendered-registered);
@@ -234,13 +230,13 @@ Status run(const Request& r,Result& result) {
 #endif
     if(r.useGles && r.beforeCpu)r.beforeCpu();
     out.cpu=true;
-    if(kept>maxCpuFrames){
+    if(const size_t most=maxCpuFrames(scale);kept>most){
         std::vector<size_t> order;
         for(size_t i=0;i<aligned.frames.size();++i)if(aligned.frames[i].quality>0 && i!=aligned.anchor)order.push_back(i);
         const auto distance=[&](size_t i){return i>aligned.anchor?i-aligned.anchor:aligned.anchor-i;};
         std::stable_sort(order.begin(),order.end(),[&](size_t a,size_t b){return distance(a)<distance(b);});
-        for(size_t i=maxCpuFrames-1;i<order.size();++i)aligned.frames[order[i]].quality=0;
-        out.usable=maxCpuFrames;
+        for(size_t i=most-1;i<order.size();++i)aligned.frames[order[i]].quality=0;
+        out.usable=unsigned(most);
         if(scale!=Scale::Native && assess(aligned,scale).scale!=scale)out.support=Support::Limited;
     }
     // Ignored frames still cost the kernel time: keep only what it uses.

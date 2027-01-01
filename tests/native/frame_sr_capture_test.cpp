@@ -12,6 +12,7 @@ using namespace rawrcam::capture::multiframe;
 namespace {
 FrameSrOptions seen;
 bool succeed = true;
+FrameSrEngine finished = FrameSrEngine::Gpu;
 std::vector<std::string> markers;
 std::string marker;
 
@@ -36,8 +37,13 @@ bool rawrcam::capture::multiframe::mergeFrameSr(FrozenBurst&, std::uint32_t, con
         options.entering(FrameSrEngine(e));
         markers.push_back(content());
     }
-    result.engine = FrameSrEngine::Base;
+    result.engine = finished;
     result.note = "A note";
+    result.frame = std::make_shared<rawrcam::imaging::RawSnapshot>();
+    result.frame->width = 6144;
+    result.frame->height = 4608;
+    result.cropWidth = 4096;
+    result.cropHeight = 3072;
     result.frames = 12;
     result.usable = 3;
     if (!succeed) reason = "unreadable";
@@ -59,8 +65,14 @@ int main() {
     assert(runFrameSrCapture(burst, 0, tuning, 123, marker, result, reason));
     assert(seen.scaleX2 == 3 && seen.strict && seen.memAvailableBytes == 123 && seen.engine == FrameSrEngine::Gpu);
     assert((markers == std::vector<std::string>{"gpu", "cpu", "base"}));
-    assert(!std::filesystem::exists(marker) && result.zoom100 == 150);
+    assert(!std::filesystem::exists(marker) && result.scale == 1.5f);
     assert(result.section.find("A note") != std::string::npos && result.section.find("3 used of 12") != std::string::npos);
+    assert(result.section.find("6144x4608, from 4096x3072") != std::string::npos);
+
+    // The last resort is the base frame at its own size.
+    finished = FrameSrEngine::Base;
+    assert(runFrameSrCapture(burst, 0, tuning, 0, marker, result, reason) && result.scale == 1.0f);
+    finished = FrameSrEngine::Gpu;
 
     // The process died in the GPU, then in the CPU, then in the last resort. An unknown marker counts as the GPU.
     const std::pair<const char*, FrameSrEngine> next[] = {{"gpu", FrameSrEngine::Cpu},
@@ -74,9 +86,9 @@ int main() {
         assert(!std::filesystem::exists(marker));
     }
 
-    // A capture of the first MFSR build has no scale: nothing is cropped.
+    // A capture of the first MFSR build has no scale: it stays at the sensor's size.
     tuning.mfsrScaleX2 = 0;
-    assert(runFrameSrCapture(burst, 0, tuning, 0, marker, result, reason) && seen.scaleX2 == 2 && result.zoom100 == 100);
+    assert(runFrameSrCapture(burst, 0, tuning, 0, marker, result, reason) && seen.scaleX2 == 2 && result.scale == 1.0f);
 
     succeed = false;
     assert(!runFrameSrCapture(burst, 0, tuning, 0, marker, result, reason) && reason == "unreadable");

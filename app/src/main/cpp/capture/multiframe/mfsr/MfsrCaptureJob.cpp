@@ -1,6 +1,5 @@
 #include "capture/multiframe/mfsr/MfsrCaptureJob.h"
 #include "capture/CalibratedCaptureDefects.h"
-#include "capture/multiframe/frame_sr/FrameSrGeometry.h"
 #include "capture/multiframe/frame_sr/FrameSrCapture.h"
 #include "capture/multiframe/MemAvailable.h"
 #include "diagnostics/timing/CaptureStageTimer.h"
@@ -773,7 +772,7 @@ void MfsrCaptureJob::runStages(Published& published) {
         frame->requestId = requestId;
         const bool reconstructed = sr.merge.engine != FrameSrEngine::Base;
         tuningView.mfsr = true;
-        tuningView.outputScale = reconstructed ? float(sr.zoom100) / 100.0f : 1.0f;
+        tuningView.outputScale = sr.scale;
         outputInfo.noiseProfile = reconstructed ? "Measured from the output" : "Camera";
         // The JPEG develops from a mosaic: made first, as the DNG writer may still hold the frame.
         std::shared_ptr<rawrcam::imaging::RawSnapshot> jpegFrame;
@@ -785,10 +784,8 @@ void MfsrCaptureJob::runStages(Published& published) {
                 jpegPublished = true;
             }
         if (mergedRequested) try {
-                mergedDng.reconstructedGeometry = false;  // the frame's own geometry describes the crop
+                mergedDng.reconstructedGeometry = false;  // the frame's own geometry describes its size
                 mergedDng.measureNoiseProfile = reconstructed;
-                mergedDng.compositionFactor100 =
-                    rawrcam::frame_sr::remainingFactor(mergedDng.compositionFactor100, sr.zoom100);
                 const std::string filmBlock = (work->filmEnabled && !mergedJpeg.output.filmDescription.empty())
                                                   ? mergedJpeg.output.filmDescription
                                                   : "";
@@ -811,8 +808,6 @@ void MfsrCaptureJob::runStages(Published& published) {
                 mergedPublished = true;
             }
         if (jpegFrame) try {
-                mergedJpeg.output.compositionFactor100 =
-                    rawrcam::frame_sr::remainingFactor(mergedJpeg.output.compositionFactor100, sr.zoom100);
                 MergedJpegLabels labels;
                 labels.demosaic = "single-frame demosaic on the MFSR output";
                 labels.input = "MFSR";

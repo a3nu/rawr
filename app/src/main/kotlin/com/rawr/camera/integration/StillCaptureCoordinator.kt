@@ -237,8 +237,6 @@ class StillCaptureCoordinator(
             com.rawr.camera.settings.model.HotPixelCorrection.Off)
             runCatching { HotPixelCalibration.device(application) }.getOrNull() else null
         val multiframe = multiframeFrames >= 2
-        // A single photo in MFSR's place keeps the framing its scale promised.
-        val scaleFactor100 = if (current.mfsrSelected) current.mfsr.scale.factor100 else 100
         val namedFrames = multiframeFrames
         val bracketFrames = if (multiframe) preview.preparedBracketFrameCount() else 0
         if (current.experimentalMultiframeEnabled && !multiframe) {
@@ -409,8 +407,8 @@ class StillCaptureCoordinator(
                     wallClockMillis = now,
                     gps = input.gps,
                     level = input.level,
-                    compositionFactor100 = maxOf(input.compositionFactor100, scaleFactor100),
-                    jpegCompositionFactor100 = maxOf(if (input.settings.jpegCompositionCrop) input.compositionFactor100 else 100, scaleFactor100),
+                    compositionFactor100 = input.compositionFactor100,
+                    jpegCompositionFactor100 = if (input.settings.jpegCompositionCrop) input.compositionFactor100 else 100,
                     aspectNum = input.photoAspect.num,
                     aspectDen = input.photoAspect.den,
                     jpegAspectNum = if (input.settings.jpegCompositionCrop) input.photoAspect.num else 0,

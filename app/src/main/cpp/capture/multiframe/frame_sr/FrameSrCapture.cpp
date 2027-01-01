@@ -11,9 +11,9 @@ const char* engineName(FrameSrEngine engine) {
     return engine == FrameSrEngine::Gpu ? "gpu" : engine == FrameSrEngine::Cpu ? "cpu" : "base";
 }
 
-std::string describe(const FrameSrMergeResult& r, int zoom100, bool strict) {
+std::string describe(const FrameSrMergeResult& r, bool strict) {
     std::ostringstream out;
-    out << std::fixed << std::setprecision(1) << "\nMFSR:\n- Scale: " << float(zoom100) / 100.0f << "x, from "
+    out << std::fixed << std::setprecision(1) << "\nMFSR:\n- Size: " << r.frame->width << 'x' << r.frame->height << ", from "
         << r.cropWidth << 'x' << r.cropHeight << " sensor pixels\n- Frames: " << r.usable << " used of " << r.frames
         << " read, reference " << r.referenceIndex + 1 << (strict ? ", strict selection" : "") << '\n';
     if (!r.note.empty()) out << "- " << r.note << '\n';
@@ -49,8 +49,8 @@ bool runFrameSrCapture(FrozenBurst& burst, std::uint32_t cfa, const MultiframeTu
     std::error_code ignored;
     std::filesystem::remove(markerPath, ignored);
     if (!ok) return false;
-    result.zoom100 = int(options.scaleX2) * 50;
-    result.section = describe(result.merge, result.zoom100, options.strict);
+    result.scale = result.merge.engine == FrameSrEngine::Base ? 1.0f : float(options.scaleX2) / 2.0f;
+    result.section = describe(result.merge, options.strict);
     return true;
 }
 

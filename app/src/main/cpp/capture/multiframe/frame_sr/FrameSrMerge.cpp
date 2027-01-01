@@ -26,9 +26,10 @@ namespace {
 // kFreezeCompactTap | kFreezeAsyncReadback: the variant measured on both test phones
 // (native/multiframe/merge_mfsr/STAGE20.md) less its CFA-only readback, as the DNG keeps all three colours.
 constexpr unsigned kGlesVariant = 20;
-// Working set per input frame and crop pixel (float plane plus registration), and what does not grow with the burst.
+// Working set per input frame and sensor pixel (float plane plus registration), per output pixel (three 16-bit
+// colours), and what does not grow with the burst.
 constexpr std::uint64_t kBytesPerFramePixel = 6;
-constexpr std::uint64_t kBytesPerOutputPixel = 24;
+constexpr std::uint64_t kBytesPerOutputPixel = 6;
 constexpr std::uint64_t kFixedBytes = 256ull << 20;
 constexpr std::uint64_t kMaxBytes = 2560ull << 20;
 
@@ -254,12 +255,12 @@ bool reconstruct(FrozenBurst& burst, FrameReader& reader, const Source& source, 
     return true;
 }
 
-// The reference frame alone, cropped to the framing the reconstruction would have had, in sensor codes.
-bool cropBase(FrozenBurst& burst, FrameReader& reader, unsigned scaleX2, FrameSrMergeResult& result) {
+// The reference frame alone: the same view at the sensor's own size, in sensor codes.
+bool keepBase(FrozenBurst& burst, FrameReader& reader, FrameSrMergeResult& result) {
     const auto* raw = reader.read(burst.referenceIndex);
     if (!raw) return false;
     const Source source = sourceOf(*raw);
-    const auto crop = frame_sr::centredCrop(source.area, scaleX2);
+    const auto crop = source.area;
     auto frame = std::make_shared<imaging::RawSnapshot>();
     frame->width = crop.width;
     frame->height = crop.height;
@@ -272,7 +273,7 @@ bool cropBase(FrozenBurst& burst, FrameReader& reader, unsigned scaleX2, FrameSr
     describe(*frame, burst, burst.referenceIndex, source, crop);
     result.frame = std::move(frame);
     result.engine = FrameSrEngine::Base;
-    result.note = "The reconstruction failed: this is the base frame, cropped to the same framing";
+    result.note = "The reconstruction failed: this is the base frame at its normal size";
     result.frames = result.usable = 1;
     result.referenceIndex = burst.referenceIndex;
     result.cropWidth = crop.width;
@@ -309,7 +310,7 @@ bool run(FrozenBurst& burst, std::uint32_t cfa, const FrameSrOptions& options, F
     }
     if (!done) {
         if (options.entering) options.entering(FrameSrEngine::Base);
-        if (!cropBase(burst, reader, options.scaleX2, result)) {
+        if (!keepBase(burst, reader, result)) {
             reason = "could not read the saved frames";
             return false;
         }
@@ -332,10 +333,10 @@ std::uint32_t frameSrFrameLimit(std::uint32_t rawWidth, std::uint32_t rawHeight,
                                 std::uint64_t memAvailableBytes) noexcept {
     const std::uint64_t pixels = std::uint64_t(rawWidth) * rawHeight;
     if (!pixels || scaleX2 < 2) return 1;
-    const std::uint64_t cropPixels = std::max<std::uint64_t>(pixels * 4 / (std::uint64_t(scaleX2) * scaleX2), 1);
-    const std::uint64_t fixed = kFixedBytes + pixels * kBytesPerOutputPixel;
+    const std::uint64_t outputPixels = pixels * scaleX2 * scaleX2 / 4;
+    const std::uint64_t fixed = kFixedBytes + outputPixels * kBytesPerOutputPixel;
     const std::uint64_t budget = std::min(kMaxBytes, memAvailableBytes ? memAvailableBytes / 2 : kMaxBytes / 2);
-    const std::uint64_t fit = budget > fixed ? (budget - fixed) / (cropPixels * kBytesPerFramePixel) : 0;
+    const std::uint64_t fit = budget > fixed ? (budget - fixed) / (pixels * kBytesPerFramePixel) : 0;
     return std::uint32_t(std::clamp<std::uint64_t>(fit, 1, 30));
 }
 

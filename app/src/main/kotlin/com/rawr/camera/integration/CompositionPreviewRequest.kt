@@ -1,9 +1,7 @@
 package com.rawr.camera.integration
 
 import com.rawr.camera.model.CaptureUiState
-import com.rawr.camera.model.MfsrQuickState
 import com.rawr.camera.model.compositionFraming
-import com.rawr.camera.model.within
 import com.rawr.camera.settings.model.CompositionCrop
 import com.rawr.camera.settings.model.CompositionViewfinderMode
 
@@ -13,9 +11,9 @@ internal data class CompositionPreviewRequest(
 )
 
 internal fun compositionPreviewRequest(mode: CompositionViewfinderMode, state: CaptureUiState,
-                                       config: CompositionCrop?, mfsr: MfsrQuickState? = null): CompositionPreviewRequest {
+                                       config: CompositionCrop?): CompositionPreviewRequest {
     if (mode != CompositionViewfinderMode.EVF) return CompositionPreviewRequest()
-    val framing = state.compositionFraming(state.selectedLensId, config).within(mfsr?.factor100(state) ?: 100)
+    val framing = state.compositionFraming(state.selectedLensId, config)
     if (!framing.isActive) return CompositionPreviewRequest()
     return CompositionPreviewRequest(true, framing.aspect.num, framing.aspect.den, framing.factor100)
 }

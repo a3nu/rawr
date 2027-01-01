@@ -9,7 +9,7 @@
 namespace rawr::mfsr { struct FreezeStats; }
 namespace rawrcam::frame_sr {
 enum class Status { Ok, Invalid, Cancelled, Failed };
-// What the burst gave the reconstruction. Every level fills the same frame at the same scale.
+// What the burst gave the reconstruction. Every level gives the whole view at the same size.
 enum class Support {
     Full,     // enough frames and sub-pixel movement for the scale
     Limited,  // four or more frames, but too little movement for all of the scale's detail
@@ -24,12 +24,12 @@ struct Request {
     std::function<const imaging::RawSnapshot*(std::size_t)> load;
     std::size_t loadCount = 0;
     std::size_t preferred = 0; // reference to use when it is usable
-    // Image area inside the frame; the crop is centred in it. Zero size is the whole frame.
+    // Image area inside the frame, all of which is reconstructed. Zero size is the whole frame.
     unsigned areaLeft = 0, areaTop = 0, areaWidth = 0, areaHeight = 0;
     // Output codes are sensor codes times this; scale black and white by it too.
     float codeScale = 1.0f;
     unsigned cfa = 0;
-    unsigned scaleX2 = 4; // 2, 3, 4 correspond to 1x, 1.5x, 2x
+    unsigned scaleX2 = 4; // 2, 3, 4: output 1x, 1.5x, 2x the image area's width and height
     float equivalentMm = 0;
     bool ordinaryBayer = false;
     bool linearRgb = false; // three colours per pixel instead of the CFA's one
@@ -43,12 +43,13 @@ struct Request {
     rawr::mfsr::FreezeStats* glesStats = nullptr; // optional, filled on success
 };
 struct Result {
-    unsigned width{}, height{}, left{}, top{}, cropWidth{}, cropHeight{};
+    unsigned width{}, height{};
+    unsigned left{}, top{}, cropWidth{}, cropHeight{}; // sensor pixels covered
     unsigned usable{}, reference{}; // reference: an index into the request's frames
     Support support = Support::Full;
     bool cpu = false; // reconstructed without the GPU
     float coverage{};
-    // Wall time per phase. The CPU path reports conversion inside renderMs.
+    // Wall time per phase. Conversion is inside renderMs, except with kFreezeCfaOutput.
     float prepareMs{}, alignMs{}, renderMs{}, convertMs{};
     // 16-bit codes, sensor black/white times Request::codeScale. The reference's CFA, or with
     // linearRgb R, G, B per pixel, where green's black is the mean of the two green sites.

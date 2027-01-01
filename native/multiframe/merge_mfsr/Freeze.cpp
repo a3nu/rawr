@@ -18,6 +18,8 @@ namespace {
 constexpr unsigned ssbo=0x90D2, dynamicCopy=0x88EA, storageBarrier=0x2000, updateBarrier=0x0200;
 constexpr unsigned fenceDone=0x9117, alreadySignaled=0x911A, conditionSatisfied=0x911C, flushCommands=1;
 constexpr uint32_t noSupport=0xffffffffu;
+// Twice the largest eligible input in each direction.
+constexpr int64_t maxOutputPixels=64'000'000;
 const char* source=
 #include "Freeze.glsl.inc"
 ;
@@ -107,14 +109,14 @@ struct Buffers {
 };
 }
 template<class T>
-bool Freeze::run(Size s,Bayer phase,Scale scale,const Alignment& a,std::vector<T>& output,
+bool Freeze::run(Size s,Bayer phase,Scale scale,const Alignment& a,const Sink<T>& sink,
                  const std::atomic<bool>* cancel,FreezeStats* stats) try {
     constexpr bool cfa=std::is_same_v<T,float>;
     static_assert(sizeof(T)==(cfa?4:16));
     const double start=now();
     auto out=outputSize(s,scale);
     auto n=a.frames.size();
-    if(!program || cfa!=bool(variant_&kFreezeCfaOutput) || !out.w || int64_t(out.w)*out.h>12600000 ||
+    if(!program || cfa!=bool(variant_&kFreezeCfaOutput) || !out.w || int64_t(out.w)*out.h>maxOutputPixels ||
        unsigned(phase)>3 || n<minFrames || n>maxFrames || a.anchor>=n || glGetError())return false;
     std::vector<Meta> meta(n);
     std::vector<float> input;
@@ -136,10 +138,10 @@ bool Freeze::run(Size s,Bayer phase,Scale scale,const Alignment& a,std::vector<T
         }
     }
     const size_t prefix=input.size();
-    std::vector<T> candidate(size_t(out.w)*out.h);
     const bool async=variant_&kFreezeAsyncReadback;
     const int depth=async?3:1;
     const int tileW=(variant_&kFreezeSmallTiles)?64:128, tileH=(variant_&kFreezeSmallTiles)?32:64;
+    std::vector<T> tile(size_t(tileW)*tileH);
     const size_t tapStride=(variant_&kFreezeMixedTap)?48:(variant_&kFreezeCompactTap)?64:80;
     FreezeStats local{};
     local.compileMs=compileMs;
@@ -154,7 +156,7 @@ bool Freeze::run(Size s,Bayer phase,Scale scale,const Alignment& a,std::vector<T
     glGenBuffers(1,&buffers.taps);
     glUseProgram(program);
     glUniform4i(0,s.w,s.h,out.w,out.h);
-    // Wait for a tile, then copy it into the private candidate.
+    // Wait for a tile, check it and hand it over. Mapped memory can be slow to read: copy it once.
     auto retrieve=[&](Slot& slot){
         double t=now();
         if(slot.fence){
@@ -171,16 +173,26 @@ bool Freeze::run(Size s,Bayer phase,Scale scale,const Alignment& a,std::vector<T
         double ready=now();
         local.waitMs+=ready-t;
         glBindBuffer(ssbo,slot.output);
-        const size_t row=size_t(slot.w)*sizeof(T), bytes=row*slot.h;
+        const size_t count=size_t(slot.w)*slot.h, bytes=count*sizeof(T);
         auto ptr=static_cast<const char*>(glMapBufferRange(ssbo,0,bytes,1));
         if(!ptr)return false;
-        for(int j=0;j<slot.h;j++)
-            std::memcpy(candidate.data()+size_t(slot.y+j)*out.w+slot.x,ptr+j*row,row);
+        std::memcpy(tile.data(),ptr,bytes);
         if(!glUnmapBuffer(ssbo) || glGetError())return false;
         slot.busy=false;
         local.readbackBytes+=bytes;
-        local.readbackMs+=now()-ready;
-        return true;
+        double checking=now();
+        local.readbackMs+=checking-ready;
+        for(size_t i=0;i<count;i++){
+            const auto& p=tile[i];
+            if constexpr(cfa){
+                if(std::bit_cast<uint32_t>(p)==noSupport || !std::isfinite(p))return false;
+            } else {
+                if(!(p[3]>0) || !std::all_of(p.begin(),p.end(),[](float v){return std::isfinite(v);}))return false;
+            }
+        }
+        const bool taken=sink(slot.x,slot.y,slot.w,slot.h,tile.data());
+        local.checkMs+=now()-checking;
+        return taken;
     };
     size_t next=0;
     for(int y=0;y<out.h;y+=tileH)for(int x=0;x<out.w;x+=tileW){
@@ -242,27 +254,37 @@ bool Freeze::run(Size s,Bayer phase,Scale scale,const Alignment& a,std::vector<T
         if(cancel && cancel->load(std::memory_order_relaxed))return false;
         if(slot.busy && !retrieve(slot))return false;
     }
-    double checking=now();
-    for(auto& p:candidate){
-        if constexpr(cfa){
-            if(std::bit_cast<uint32_t>(p)==noSupport || !std::isfinite(p))return false;
-        } else {
-            if(!(p[3]>0) || !std::all_of(p.begin(),p.end(),[](float v){return std::isfinite(v);}))return false;
-        }
-    }
-    output.swap(candidate);
-    local.checkMs=now()-checking;
     local.totalMs=now()-start;
     if(stats)*stats=local;
     return true;
 } catch(...){return false;}
 
+// The whole output in one piece; nothing is published on failure.
+template<class T>
+bool Freeze::whole(Size s,Bayer phase,Scale scale,const Alignment& a,std::vector<T>& output,
+                   const std::atomic<bool>* cancel,FreezeStats* stats) try {
+    const auto out=outputSize(s,scale);
+    if(!out.w || int64_t(out.w)*out.h>maxOutputPixels)return false;
+    std::vector<T> candidate(size_t(out.w)*out.h);
+    const auto copy=[&](int x,int y,int w,int h,const T* tile){
+        for(int j=0;j<h;j++)std::copy_n(tile+size_t(j)*w,w,candidate.data()+size_t(y+j)*out.w+x);
+        return true;
+    };
+    if(!run<T>(s,phase,scale,a,copy,cancel,stats))return false;
+    output.swap(candidate);
+    return true;
+} catch(...){return false;}
+
 bool Freeze::render(Size s,Bayer phase,Scale scale,const Alignment& a,std::vector<std::array<float,4>>& output,
                     const std::atomic<bool>* cancel,FreezeStats* stats) {
-    return run(s,phase,scale,a,output,cancel,stats);
+    return whole(s,phase,scale,a,output,cancel,stats);
+}
+bool Freeze::renderTiles(Size s,Bayer phase,Scale scale,const Alignment& a,const Sink<std::array<float,4>>& sink,
+                         const std::atomic<bool>* cancel,FreezeStats* stats) {
+    return sink && run<std::array<float,4>>(s,phase,scale,a,sink,cancel,stats);
 }
 bool Freeze::renderCfa(Size s,Bayer phase,Scale scale,const Alignment& a,std::vector<float>& output,
                        const std::atomic<bool>* cancel,FreezeStats* stats) {
-    return run(s,phase,scale,a,output,cancel,stats);
+    return whole(s,phase,scale,a,output,cancel,stats);
 }
 }

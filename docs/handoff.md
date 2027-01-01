@@ -12,7 +12,8 @@ belongs in Git and [CHANGELOG.md](../CHANGELOG.md).
 
 ## MFSR (experimental, in the app)
 
-Branch `claude/relaxed-brahmagupta-xdacuo` carries the MFSR work through Stage 22; see [mfsr.md](mfsr.md). It is a
+Branch `claude/relaxed-brahmagupta-xdacuo` carries the MFSR work through Stage 23; see [mfsr.md](mfsr.md). It
+keeps the lens's whole view: 12.5 MP frames become 12.5, 28 or 50 MP at 1×, 1.5× or 2×, never a crop. It is a
 merge of its own with its own settings, runs only on marked lenses, never hands over to Rexture and writes linear
 DNGs. The owner signed this design off. **No real photograph has gone through it on a phone.** Next: that test, then
 quad data for the Oppo in-sensor zoom lenses, and the 0.4.0 bump once the photographs look right.
@@ -21,7 +22,7 @@ Cloud build notes: the SDK hosts are allowed in the owner's Default environment.
 `https://maven-central.storage-download.googleapis.com/maven2/` through a `-I` init script outside the repository
 worked. The app build also needs a JDK 17 toolchain. Robolectric fetches from Maven Central too: set the test system
 properties `robolectric.dependency.repo.url` and `robolectric.dependency.repo.id` in the same init script. Host tests
-need `libvulkan-dev` and `glslc`.
+need `libvulkan-dev` and `glslc`. If Vulkan tests stop with an illegal instruction, set `MESA_SHADER_CACHE_DISABLE=true`.
 
 ## Phone checks not yet reported
 

@@ -8,20 +8,6 @@ using namespace rawrcam;
 using namespace rawrcam::frame_sr;
 
 namespace {
-void framing() {
-    // The tighter of the scale's crop and the framelines wins; neither is counted twice.
-    assert(remainingFactor(100, 150) == 100 && remainingFactor(150, 150) == 100 && remainingFactor(120, 200) == 100);
-    assert(remainingFactor(180, 150) == 120 && remainingFactor(140, 100) == 140);
-    // 1.55x over 1.5x would leave 1.03x, which no crop expresses.
-    assert(remainingFactor(155, 150) == 100);
-    // No request or an unknown factor is the whole output.
-    assert(remainingFactor(0, 150) == 100);
-    const Area crop = centredCrop({8, 4, 4080, 3060}, 3);
-    assert(crop.width == 2720 && crop.height == 2040 && crop.left == 8 + 680 && crop.top == 4 + 510);
-    const Area whole = centredCrop({0, 0, 4096, 3072}, 2);
-    assert(whole.left == 0 && whole.top == 0 && whole.width == 4096 && whole.height == 3072);
-}
-
 void area() {
     metadata::SensorGeometry g{};
     g.pixelArrayWidth = 4096;
@@ -81,11 +67,16 @@ void context() {
         assert(std::fabs(after[0] - ((before[0] - crop.left + 0.5) * 2 - 0.5)) < 1e-6);
         assert(std::fabs(after[1] - ((before[1] - crop.top + 0.5) * 2 - 0.5)) < 1e-6);
     }
+
+    // The whole view at twice the size is the same lens on the same sensor.
+    const auto whole = croppedContext(camera, 4096, 3072, {0, 0, 4096, 3072}, 8192, 6144);
+    assert(whole->sensorPhysicalSizeMm[0] == 10.0f && whole->sensorPhysicalSizeMm[1] == 7.5f);
+    assert(whole->geometry.pixelArrayWidth == 8192 && whole->geometry.activeArray.bottom == 6144);
+    assert(std::fabs(whole->lensIntrinsicCalibration[0] - 6000.0f) < 1e-2f);
 }
 }  // namespace
 
 int main() {
-    framing();
     area();
     shading();
     context();

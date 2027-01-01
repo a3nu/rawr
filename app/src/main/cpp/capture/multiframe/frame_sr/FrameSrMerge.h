@@ -1,8 +1,8 @@
 #pragma once
 
 // MFSR on a journaled burst: reads one RAW16 frame at a time, reconstructs on a private GLES 3.1 context and returns one
-// linear RGB frame with matching metadata. It adapts instead of declining: fewer frames when memory is short, the CPU
-// when the GPU fails, and as a last resort the reference frame cropped to the same framing.
+// linear RGB frame of the whole view, at 1, 1.5 or 2 times the width and height, with matching metadata. It adapts instead of declining: fewer frames when memory is short, the CPU
+// when the GPU fails, and as a last resort the reference frame as it is, at its own size.
 
 #include <cstdint>
 #include <functional>
@@ -27,8 +27,8 @@ struct FrameSrOptions {
 };
 
 struct FrameSrMergeResult {
-    // Linear RGB in codes widened to 16 bits, or for FrameSrEngine::Base the cropped sensor mosaic in its own codes.
-    // Geometry, shading map and lens calibration follow the crop.
+    // Linear RGB in codes widened to 16 bits, or for FrameSrEngine::Base the sensor mosaic in its own codes.
+    // Geometry, shading map and lens calibration follow the new size.
     std::shared_ptr<imaging::RawSnapshot> frame;
     FrameSrEngine engine = FrameSrEngine::Gpu;
     std::string note;          // what limited the result, for the photo's description; empty when nothing did

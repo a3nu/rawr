@@ -10,13 +10,11 @@ import kotlin.math.max
 enum class MfsrScale(val scaleX2: Int, val label: String) {
     X1(2, "1×"),
     X15(3, "1.5×"),
-    X2(4, "2×");
-
-    /** The part of the frame the photo shows, as a composition factor; 100 is all of it. */
-    val factor100: Int get() = scaleX2 * 50
+    X2(4, "2×")
 }
 
 data class MfsrSettings(
+    /** Output width and height over the sensor's. The photo always shows the lens's whole view. */
     val scale: MfsrScale = MfsrScale.X15,
     /** The app picks the frame count for the scene ([mfsrAutoFrames]). */
     val autoFrames: Boolean = true,
@@ -84,7 +82,7 @@ data class MfsrScene(
     val memoryFrames: Int = MAX_BURST_FRAMES
 )
 
-/** Noise the merged photo aims for at mid grey; cleaner than this is not visible in the 12 MP output. */
+/** Noise the merged photo aims for at mid grey; cleaner than this is hardly visible. */
 private const val TARGET_SIGMA = 0.003f
 
 /** Below this movement (pixels per frame) more frames are needed to cover the positions between pixels. */

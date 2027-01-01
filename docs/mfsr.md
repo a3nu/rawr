@@ -4,7 +4,7 @@ The durable record of the MFSR work: goal, constraints, where the code is and wh
 the detail are in [native/multiframe/merge_mfsr](../native/multiframe/merge_mfsr/).
 
 **In the app as a merge of its own** (Multiframe → Merge Algorithm → MFSR,
-[Stage 22](../native/multiframe/merge_mfsr/STAGE22.md)). It has not taken a real photograph on a phone yet; see
+[Stage 22](../native/multiframe/merge_mfsr/STAGE22.md), [Stage 23](../native/multiframe/merge_mfsr/STAGE23.md)). It has not taken a real photograph on a phone yet; see
 [Next](#next).
 
 ## Goal and constraints (from the owner)
@@ -12,8 +12,11 @@ the detail are in [native/multiframe/merge_mfsr](../native/multiframe/merge_mfsr
 - Real photographic detail and lower noise, first for static handheld scenes and text. No learned models and no
   generated detail. Prefer rejecting a frame to inventing detail.
 - Keep the base DNG, colour, geometry, crop, calibration and the existing HDR+ Quality and Rexture paths unchanged.
-- Ordinary Bayer, 8 to 16 MP input, at most 12.5 MP output. 1×, 1.5× and 2× are centred field-of-view choices with
-  output near native dimensions. Sensors above 12.5 MP that are otherwise eligible still need a sizing rule.
+- **The photo always shows the lens's whole view.** From 12 or 12.5 MP frames, 1× gives the same megapixels with more
+  detail and less noise; 1.5× and 2× multiply the width and height, so 12.5 MP becomes about 28 or 50 MP. MFSR never
+  crops or zooms. (The first versions, following the handoff notes, enlarged the centre to 12.5 MP. The owner
+  corrected that on 1 January 2027.)
+- Ordinary Bayer, 8 to 16 MP input.
 - Only on in-sensor zoom lenses, and on lenses with no 48/50 MP output in the app.
 - With MFSR selected on such a lens it never hands over to Rexture: it adapts and always gives a usable photo.
 - Below about 6 GB total working memory including camera and GPU. No root.
@@ -23,7 +26,6 @@ the detail are in [native/multiframe/merge_mfsr](../native/multiframe/merge_mfsr
 - Menu: Multiframe → Merge Algorithm → MFSR, default 1.5×, frame count automatic by default (12 when chosen by hand).
   The merged DNG is linear, three colours per pixel; its size is not a concern. Freeze uses the reference frame for
   moving areas; Blur and Remove are research modes.
-- Above 12.5 MP: the output cap is 12.6 MP, so that 4096 × 3072 readouts count as the 12.5 MP class.
 
 ## In the app
 
@@ -31,17 +33,17 @@ the detail are in [native/multiframe/merge_mfsr](../native/multiframe/merge_mfsr
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| Scale | 1.5× | 1×, 1.5× or 2×; a box in the viewfinder shows the area. Not derived from framelines |
+| Scale | 1.5× | Output width and height over the sensor's: 1×, 1.5× or 2× |
 | Auto frame count | on | Up to 30, from noise, hand movement and free memory; off shows a slider (4 to 30, default 12) |
 | Strict frame selection | off | Collects after the press; leaves out soft, drifted and differently exposed frames |
 | Alignment aid | off | Collects after the press and shows the drift in the viewfinder |
 
-- **Framing.** The tighter of the scale's box and the user's frameline wins; no crop counts twice (1.8× over 1.5×
-  leaves a 1.2× crop). The base DNG keeps the whole frame, if Save Base DNG is on.
+- **Framing.** The scale does not change it. Framelines and composition crops work as with the other merges, on the
+  larger photo.
 - **Lenses.** `image.superResolution` in the lens profile decides; the lens editor has a switch. A saved copy of a
   built-in lens without the flag follows the built-in one. Any other lens qualifies as a 12 MP lens whose camera has
   no larger output. On other lenses Rexture merges, and the viewfinder says so before the shot.
-- **It adapts, in this order, at the chosen framing.** Every step is noted in the photo's description.
+- **It adapts, always with the whole view.** Every step is noted in the photo's description.
 
   | Situation | Result |
   | --- | --- |
@@ -49,11 +51,10 @@ the detail are in [native/multiframe/merge_mfsr](../native/multiframe/merge_mfsr
   | Four or more frames, too little movement | Same size, less noise, less added detail |
   | One to three usable frames | Same size, little or no added detail |
   | Little memory | Fewer frames, nearest the base; after a failed attempt four, then one |
-  | GPU fails | Processor, at most 8 frames, much slower |
-  | Both fail | The base frame cropped to the framing, not enlarged |
+  | GPU fails | Processor, much slower, with at most 8, 5 or 4 frames at 1×, 1.5× or 2× |
+  | Both fail | The base frame at its normal size |
 
-  If the camera delivers fewer than two frames at all, the app takes its ordinary single photo with MFSR's framing
-  as crop metadata. If the saved burst cannot be read, the photo fails with `mfsr_failed`.
+  If the camera delivers fewer than two frames at all, the app takes its ordinary single photo. If the saved burst cannot be read, the photo fails with `mfsr_failed`.
 - **A crash does not loop.** `<job>.mfsr` beside the saved burst names the running engine; a recovered capture starts
   with the next one down.
 - **Collecting after the press** (`MfsrCollection.kt`). The gyroscope gives each frame's blur and drift. Strict takes
@@ -65,8 +66,9 @@ the detail are in [native/multiframe/merge_mfsr](../native/multiframe/merge_mfsr
   output. LibRaw reads it. The app's own DNG viewer and converter only read mosaics and refuse it. The JPEG is
   developed from a mosaic sampled from the reconstruction, through the normal demosaic, so the DNG holds slightly
   more colour detail.
-- **Memory.** One RAW frame is read at a time: 6 bytes per frame and crop pixel, 24 bytes per sensor pixel and
-  256 MiB, within half of the available memory and at most 2.5 GiB.
+- **Memory.** One RAW frame is read at a time: 6 bytes per frame and sensor pixel, 6 bytes per output pixel
+  (300 MB at 50 MP) and 256 MiB, within half of the available memory and at most 2.5 GiB.
+  The GPU delivers finished tiles straight into the photo; a second copy would take 800 MB at 50 MP.
 - Captures journaled by the first MFSR build carry no scale and are finished at 1×.
 
 ## Code
@@ -75,7 +77,7 @@ the detail are in [native/multiframe/merge_mfsr](../native/multiframe/merge_mfsr
 | --- | --- |
 | CPU reference and alignment | `native/multiframe/merge_mfsr/{Reference,Alignment,Coverage}.cpp` |
 | GLES 3.1 kernel and variants | `native/multiframe/merge_mfsr/Freeze.{h,cpp,glsl.inc}` |
-| RAW16 adapter, app step and crop metadata | `app/src/main/cpp/capture/multiframe/frame_sr/` |
+| RAW16 adapter, app step and output metadata | `app/src/main/cpp/capture/multiframe/frame_sr/` |
 | Call site | `app/src/main/cpp/capture/multiframe/mfsr/MfsrCaptureJob.cpp` (`runMfsr`) |
 | Settings, lens rule, automatic frame count | `settings/model/Mfsr.kt` |
 | Collection after the press, gyroscope | `integration/MfsrCollection.kt`, `integration/HandMotion.kt` |
@@ -106,7 +108,7 @@ All synthetic. None of it shows optical resolution gain or handheld success on a
 
 ## Next
 
-1. First photographs on the two target phones: framing against the box, orientation, colour, corners, distortion
+1. First photographs on the two target phones: size, orientation, colour, corners, distortion
    correction, processing time, the notes in the description, and the drift dot's direction.
 2. Quad data: the Oppo in-sensor zoom lenses give quad frames that are remosaiced before MFSR sees them. Keep the
    original samples in capture and reconstruction, and compare on the phone.

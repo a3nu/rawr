@@ -36,9 +36,9 @@ support persistent calibration. See [hot pixel correction](docs/hot-pixel-tempor
 ## Multiframe super resolution (experimental)
 
 **Multiframe → Merge Algorithm → MFSR** combines the small hand movements within a burst into real detail, without
-AI. It runs on in-sensor zoom lenses and on lenses with no 48/50 MP output, at 1×, 1.5× or 2×; a box in the
-viewfinder shows the area. The merged DNG holds all three colours for every pixel. Keep subjects still, and keep
-**Save Base DNG** on to keep the whole frame too. See [MFSR](docs/mfsr.md).
+AI. The photo keeps the lens's whole view: 1× gives a cleaner, sharper 12.5 MP photo, 1.5× about 28 MP and 2× about
+50 MP. It runs on in-sensor zoom lenses and on lenses with no 48/50 MP output. The merged DNG holds all three colours
+for every pixel. Keep subjects still. See [MFSR](docs/mfsr.md).
 
 ## Oppo Find X9 Ultra
 

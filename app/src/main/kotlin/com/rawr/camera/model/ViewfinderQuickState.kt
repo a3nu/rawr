@@ -49,10 +49,6 @@ data class LocalToneQuick(val on: Boolean)
 /** MFSR on the capture screen: its scale and the lenses it runs on. */
 data class MfsrQuickState(val scale: com.rawr.camera.settings.model.MfsrScale, val lenses: Set<String>) {
     fun runsOn(state: CaptureUiState): Boolean = state.selectedLensId in lenses
-
-    /** The part of the frame the next photo shows; 100 is all of it. */
-    fun factor100(state: CaptureUiState): Int =
-        if (state.captureMode == CaptureMode.Photo && runsOn(state)) scale.factor100 else 100
 }
 
 internal fun SettingsValues.mfsrQuickState(deviceDefaults: List<com.rawr.camera.settings.model.LensProfile>): MfsrQuickState? =

@@ -13,7 +13,7 @@ namespace rawrcam::capture::multiframe {
 
 struct FrameSrCapture {
     FrameSrMergeResult merge;
-    int zoom100 = 100;    // what the output's pixels already crop
+    float scale = 1.0f;   // the frame's width and height over the sensor's
     std::string section;  // the description's MFSR block
 };
 

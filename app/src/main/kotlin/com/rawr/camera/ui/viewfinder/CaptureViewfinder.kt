@@ -84,7 +84,7 @@ internal fun CaptureViewfinder(
         }
         val compositionProfile = quick.compositionProfiles[state.selectedLensId]
         val compositionConfig = compositionProfile?.image?.compositionCrop
-        val framing = state.compositionFraming(state.selectedLensId, compositionConfig).within(quick.mfsr?.factor100(state) ?: 100)
+        val framing = state.compositionFraming(state.selectedLensId, compositionConfig)
         val evfAspect = state.compositionEvfAspect.takeIf { preview.nativeContent && state.captureMode == CaptureMode.Photo && it > 0f }
         // A lens change or pending crop can temporarily clear the renderer's EVF aspect.
         // Never fall back to OVF guides while EVF is selected; when returning to OVF,

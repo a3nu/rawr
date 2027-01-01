@@ -33,7 +33,7 @@ private const val DRIFT_WARNING = 0.7f
 
 /**
  * MFSR over the viewfinder: which merge the next photo gets on this lens, the frames gathered while collecting after
- * the press, and the alignment aid. The box for the scale is drawn with the framelines.
+ * the press, and the alignment aid.
  */
 @Composable
 internal fun MfsrViewfinderOverlay(mfsr: MfsrQuickState, state: CaptureUiState, modifier: Modifier) {
@@ -42,7 +42,7 @@ internal fun MfsrViewfinderOverlay(mfsr: MfsrQuickState, state: CaptureUiState, 
     val drift = collecting?.offset?.length ?: 0f
     val text = when {
         !mfsr.runsOn(state) -> tr("MFSR isn't available on this lens · Rexture merges")
-        collecting == null -> "MFSR ${mfsr.scale.label}"
+        collecting == null -> "MFSR · ${mfsr.scale.label} size"
         drift >= 1f -> tr("Too far · move back to the centre")
         drift >= DRIFT_WARNING -> tr("Drifting · move back to the centre")
         else -> "MFSR ${collecting.good}/${collecting.target}"
