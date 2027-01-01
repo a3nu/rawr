@@ -308,6 +308,9 @@ std::uint64_t MfsrCaptureService::start(std::unique_ptr<PendingMultiframeCapture
     work->filmEnabled = filmEnabled;
     work->filmLook = filmLook;
     work->tuning = tuning;
+    // What the frames are belongs to the burst, not the settings (as in its journal, BurstJob.cpp): without it the base
+    // DNG of a quad burst is written as if it were Bayer, which turns it purple.
+    work->tuning.quadMerge = work->capture->quadMerge ? 1u : 0u;
     work->baseFrameMode = baseFrameMode;
 
     diagnostics::RuntimeTraceRecorder::instance().record(diagnostics::RuntimeTraceStage::StillAccepted, 0, requestId,

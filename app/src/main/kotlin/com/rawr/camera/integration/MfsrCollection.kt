@@ -87,8 +87,27 @@ class MotionPath(private val capacity: Int = 8192) {
         return if (steps.isEmpty()) 0f else steps.sorted()[steps.size / 2]
     }
 
+    /**
+     * Whether the phone settled only just now: most of the last [frames] frames, [stepNs] apart, moved far more than the
+     * newest ones. Compared with the phone's own calm, so a lens with a long reach is not held to a wide one's standard.
+     */
+    fun settledJustNow(untilNs: Long, stepNs: Long, frames: Int, focalPx: Float): Boolean {
+        if (frames < 2 * CALM_FRAMES) return false
+        val calm = movement(untilNs, stepNs, CALM_FRAMES, focalPx)
+        val limit = max(MOVING_PX, 3 * calm)
+        val moving = (CALM_FRAMES until frames).count { i ->
+            val a = at(untilNs - (i + 1) * stepNs, focalPx)
+            val b = at(untilNs - i * stepNs, focalPx)
+            a != null && b != null && (b - a).length > limit
+        }
+        return 2 * moving > frames
+    }
+
     private companion object {
         const val MAX_GAP_S = 0.2f
+        const val CALM_FRAMES = 3
+        /** Movement between two frames that never counts as unsteady, in sensor pixels. */
+        const val MOVING_PX = 4f
     }
 }
 
@@ -165,7 +184,7 @@ class MfsrCollector(
     /** The frame count for the scene. */
     fun frameCount(mfsr: MfsrSettings): Int {
         val optics = preview.mfsrOptics(mfsr.scale.scaleX2) ?: return MfsrSettings.DEFAULT_FRAMES
-        val movement = motion.read { movement(elapsedNs(), 33_000_000L, 12, optics.focalPx) }
+        val movement = motion.read { movement(elapsedNs(), FRAME_NS, 12, optics.focalPx) }
         return mfsrAutoFrames(mfsr.scale, MfsrScene(optics.noiseSigma, movement, optics.memoryFrames))
     }
 
@@ -177,12 +196,17 @@ class MfsrCollector(
 
     private fun gather(mfsr: MfsrSettings): Int {
         val frames = frameCount(mfsr)
-        if (!mfsr.collectsAfterPress) return preview.prepareExperimentalMultiframe(frames, bracket = false, quadMerge = false)
+        // The frames from before the press are worthless when the phone was still moving: take new ones.
+        val restless = !mfsr.collectsAfterPress && preview.mfsrOptics(mfsr.scale.scaleX2)?.let { optics ->
+            motion.read { settledJustNow(elapsedNs(), FRAME_NS, frames, optics.focalPx) }
+        } == true
+        if (!mfsr.collectsAfterPress && !restless)
+            return preview.prepareExperimentalMultiframe(frames, bracket = false, quadMerge = false)
         val pressedNs = preview.beginMultiframeCollection()
         // A flash or long exposure takes its own frames after the press.
         if (pressedNs == 0L) return preview.prepareExperimentalMultiframe(frames, bracket = false, quadMerge = false)
         try {
-            return collect(frames, mfsr, pressedNs)
+            return collect(frames, if (restless) mfsr.copy(strict = true) else mfsr, pressedNs)
         } finally {
             mutableProgress.value = null
         }
@@ -217,6 +241,7 @@ class MfsrCollector(
 
     companion object {
         private const val POLL_MS = 30L
+        private const val FRAME_NS = 33_000_000L
         private val mutableProgress = MutableStateFlow<MfsrProgress?>(null)
         /** The collection running now, if any. */
         val progress: StateFlow<MfsrProgress?> = mutableProgress

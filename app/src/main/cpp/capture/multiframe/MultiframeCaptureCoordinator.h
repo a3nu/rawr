@@ -133,6 +133,7 @@ class MultiframeCaptureCoordinator final {
     bool collecting_ = false;
     std::unique_ptr<MfsrCaptureService> mfsrService_;
     std::unique_ptr<PendingMultiframeCapture> pendingMultiframeCapture_;
+    bool pendingFromBefore_ = false;  // its frames were in the ring at the press
     // Collector awaiting tagged post-shutter frames, under the session lock like the ring.
     std::shared_ptr<BracketCollector> activeBracket_;
     std::uint64_t nextBracketRequestId_ = metadata::kFirstMultiframeBracketRequestId;

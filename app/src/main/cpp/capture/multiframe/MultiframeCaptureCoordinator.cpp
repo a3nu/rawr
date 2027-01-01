@@ -257,6 +257,7 @@ uint32_t MultiframeCaptureCoordinator::adoptFrozen(std::optional<FrozenBurst> fr
     const uint32_t frameCount = static_cast<uint32_t>(pending->frames.size());
     const std::uint64_t referenceId = pending->refs[pending->referenceIndex].frameId;
     pendingMultiframeCapture_ = std::move(pending);
+    pendingFromBefore_ = false;
     trace.record(rawrcam::diagnostics::RuntimeTraceStage::MultiframeTrigger, 0, referenceId, -1, 0, 0, 0u,
                  frameCount);
     return frameCount;
@@ -314,7 +315,9 @@ uint32_t MultiframeCaptureCoordinator::freezePreparedFrames(uint32_t maxFrames, 
         return 0u;
     }
     try {
-        return adoptFrozen(multiframeFrameRing_->freeze(maxFrames, beforeNs, afterNs), minimum);
+        const auto frames = adoptFrozen(multiframeFrameRing_->freeze(maxFrames, beforeNs, afterNs), minimum);
+        pendingFromBefore_ = frames != 0u && afterNs == 0u;
+        return frames;
     } catch (const std::exception& e) {
         pendingMultiframeCapture_.reset();
         LOGE("MULTIFRAME_GPU_PREPARE_FAIL %s", e.what());
@@ -334,6 +337,7 @@ void MultiframeCaptureCoordinator::cancelPreparedMultiframeCapture() noexcept {
 bool MultiframeCaptureCoordinator::adoptPreparedCapture(std::unique_ptr<PendingMultiframeCapture> capture) noexcept {
     if (!capture || capture->frames.size() < 2 || pendingMultiframeCapture_) return false;
     pendingMultiframeCapture_ = std::move(capture);
+    pendingFromBefore_ = false;
     return true;
 }
 
@@ -383,6 +387,13 @@ uint64_t MultiframeCaptureCoordinator::startPreparedMultiframeCapture(
         // moment before the press does not lose the photo.
         if (pendingMultiframeCapture_->quadMerge && pendingMultiframeCapture_->referenceMetadata.quadSamples)
             tuning.mfsr = 1u;
+        // MFSR's photo is the moment of the press: of frames from before it, the newest is the reference, not the middle
+        // one. The phone may still have been moving then.
+        if (auto& p = *pendingMultiframeCapture_; tuning.mfsr && pendingFromBefore_ && !p.metadata.empty()) {
+            p.referenceIndex = std::uint32_t(p.metadata.size() - 1);
+            p.referenceMetadata = p.metadata.back();
+            if (p.colors.size() == p.metadata.size()) p.referenceColor = p.colors.back();
+        }
         const bool captureFilmEnabled = baseDng.captureFilm ? baseDng.captureFilmEnabled : filmEnabled;
         const auto captureFilm = baseDng.captureFilm ? *baseDng.captureFilm : filmLook;
         auto capture = std::move(pendingMultiframeCapture_);

@@ -21,6 +21,9 @@ run on a phone yet**.
 
 ## Does it resolve more than enlarging?
 
+**Correction (Stage 25):** the simulated hand below always moves well. A very steady phone gets less detail, and with
+this stage a dot pattern on coloured edges.
+
 `tools/frame_sr/resolution/bench.py`: a scene four times finer than the sensor, moved by hand-like shifts, sampled
 with noise, registered by the real aligner and merged by the real CPU kernel. *Error* is the RMS difference from the
 scene in percent of white. *Fine* is the correlation with the scene between 0.5 and 0.8 cycles per photosite, detail a

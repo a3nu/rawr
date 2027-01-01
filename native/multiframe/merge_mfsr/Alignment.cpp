@@ -312,26 +312,50 @@ bool alignBurst(Size s,Bayer phase,std::span<const Frame> frames,Alignment& out,
     for(auto& t:workers) t.join();
     if(failure) std::rethrow_exception(failure);
     if(stopped()) return false;
-    // Relative sharpness from matched-scale green gradients. A global score
-    // is a soft prior only; it cannot identify an entirely blurred burst.
+    // Relative sharpness from the finest green differences the mosaic has: motion blur of a few photosites shows
+    // there first. A global score cannot identify an entirely blurred burst.
     std::vector<double> scores(a.size());
-    double best=0;
+    std::vector<double> doubt(a.size());
+    double best=0,noisy=0;
     for(size_t i=0;i<a.size();++i) if(a[i].quality>0) {
         const Frame& f=a[i];
-        const int step=2*std::max(1,std::max(s.w,s.h)/512);
-        // Same-colour neighbours on both sides of a green photosite.
+        const int step=2*std::max(1,std::max(s.w,s.h)/1024);
+        const int fine=cfaShift(phase)?1:2; // the next green photosite
         const int pitch=2<<cfaShift(phase), parity=(cfaOrder(phase)==0 || cfaOrder(phase)==3)*pitch/2;
         const int stride=(step+pitch-1)/pitch*pitch;
+        float shot=0,read=0;
+        for(int k=0;k<4;++k) { shot+=.25f*f.noise.shot[k]; read+=.25f*f.noise.read[k]; }
+        double noise=0;
+        size_t count=0;
         for(int y=pitch;y<s.h-pitch;y+=stride) for(int x=pitch+parity;x<s.w-pitch;x+=stride) {
             auto m=f.raw.data()+size_t(y)*s.w+x;
-            double gx=m[pitch]-m[-pitch], gy=m[pitch*s.w]-m[-pitch*s.w];
-            scores[i]+=std::min(.04,gx*gx+gy*gy);
+            double gx=m[fine]-m[0], gy=m[fine*s.w]-m[0];
+            scores[i]+=std::min(.25,gx*gx+gy*gy);
+            // Two differences of two samples each: noise alone would make every frame look equally sharp.
+            if(f.noise.iso) noise+=4*(shot*std::max(0.f,*m)+read);
+            ++count;
         }
+        scores[i]=std::max(0.,scores[i]-noise);
+        doubt[i]=count?4*noise/std::sqrt(double(count)):0; // over three standard deviations of the noise's own sum
+        noisy=std::max(noisy,noise);
         best=std::max(best,scores[i]);
     }
     for(size_t i=0;i<a.size();++i)
-        if(best>0) a[i].sharpness=std::clamp(float(scores[i]/best)*1.35f,.15f,1.f);
+        // A scene with next to nothing above the noise says nothing about blur.
+        if(best>.05*noisy) a[i].sharpness=std::clamp(float((scores[i]+doubt[i])/best)*1.15f,.05f,1.f);
     out=std::move(result);
     return true;
+}
+size_t dropSoft(Alignment& a,float below,size_t keep) {
+    std::vector<size_t> soft;
+    size_t left=0;
+    for(size_t i=0;i<a.frames.size();++i) if(a.frames[i].quality>0) {
+        ++left;
+        if(i!=a.anchor && a.frames[i].sharpness<below) soft.push_back(i);
+    }
+    std::stable_sort(soft.begin(),soft.end(),[&](size_t i,size_t j){return a.frames[i].sharpness<a.frames[j].sharpness;});
+    size_t dropped=0;
+    for(size_t i:soft) if(left>keep) { a.frames[i].quality=0; --left; ++dropped; }
+    return dropped;
 }
 }

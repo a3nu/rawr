@@ -4,6 +4,9 @@ layout(local_size_x=8,local_size_y=8) in;
 layout(location=0) uniform ivec4 shape; // input and output sizes
 layout(location=1) uniform ivec4 tile;  // output origin and extent
 layout(location=2) uniform ivec4 opt;   // count, CFA, anchor, pass
+#ifdef TINT
+layout(location=3) uniform ivec4 tintRect; // first photosite of the map, its pitch, offset in the input array
+#endif
 struct Meta {
     vec4 shift; // dx, dy, quality, sharpness
     vec4 shot,readVar;
@@ -57,6 +60,29 @@ float peak(vec3 v){return max(v.r,max(v.g,v.b));}
 #define NARROW 3.125
 #define CUT 10.
 #define SIDE 5
+#endif
+#ifdef TINT
+// Tint::at in Reference.cpp. The photosites around the output position are read once.
+#define PATCH (2*AROUND+4)
+vec2 patchRb[PATCH*PATCH];
+ivec2 patchAt;
+void loadTint(vec2 p){
+    patchAt=ivec2(floor(p))-AROUND-1;
+    for(int y=0;y<PATCH;y++)for(int x=0;x<PATCH;x++){
+        ivec2 d=clamp(patchAt+ivec2(x,y),ivec2(0),shape.xy-1)-tintRect.xy;
+        int i=tintRect.w+2*(d.y*tintRect.z+d.x);
+        patchRb[y*PATCH+x]=vec2(src[i],src[i+1]);
+    }
+}
+vec3 tintAt(vec2 p){
+    p=clamp(p,vec2(0),vec2(shape.xy-1));
+    ivec2 i=min(ivec2(p),shape.xy-2);
+    vec2 t=p-vec2(i);
+    i=clamp(i-patchAt,ivec2(0),ivec2(PATCH-2));
+    int k=i.y*PATCH+i.x;
+    vec2 v=mix(mix(patchRb[k],patchRb[k+1],t.x),mix(patchRb[k+PATCH],patchRb[k+PATCH+1],t.x),t.y);
+    return vec3(v.x,-.5*(v.x+v.y),v.y);
+}
 #endif
 int siteColour(ivec2 p){
     int i=(((p.y&1)*2)+(p.x&1))^(opt.y&3);
@@ -252,6 +278,10 @@ void combine(int pix,int stride){
     float weight=0.,z=0.;
     vec2 mu=vec2(0),xz=vec2(0);
     vec3 moment=vec3(0);
+#ifdef TINT
+    vec2 here=outputPosition(ivec2(gl_GlobalInvocationID.xy));
+    loadTint(here);
+#endif
     for(int f=0;f<opt.x;f++){
         int i=pix+stride*f;
         if(quality(i,f)<=0. || vote(i,f)<=0.)continue;
@@ -265,12 +295,18 @@ void combine(int pix,int stride){
             vec2 u=vec2(q)-pt.xy;
             float g=dot(grad,u),r=dot(u,u);
             float k=pt.w*exp(-inv*(r+anis*g*g));
+#ifdef TINT
+            float h=v-tintAt(here+u)[c];
+#else
             float h=v-guide[c]+mid;
+#endif
             weight+=k;mu+=k*u;moment+=k*u.xxy*u.xyy;
             z+=k*h;xz+=k*u*h;
             lo=min(lo,h);hi=max(hi,h);
+#ifndef TINT
             float wc=pt.w*exp(-NEAR*r);
             nearSum[c]+=wc*v;mass[c]+=wc;
+#endif
         }
     }
     if(weight>=1.e-9){
@@ -279,12 +315,16 @@ void combine(int pix,int stride){
         vec2 rhs=xz-mu*z/weight;
         vec2 slope=vec2(cov.z*rhs.x-cov.y*rhs.y,cov.x*rhs.y-cov.y*rhs.x)/(cov.x*cov.z-cov.y*cov.y);
         float light=clamp((z-dot(mu,slope))/weight,lo,hi);
+#ifdef TINT
+        rgb=light+tintAt(here);
+#else
         vec3 col=mix(guide,nearSum/max(mass,vec3(1.e-20)),greaterThan(mass,vec3(.03*sw)));
         vec3 diff=col-luma(col)-(guide-mid);
         rgb=mix(rgb,light+guide-mid+clamp((abs(diff)-.025-2.*sigma)*9.,0.,.9)*diff,.7+.3*coverage);
+#endif
     }
     float t=1./(1.+snr);
-    rgb=mix(rgb,guide,.35*t*t);
+    rgb=mix(rgb,guide,.6*t*t);
     if(sw*sw>=4.*sq){
         float gate=max(0.,1.-peak(abs(wide-guide))/max(1.e-6,sigma));
         rgb=mix(rgb,wide+(luma(rgb)-luma(wide)),.32*t*t*t*gate);

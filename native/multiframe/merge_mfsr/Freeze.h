@@ -16,7 +16,8 @@ enum FreezeVariant : unsigned {
     kFreezeAsyncReadback = 16,// up to three tiles in flight; implies reuse
     kFreezeSmallTiles = 32,   // 64x32 tiles instead of 128x64
     kFreezeQuad = 64,         // input with 2x2 photosites per colour filter (Bayer::Quad...)
-    kFreezeAllVariants = 127
+    kFreezeTint = 128,        // colour from the alignment's Tint instead of a local average
+    kFreezeAllVariants = 255
 };
 
 // Milliseconds are host wall time. submit is command recording only; wait is

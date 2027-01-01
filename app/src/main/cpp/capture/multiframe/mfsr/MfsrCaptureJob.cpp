@@ -1,6 +1,7 @@
 #include "capture/multiframe/mfsr/MfsrCaptureJob.h"
 #include "capture/CalibratedCaptureDefects.h"
 #include "capture/multiframe/frame_sr/FrameSrCapture.h"
+#include "capture/multiframe/frame_sr/MosaicLayout.h"
 #include "capture/multiframe/frame_sr/QuadSamples.h"
 #include "capture/multiframe/MemAvailable.h"
 #include "diagnostics/timing/CaptureStageTimer.h"
@@ -299,6 +300,12 @@ void MfsrCaptureJob::runStages(Published& published) {
         job->readJournalFrame(job->referenceIndex, *base);
         if (base->size() != std::size_t(ctx.rawWidth) * ctx.rawHeight * sizeof(std::uint16_t))
             throw std::runtime_error("quad_base_journal_frame_size");
+        // The lens profile can be wrong about the camera: converting Bayer samples again would lose all colour.
+        if (!corrected && rawrcam::frame_sr::mosaicOf(base->data(), ctx.rawWidth, ctx.rawHeight, ctx.rawWidth * 2) ==
+                              rawrcam::frame_sr::Mosaic::Bayer) {
+            LOGI("QUAD_MERGE_BASE requestId=%llu already Bayer", static_cast<unsigned long long>(work->requestId));
+            return base;
+        }
         if (!corrected) QuadSamples().correct(*base, ctx.rawWidth, ctx.rawHeight, job->referenceMetadata);
         const auto& black = job->referenceMetadata.blackLevelPhysicalRggb;
         const float blackMean = 0.25f * (black[0] + black[1] + black[2] + black[3]);

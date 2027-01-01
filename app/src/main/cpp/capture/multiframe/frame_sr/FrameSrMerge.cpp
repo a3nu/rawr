@@ -13,6 +13,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "capture/multiframe/frame_sr/FineDetail.h"
 #include "capture/multiframe/frame_sr/FrameSr.h"
 #include "capture/multiframe/frame_sr/FrameSrGeometry.h"
 #include "capture/multiframe/frame_sr/MosaicLayout.h"
@@ -32,6 +33,8 @@ constexpr unsigned kGlesVariant = 20;
 // Working set per input frame and sensor pixel (float plane plus registration), per output pixel (three 16-bit
 // colours), and what does not grow with the burst.
 constexpr std::uint64_t kBytesPerFramePixel = 6;
+// The colour of the burst (Tint), once per sensor pixel, and the strips it is solved in.
+constexpr std::uint64_t kBytesPerPixel = 4;
 constexpr std::uint64_t kBytesPerOutputPixel = 6;
 constexpr std::uint64_t kFixedBytes = 256ull << 20;
 constexpr std::uint64_t kMaxBytes = 2560ull << 20;
@@ -165,6 +168,42 @@ class FrameReader {
             SR_LOGI("FRAME_SR_MOSAIC expected=%s found=%s", burst.quadMerge ? "quad" : "bayer", quad_ ? "quad" : "bayer");
     }
     bool quad() const noexcept { return quad_; }
+
+    // The sharpest frame within a quarter of a second of the chosen reference, when it is clearly sharper: a reference
+    // from a moment of movement would blur the whole photo. The base DNG follows.
+    void chooseReference(std::uint32_t cfa) {
+        constexpr std::int64_t kNear = 250'000'000;
+        constexpr double kClearly = 1.05;
+        const auto time = [&](std::size_t i) { return std::int64_t(burst_.metadata[i].timestampNs); };
+        const std::size_t chosen = burst_.referenceIndex;
+        const auto detail = [&](std::size_t i) {
+            try {
+                burst_.readJournalFrame(i, scratch_.raw16);
+                if (scratch_.raw16.size() == std::size_t(width_) * height_ * 2)
+                    return frame_sr::fineDetail(reinterpret_cast<const std::uint16_t*>(scratch_.raw16.data()), width_,
+                                                height_, cfa, quad_);
+            } catch (...) {
+            }
+            return 0.0;
+        };
+        const double first = detail(chosen);
+        double best = first * kClearly;
+        std::size_t sharpest = chosen;
+        for (std::size_t i = 0; i < burst_.metadata.size(); ++i) {
+            if (i == chosen || std::abs(time(i) - time(chosen)) > kNear ||
+                std::abs(exposureGain(burst_, i) - 1.0) > 0.01)
+                continue;
+            if (const double d = detail(i); d > best) {
+                best = d;
+                sharpest = i;
+            }
+        }
+        if (sharpest == chosen) return;
+        SR_LOGI("FRAME_SR_REFERENCE from=%zu to=%zu detail=%.1f/%.1f", chosen, sharpest, first, best);
+        burst_.referenceIndex = std::uint32_t(sharpest);
+        burst_.referenceMetadata = burst_.metadata[sharpest];
+        if (burst_.colors.size() == burst_.metadata.size()) burst_.referenceColor = burst_.colors[sharpest];
+    }
 
     // `bayer`: a quad frame is remosaiced.
     const imaging::RawSnapshot* read(std::size_t index, bool bayer = false) noexcept {
@@ -311,6 +350,7 @@ bool reconstruct(FrozenBurst& burst, FrameReader& reader, const Source& source, 
     result.note = supportNote(merged.support);
     result.frames = std::uint32_t(selected.size());
     result.usable = merged.usable;
+    result.blurred = merged.blurred;
     result.referenceIndex = std::uint32_t(referenceIndex);
     result.cropWidth = merged.cropWidth;
     result.cropHeight = merged.cropHeight;
@@ -359,6 +399,7 @@ bool run(FrozenBurst& burst, std::uint32_t cfa, const FrameSrOptions& options, F
     }
     const auto& ref = burst.frames[burst.referenceIndex].raw.ref;
     FrameReader reader(burst, ref.width, ref.height);
+    reader.chooseReference(cfa);
     bool done = false;
     std::size_t limit = 0;
     if (options.engine != FrameSrEngine::Base) {
@@ -387,9 +428,9 @@ bool run(FrozenBurst& burst, std::uint32_t cfa, const FrameSrOptions& options, F
     if (done && result.engine == FrameSrEngine::Cpu)
         result.note += std::string(result.note.empty() ? "" : ". ") + "Reconstructed on the processor";
     result.totalMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
-    SR_LOGI("FRAME_SR engine=%d mosaic=%s frames=%u/%zu usable=%u reference=%u coverage=%.3f scaleX2=%u out=%ux%u crop=%ux%u "
+    SR_LOGI("FRAME_SR engine=%d mosaic=%s frames=%u/%zu usable=%u blurred=%u reference=%u coverage=%.3f scaleX2=%u out=%ux%u crop=%ux%u "
             "prepareMs=%.0f alignMs=%.0f renderMs=%.0f totalMs=%.0f note=%s",
-            int(result.engine), reader.quad() ? "quad" : "bayer", result.frames, burst.frames.size(), result.usable, result.referenceIndex, result.coverage,
+            int(result.engine), reader.quad() ? "quad" : "bayer", result.frames, burst.frames.size(), result.usable, result.blurred, result.referenceIndex, result.coverage,
             options.scaleX2, result.frame->width, result.frame->height, result.cropWidth, result.cropHeight,
             result.prepareMs, result.alignMs, result.renderMs, result.totalMs, result.note.c_str());
     return true;
@@ -401,7 +442,7 @@ std::uint32_t frameSrFrameLimit(std::uint32_t rawWidth, std::uint32_t rawHeight,
     const std::uint64_t pixels = std::uint64_t(rawWidth) * rawHeight;
     if (!pixels || scaleX2 < 2) return 1;
     const std::uint64_t outputPixels = pixels * scaleX2 * scaleX2 / 4;
-    const std::uint64_t fixed = kFixedBytes + outputPixels * kBytesPerOutputPixel;
+    const std::uint64_t fixed = kFixedBytes + pixels * kBytesPerPixel + outputPixels * kBytesPerOutputPixel;
     const std::uint64_t budget = std::min(kMaxBytes, memAvailableBytes ? memAvailableBytes / 2 : kMaxBytes / 2);
     const std::uint64_t fit = budget > fixed ? (budget - fixed) / (pixels * kBytesPerFramePixel) : 0;
     return std::uint32_t(std::clamp<std::uint64_t>(fit, 1, 30));

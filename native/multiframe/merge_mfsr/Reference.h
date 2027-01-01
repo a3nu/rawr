@@ -64,7 +64,16 @@ double focalPixels(Size input, Geometry geometry);
 int searchRadius(Size input, Geometry geometry, int pyramidStride, Size guide);
 // On success, offsets and bounded local corrections are relative to the returned anchor.
 // A rejected frame has zero quality. Input spans must outlive the result.
-struct Alignment { std::vector<Frame> frames; size_t anchor{}; };
+// Colour less brightness at every photosite of the anchor, see Tint.h. Empty: each position takes the average colour
+// around it for all its samples, as before.
+struct Tint {
+    static constexpr float step=1/4096.f;
+    int w{}, h{};
+    std::vector<int16_t> rb; // red and blue in steps; .25 red + .5 green + .25 blue is zero
+    bool empty() const { return rb.empty(); }
+    RGB at(float x, float y) const;
+};
+struct Alignment { std::vector<Frame> frames; size_t anchor{}; Tint tint{}; };
 struct Decision { Scale scale=Scale::Native; size_t usable{}; float effective{},coverage{}; };
 // Call before outputSize; benchmarks may explicitly force a scale for comparison.
 Decision assess(const Alignment& aligned, Scale requested);
@@ -73,6 +82,8 @@ Decision assess(const Alignment& aligned, Scale requested);
 bool alignBurst(Size input, Bayer cfa, std::span<const Frame> frames, Alignment& result,
                 size_t preferred = 0, Geometry geometry = {},
                 const std::atomic<bool>* cancel = nullptr, unsigned threads = 0);
+// Leaves out frames less sharp than `below`, the softest first, while more than `keep` remain. Returns how many.
+size_t dropSoft(Alignment& aligned, float below, size_t keep);
 bool eligible(Size input);
 Size outputSize(Size input, Scale scale);
 // Small host fixtures bypass the camera size policy. Caller supplies an output row.
@@ -82,5 +93,5 @@ Size outputSize(Size input, Scale scale);
 enum class Pooling { Previous, Adaptive, NarrowTrial, TextureTrial, ColourTrial };
 bool reconstructRow(Size input, Bayer cfa, std::span<const Frame> frames, Scale scale,
                     Blend mode, float sigma, int y, std::span<Pixel> row, size_t anchor = 0,
-                    Pooling pooling = Pooling::Adaptive);
+                    Pooling pooling = Pooling::Adaptive, const Tint* tint = nullptr);
 }

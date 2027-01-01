@@ -1,8 +1,10 @@
 // Simulated handheld bursts through the real aligner and kernel. See bench.py, which writes the scene and scores the result.
-//   capture SCENE SIDE SUPER LAYOUT NOISE FRAMES SEED OUT
+//   capture SCENE SIDE SUPER LAYOUT NOISE FRAMES SEED OUT [HAND [BLURRED]]
 // SCENE: float32 RGB, SIDE*SUPER square, linear. LAYOUT: bayer | quad | remosaic (quad turned into Bayer first, as the
 // viewfinder does). NOISE: shot noise variance at full scale. OUT gets .first (frame one as the sensor gave it, balanced),
 // .stack (1x RGB) and .sr (2x RGB), float32.
+// HAND: size of the hand movement, 1 a few photosites over the burst, .1 a steady hand on a stabilised lens. BLURRED: how
+// many of the first frames smear over about three photosites (the phone was still moving).
 // Prints the frames used and the RMS registration error in photosites.
 #include <array>
 #include <atomic>
@@ -14,10 +16,13 @@
 #include <thread>
 #include "Deblur.h"
 #include "Reference.h"
+#include "Tint.h"
 #include "imaging/CfaRemosaic.h"
 using namespace rawr::mfsr;
 int main(int argc,char** argv){
-    if(argc!=9)return 2;
+    if(argc<9||argc>11)return 2;
+    const double hand=argc>9?std::atof(argv[9]):1;
+    const int blurred=argc>10?std::atoi(argv[10]):0;
     const int side=std::atoi(argv[2]),super=std::atoi(argv[3]),big=side*super,n=std::atoi(argv[6]);
     const std::string layout=argv[4],out=argv[8];
     const double shot=std::atof(argv[5]),read=9*shot*shot;
@@ -39,7 +44,8 @@ int main(int argc,char** argv){
     double wx=0,wy=0,vx=start(rng)*.5,vy=start(rng)*.5;
     for(int k=0;k<n;++k){
         // Hand shake: a drifting walk of a few photosites and a little rotation.
-        const double dx=k?wx:0,dy=k?wy:0,turn=k?4e-4*normal(rng):0;
+        const double dx=k?hand*wx:0,dy=k?hand*wy:0,turn=k?4e-4*hand*normal(rng):0;
+        const int steps=k>0&&k<=blurred?7:1;
         vx=.8*vx+.5*normal(rng);vy=.8*vy+.5*normal(rng);wx+=vx;wy+=vy;
         moved.push_back({dx,dy,turn});
         std::vector<uint16_t> raw(size_t(side)*side);
@@ -48,9 +54,9 @@ int main(int argc,char** argv){
             const double rx=x-side/2.,ry=y-side/2.;
             const int ox=int(std::lround((x+dx-turn*ry)*super)),oy=int(std::lround((y+dy+turn*rx)*super));
             double v=0;
-            for(int j=0;j<super;++j)for(int i=0;i<super;++i)
-                v+=scene[(size_t(std::clamp(oy+j,0,big-1))*big+std::clamp(ox+i,0,big-1))*3+c];
-            v=v/(super*super)*response[c];
+            for(int t=0;t<steps;++t)for(int j=0;j<super;++j)for(int i=0;i<super;++i)
+                v+=scene[(size_t(std::clamp(oy+j+(t-steps/2)*super/4,0,big-1))*big+std::clamp(ox+i+(t-steps/2)*super/2,0,big-1))*3+c];
+            v=v/(super*super*steps)*response[c];
             v+=std::sqrt(shot*v+read)*normal(rng);
             raw[size_t(y)*side+x]=uint16_t(std::clamp(v*15000+1000,0.,16383.)+.5);
         }
@@ -68,6 +74,8 @@ int main(int argc,char** argv){
     }
     Alignment aligned;
     if(!alignBurst({side,side},direct,frames,aligned,0,{70,1,{4096,3072}}))return 4;
+    dropSoft(aligned,.7f,std::max<size_t>(4,n/3));
+    if(!std::getenv("NO_TINT")&&!makeTint({side,side},direct,aligned,aligned.tint))return 6;
     int used=0;
     double wrong=0;size_t checks=0;
     for(int k=0;k<n;++k)if(const auto& a=aligned.frames[k];a.quality>0){
@@ -94,7 +102,7 @@ int main(int argc,char** argv){
         for(int t=0;t<4;++t)pool.emplace_back([&]{
             std::vector<Pixel> row(size.w);
             for(int y;(y=next++)<size.h;){
-                if(!reconstructRow({side,side},direct,aligned.frames,scale,Blend::Freeze,.004f,y,row,aligned.anchor))std::exit(5);
+                if(!reconstructRow({side,side},direct,aligned.frames,scale,Blend::Freeze,.004f,y,row,aligned.anchor,Pooling::Adaptive,&aligned.tint))std::exit(5);
                 for(int x=0;x<size.w;++x)for(int c=0;c<3;++c)rgb[(size_t(y)*size.w+x)*3+c]=row[x].linear[c];
             }
         });

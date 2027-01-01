@@ -50,6 +50,18 @@ class MfsrCollectionTest {
         assertEquals(0f, MotionPath().movement(1000 * ms, 33 * ms, 12, 3000f))
     }
 
+    @Test fun noticesAPhoneThatSettledJustBeforeThePress() {
+        val step = 33 * ms
+        // Moving at .1 rad/s (10 px a frame) until 120 ms before the press.
+        val settled = motion(1000) { if (it < 880) .1f else .002f }
+        assertTrue(settled.settledJustNow(1000 * ms, step, 12, 3000f))
+        // Steady all along, moving all along, or moving only long before: the frames in memory are as good as new ones.
+        assertTrue(!motion(1000) { .002f }.settledJustNow(1000 * ms, step, 12, 3000f))
+        assertTrue(!motion(1000) { .1f }.settledJustNow(1000 * ms, step, 12, 3000f))
+        assertTrue(!motion(1000) { if (it < 500) .1f else .002f }.settledJustNow(1000 * ms, step, 12, 3000f))
+        assertTrue(!MotionPath().settledJustNow(1000 * ms, step, 12, 3000f))
+    }
+
     @Test fun strictLeavesOutTheBlurredFrame() {
         // A jolt during the third frame only, back and forth so nothing drifts.
         val jolt = motion(2000) { t -> if (t in 181..185) .5f else if (t in 186..190) -.5f else 0f }

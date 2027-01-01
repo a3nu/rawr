@@ -471,6 +471,7 @@ add_library(rawrcam_frame_sr OBJECT
     ${frame_sr_dir}/Alignment.cpp
     ${frame_sr_dir}/Coverage.cpp
     ${frame_sr_dir}/Deblur.cpp
+    ${frame_sr_dir}/Tint.cpp
     ${frame_sr_dir}/Freeze.cpp)
 target_compile_features(rawrcam_frame_sr PRIVATE cxx_std_20)
 target_compile_definitions(rawrcam_frame_sr PRIVATE FRAME_SR_GLES)

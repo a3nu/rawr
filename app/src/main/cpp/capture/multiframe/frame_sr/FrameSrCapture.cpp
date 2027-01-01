@@ -15,7 +15,7 @@ std::string describe(const FrameSrMergeResult& r, bool strict) {
     std::ostringstream out;
     out << std::fixed << std::setprecision(1) << "\nMFSR:\n- Size: " << r.frame->width << 'x' << r.frame->height << ", from "
         << r.cropWidth << 'x' << r.cropHeight << " sensor pixels" << (r.quad ? " (quad, before any remosaic)" : "") << "\n- Frames: " << r.usable << " used of " << r.frames
-        << " read, reference " << r.referenceIndex + 1 << (strict ? ", strict selection" : "") << '\n';
+        << " read" << (r.blurred ? ", " + std::to_string(r.blurred) + " left out as blurred" : std::string()) << ", reference " << r.referenceIndex + 1 << (strict ? ", strict selection" : "") << '\n';
     if (!r.note.empty()) out << "- " << r.note << '\n';
     out << "- Time: " << r.totalMs << " ms (read " << r.prepareMs << ", align " << r.alignMs << ", reconstruct "
         << r.renderMs << ")\n";

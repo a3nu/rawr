@@ -37,6 +37,7 @@ Freeze::Freeze(unsigned variant):variant_(variant) {
     if(variant&kFreezeCompactTap)header+="#define TAP_COMPACT\n";
     if(variant&kFreezeMixedTap)header+="#define TAP_MIXED\n";
     if(variant&kFreezeQuad)header+="#define QUAD\n";
+    if(variant&kFreezeTint)header+="#define TINT\n";
     unsigned shader=glCreateShader(0x91B9);
     if(!shader) return;
     const char* parts[]={header.c_str(),source};
@@ -121,6 +122,8 @@ bool Freeze::run(Size s,Bayer phase,Scale scale,const Alignment& a,const Sink<T>
     auto n=a.frames.size();
     if(!program || cfa!=bool(variant_&kFreezeCfaOutput) || !out.w || int64_t(out.w)*out.h>maxOutputPixels ||
        unsigned(phase)>7 || bool(cfaShift(phase))!=bool(variant_&kFreezeQuad) || n<minFrames || n>maxFrames || a.anchor>=n || glGetError())return false;
+    const bool tinted=variant_&kFreezeTint;
+    if(tinted && (a.tint.w!=s.w || a.tint.h!=s.h || a.tint.rb.size()!=size_t(s.w)*s.h*2))return false;
     std::vector<Meta> meta(n);
     std::vector<float> input;
     for(size_t i=0;i<n;i++){
@@ -222,6 +225,20 @@ bool Freeze::run(Size s,Bayer phase,Scale scale,const Alignment& a,const Sink<T>
                 input.insert(input.end(),start,start+r[2]);
             }
         }
+        int tintRect[4]{};
+        if(tinted){
+            const int pad=reachOf(phase).around+4;
+            const auto edge=[](int p,int raw,int target,int extra){
+                return std::clamp(int(int64_t(p)*raw/target)+extra,0,raw);
+            };
+            const int left=edge(x,s.w,out.w,-pad),right=edge(x+w,s.w,out.w,pad);
+            const int top=edge(y,s.h,out.h,-pad),bottom=edge(y+h,s.h,out.h,pad);
+            tintRect[0]=left;tintRect[1]=top;tintRect[2]=right-left;tintRect[3]=int(input.size());
+            for(int j=top;j<bottom;j++){
+                const int16_t* from=a.tint.rb.data()+(size_t(j)*s.w+left)*2;
+                for(int i=0;i<2*(right-left);i++)input.push_back(from[i]*Tint::step);
+            }
+        }
         if(input.empty())return false;
         double packed=now();
         local.packMs+=packed-t;
@@ -237,6 +254,7 @@ bool Freeze::run(Size s,Bayer phase,Scale scale,const Alignment& a,const Sink<T>
         local.peakBufferBytes=std::max<uint64_t>(local.peakBufferBytes,buffers.bytes());
         local.tiles++;
         glUniform4i(1,x,y,w,h);
+        if(tinted)glUniform4i(3,tintRect[0],tintRect[1],tintRect[2],tintRect[3]);
         for(int pass=0;pass<2;pass++){
             glUniform4i(2,int(n),int(phase),int(a.anchor),pass);
             glDispatchCompute((w+7)/8,(h+7)/8,pass?1:n);

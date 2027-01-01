@@ -1,5 +1,6 @@
 #include "Freeze.h"
 #include "HostGL.h"
+#include "Tint.h"
 #include <algorithm>
 #include <iostream>
 #include <cstdlib>
@@ -34,7 +35,7 @@ void run(){
     Size s{90,70};
     std::mt19937 gen(190);
     std::vector<std::vector<float>> raw(32,std::vector<float>(s.w*s.h));
-    Alignment a{};
+    Alignment plain{};
     for(int i=0;i<32;i++){
         for(int y=0;y<s.h;y++)for(int x=0;x<s.w;x++){
             float v=.36f+.15f*std::sin(.19f*x+.08f*y)+.07f*((x&1)-(y&1));
@@ -52,7 +53,7 @@ void run(){
         }
         f.noise.iso=800;f.noise.shot={.0002f,.0003f,.0004f,.0005f};f.noise.read.fill(1.e-6f);
         if(i==3)f.quality=0;
-        a.frames.push_back(f);
+        plain.frames.push_back(f);
     }
     // Control first: every bit-exact variant is compared with its output.
     constexpr unsigned variants[]={kFreezeControl,kFreezeReuseBuffers,kFreezeCfaOutput,kFreezeCompactTap,
@@ -60,13 +61,16 @@ void run(){
         kFreezeCfaOutput|kFreezeCompactTap|kFreezeAsyncReadback,
         kFreezeCfaOutput|kFreezeMixedTap|kFreezeAsyncReadback|kFreezeSmallTiles,
         kFreezeQuad,kFreezeQuad|kFreezeCompactTap|kFreezeAsyncReadback,
-        kFreezeQuad|kFreezeCfaOutput|kFreezeCompactTap|kFreezeAsyncReadback|kFreezeSmallTiles};
+        kFreezeQuad|kFreezeCfaOutput|kFreezeCompactTap|kFreezeAsyncReadback|kFreezeSmallTiles,
+        kFreezeTint,kFreezeTint|kFreezeCompactTap|kFreezeAsyncReadback,
+        kFreezeTint|kFreezeQuad,kFreezeTint|kFreezeQuad|kFreezeCompactTap|kFreezeAsyncReadback};
     CHECK(!Freeze(kFreezeQuad|kFreezeMixedTap).ready());
     std::vector<std::vector<std::array<float,4>>> control;
     for(unsigned variant:variants){
         const int quad=variant&kFreezeQuad?4:0;
         const auto bggr=Bayer(int(Bayer::BGGR)+quad);
-        const bool isControl=!(variant&~kFreezeQuad);
+        const bool isControl=!(variant&~(kFreezeQuad|kFreezeTint));
+        const bool tinted=variant&kFreezeTint;
         if(isControl)control.clear();
         Freeze gpu(variant); CHECK(gpu.ready());
         const bool cfa=variant&kFreezeCfaOutput;
@@ -77,8 +81,9 @@ void run(){
             auto phase=Bayer((n/2+k)%4+quad);
             auto scale=Scale(k);
             auto out=outputSize(s,scale);
-            Alignment burst=a;burst.frames.resize(n);
+            Alignment burst=plain;burst.frames.resize(n);
             burst.anchor=k==1?1:0;
+            if(tinted)CHECK(makeTint(s,phase,burst,burst.tint));
             CHECK(render(gpu,s,phase,scale,burst,result));
             CHECK((cfa?result.cfa.size():result.rgb.size())==size_t(out.w)*out.h);
             if(isControl)control.push_back(result.rgb);
@@ -87,7 +92,8 @@ void run(){
             double sq=0,peak=0,support=0;
             size_t values=0;
             for(int y=0;y<out.h;y++){
-                CHECK(reconstructRow(s,phase,burst.frames,scale,Blend::Freeze,.004f,y,row,burst.anchor));
+                CHECK(reconstructRow(s,phase,burst.frames,scale,Blend::Freeze,.004f,y,row,burst.anchor,
+                                     Pooling::Adaptive,tinted?&burst.tint:nullptr));
                 for(int x=0;x<out.w;x++){
                     const size_t i=size_t(y)*out.w+x;
                     if(!cfa)support=std::max(support,std::abs(double(result.rgb[i][3])-row[x].support));
@@ -109,6 +115,8 @@ void run(){
         }
         // Declines leave the previous output alone and the context stays usable.
         Output prev=result;
+        Alignment a=plain;
+        if(tinted){CHECK(makeTint(s,bggr,a,a.tint));CHECK(!render(gpu,s,bggr,Scale::Double,plain,result));}
         auto unchanged=[&]{return result.rgb==prev.rgb && result.cfa==prev.cfa;};
         std::atomic<bool> stop{true};
         CHECK(!render(gpu,s,bggr,Scale::Double,a,result,&stop) && unchanged());

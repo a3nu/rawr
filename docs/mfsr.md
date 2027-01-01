@@ -5,7 +5,8 @@ the detail are in [native/multiframe/merge_mfsr](../native/multiframe/merge_mfsr
 
 **In the app as a merge of its own** (Multiframe → Merge Algorithm → MFSR,
 [Stage 22](../native/multiframe/merge_mfsr/STAGE22.md), [Stage 23](../native/multiframe/merge_mfsr/STAGE23.md),
-[Stage 24](../native/multiframe/merge_mfsr/STAGE24.md)). First real photographs: 1 January 2027, see
+[Stage 24](../native/multiframe/merge_mfsr/STAGE24.md),
+[Stage 25](../native/multiframe/merge_mfsr/STAGE25.md)). First real photographs: 1 January 2027, see
 [Next](#next).
 
 ## Goal and constraints (from the owner)
@@ -45,7 +46,7 @@ the detail are in [native/multiframe/merge_mfsr](../native/multiframe/merge_mfsr
   a quad block and hot pixels are corrected before the merge. The base DNG is remosaiced afterwards.
 - **Hold still, then move.** The status pill says "Hold still · 5/12" while frames are collected after the press, and
   "Captured · OK to move" as soon as all are in memory. An ordinary shot says so at once: its frames are from just
-  before the press. Processing goes on in the background.
+  before the press, unless the phone was still moving then. Processing goes on in the background.
 - **Framing.** The scale does not change it. Framelines and composition crops work as with the other merges, on the
   larger photo.
 - **Lenses.** `image.superResolution` in the lens profile decides; the lens editor has a switch. A saved copy of a
@@ -74,12 +75,16 @@ the detail are in [native/multiframe/merge_mfsr](../native/multiframe/merge_mfsr
   output. LibRaw reads it. The app's own DNG viewer and converter only read mosaics and refuse it. The JPEG is
   developed from a mosaic sampled from the reconstruction, through the normal demosaic, so the DNG holds slightly
   more colour detail.
-- **Memory.** One RAW frame is read at a time: 6 bytes per frame and sensor pixel, 6 bytes per output pixel
+- **Memory.** One RAW frame is read at a time: 6 bytes per frame and sensor pixel, 4 per sensor pixel, 6 per output pixel
   (300 MB at 50 MP) and 256 MiB, within half of the available memory and at most 2.5 GiB.
   The GPU delivers finished tiles straight into the photo; a second copy would take 800 MB at 50 MP.
 - **White balance.** The frames are balanced with the base frame's neutral point before merging and unbalanced after,
   so the DNG still holds sensor colours. The kernel shares fine detail between the colours; without this every edge
   was tinted green (phone, 1 January 2027; simulated false colour 4.8% without, 0.4% with, on Bayer data).
+- **Colour.** One colour map is made from the whole burst first, the same way for every mosaic, and taken off each
+  sample while brightness is merged (`Tint.h`). Without it the mosaic shows as dots on coloured edges.
+- **Blurred frames** are left out while enough sharp ones remain. The reference is the newest frame before the press, or
+  a clearly sharper one within 0.25 s. If the phone settled only just before the press, new frames are taken after it.
 - **Exposure.** Frames within 5% of the base frame's exposure are scaled to it; others are left out.
 - **No focus or exposure lock in ordinary shots,** the same as Rexture: the frames were buffered before the press.
   Collecting after the press locks the app's and the camera's auto exposure, and holds continuous focus where it was
@@ -92,7 +97,7 @@ the detail are in [native/multiframe/merge_mfsr](../native/multiframe/merge_mfsr
 
 | Part | Path |
 | --- | --- |
-| CPU reference, alignment, deblur | `native/multiframe/merge_mfsr/{Reference,Alignment,Coverage,Deblur}.cpp` |
+| CPU reference, alignment, deblur | `native/multiframe/merge_mfsr/{Reference,Alignment,Coverage,Deblur,Tint}.cpp` |
 | GLES 3.1 kernel and variants | `native/multiframe/merge_mfsr/Freeze.{h,cpp,glsl.inc}` |
 | RAW16 adapter, app step and output metadata | `app/src/main/cpp/capture/multiframe/frame_sr/` |
 | Call site | `app/src/main/cpp/capture/multiframe/mfsr/MfsrCaptureJob.cpp` (`runMfsr`) |
@@ -132,7 +137,7 @@ All synthetic. None of it shows optical resolution gain or handheld success on a
 
 1. More photographs on the two target phones (the first, at 2x, showed the green edges and jagged lines): size, orientation, colour, corners, distortion
    correction, processing time, the notes in the description, and the drift dot's direction.
-2. The quad route on the phone: 6x and 20x on the Oppo, smooth lines and right colours, viewfinder speed. The log line
+2. Stage 25 on the phone: base DNG colours, coloured print at 2x, text at 6x, flat areas at 20x, processing time. The log line
    `MULTIFRAME_RING_QUAD` shows that the original rows arrive, `FRAME_SR ... mosaic=quad` that they were merged.
    Then the false colour that stays on fine text, and bare repeating patterns (Stage 24).
 3. Taking another photo while MFSR processes: it holds the burst's ring frames for longer than Rexture does.

@@ -6,6 +6,7 @@
 #include <random>
 #include <vector>
 
+#include "capture/multiframe/frame_sr/FineDetail.h"
 #include "capture/multiframe/frame_sr/FrameSr.h"
 #include "capture/multiframe/frame_sr/MosaicLayout.h"
 
@@ -49,6 +50,20 @@ RawSnapshot frame(unsigned index, unsigned borderLeft, unsigned borderTop) {
 }  // namespace
 
 int main() {
+    // The sharper of two frames is found in every mosaic.
+    for (const bool quad : {false, true})
+        for (unsigned cfa = 0; cfa < 4; ++cfa) {
+            std::vector<std::uint16_t> sharp(256 * 256), blurred(256 * 256);
+            const auto detail = [](int x, int y) { return 400 + 200 * std::sin(x * 1.1) * std::cos(y * 0.9); };
+            for (int y = 0; y < 256; ++y)
+                for (int x = 0; x < 256; ++x) {
+                    sharp[y * 256 + x] = std::uint16_t(detail(x, y));
+                    blurred[y * 256 + x] = std::uint16_t((detail(x - 1, y) + detail(x, y) + detail(x + 1, y)) / 3);
+                }
+            assert(frame_sr::fineDetail(sharp.data(), 256, 256, cfa, quad) >
+                   1.05 * frame_sr::fineDetail(blurred.data(), 256, 256, cfa, quad));
+        }
+
     std::vector<RawSnapshot> plain, padded;
     for (unsigned i = 0; i < kFrames; ++i) {
         plain.push_back(frame(i, 0, 0));

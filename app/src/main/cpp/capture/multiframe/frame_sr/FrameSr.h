@@ -56,6 +56,7 @@ struct Result {
     unsigned width{}, height{};
     unsigned left{}, top{}, cropWidth{}, cropHeight{}; // sensor pixels covered
     unsigned usable{}, reference{}; // reference: an index into the request's frames
+    unsigned blurred{}; // frames left out as clearly less sharp than the others
     Support support = Support::Full;
     bool cpu = false; // reconstructed without the GPU
     float coverage{};

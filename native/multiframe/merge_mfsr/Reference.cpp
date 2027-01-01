@@ -127,7 +127,7 @@ struct Fit {
 };
 float luma(RGB v) { return .25f*(v[0]+2*v[1]+v[2]); }
 void fuse(Size s,Bayer phase,std::span<const Frame> frames,const std::array<Sample,limit>& a,
-          float sigma,Pixel& p,bool narrow,bool separate) {
+          float sigma,Pixel& p,bool narrow,bool separate,const Tint* tint,float ox,float oy) {
     RGB guide{};
     double cx=0,sx=0,cy=0,sy=0,sw=0,sq=0;
     float gx=0,gy=0;
@@ -165,7 +165,7 @@ void fuse(Size s,Bayer phase,std::span<const Frame> frames,const std::array<Samp
                 double u=x-t.u,b=y-t.v;
                 double g=gx*u+gy*b;
                 double k=t.vote*std::exp(-inv*(u*u+b*b+anis*g*g));
-                double z=v-guide[c]+mid;
+                double z=tint ? v-tint->at(ox+float(u),oy+float(b))[c] : v-guide[c]+mid;
                 fit.add(u,b,z,k);
                 // Estimate colour gradients only from measurements of the same CFA colour.
                 if(separate) channel[c].add(u,b,v,t.vote*std::exp(-(c==1?4.0:2.6)*(u*u+b*b)));
@@ -176,6 +176,11 @@ void fuse(Size s,Bayer phase,std::span<const Frame> frames,const std::array<Samp
     }
     if(fit.w<1e-9) return;
     double light=std::clamp(fit.value(.006+sigma),lo,hi);
+    if(tint) {
+        const auto colour=tint->at(ox,oy);
+        for(int c=0;c<3;++c) p.linear[c]=float(light)+colour[c];
+        return;
+    }
     RGB colour=guide;
     for(int c=0;c<3;++c) if(mass[c]>.03*sw) colour[c]=near[c]/mass[c];
     float chroma=luma(colour);
@@ -216,7 +221,9 @@ float agreement(const Sample& a, const Sample& b, float tolerance) {
 }
 }
 bool reconstructRow(Size s, Bayer cfa, std::span<const Frame> frames, Scale scale,
-                    Blend mode, float sigma, int y, std::span<Pixel> row, size_t anchor, Pooling pooling) {
+                    Blend mode, float sigma, int y, std::span<Pixel> row, size_t anchor, Pooling pooling,
+                    const Tint* tint) {
+    if (tint && (tint->empty() || tint->w!=s.w || tint->h!=s.h || tint->rb.size()!=size_t(s.w)*s.h*2)) tint=nullptr;
     Size out = outputSize(s,scale);
     size_t n = frames.size();
     if (n<minFrames || n>limit || anchor>=n || y<0 || y>=out.h || row.size()!=size_t(out.w) ||
@@ -320,7 +327,7 @@ bool reconstructRow(Size s, Bayer cfa, std::span<const Frame> frames, Scale scal
                     reliableTexture=snr2>=4 && sum*sum>=4*squares;
                     // When little spatial contrast survives the estimated noise
                     // floor, pool a bounded fraction of the aligned guide.
-                    flatMix=float(.35/((1+snr2)*(1+snr2)));
+                    flatMix=float(.6/((1+snr2)*(1+snr2)));
                     // Limit the extra smoothing to static regions with at
                     // least four effective observations. Preserve motion trails.
                     if(adaptive && mode!=Blend::Blur && sum*sum>=4*squares)
@@ -331,7 +338,8 @@ bool reconstructRow(Size s, Bayer cfa, std::span<const Frame> frames, Scale scal
             }
             fuse(s,cfa,frames,a,local,p,scale!=Scale::Native && (pooling==Pooling::NarrowTrial ||
                  (pooling==Pooling::TextureTrial && reliableTexture && mode==Blend::Freeze)),
-                 pooling==Pooling::ColourTrial && reliableTexture && mode==Blend::Freeze && scale!=Scale::Native);
+                 pooling==Pooling::ColourTrial && reliableTexture && mode==Blend::Freeze && scale!=Scale::Native,
+                 tint,(x+.5f)*s.w/out.w-.5f,(y+.5f)*s.h/out.h-.5f);
             if(flatMix>0) {
                 RGB pooled{},wide{}; float weight=0;
                 for(size_t i=0;i<n;++i) if(a[i].vote>0) {

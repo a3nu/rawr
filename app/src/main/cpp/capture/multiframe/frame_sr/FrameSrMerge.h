@@ -34,6 +34,7 @@ struct FrameSrMergeResult {
     std::string note;          // what limited the result, for the photo's description; empty when nothing did
     std::uint32_t frames = 0;  // journaled frames given to the reconstruction
     std::uint32_t usable = 0;  // of those, registered and merged
+    std::uint32_t blurred = 0;  // of those, left out for motion blur
     std::uint32_t referenceIndex = 0;  // in the burst
     std::uint32_t cropWidth = 0, cropHeight = 0;  // sensor pixels the output covers
     float coverage = 0.0f;

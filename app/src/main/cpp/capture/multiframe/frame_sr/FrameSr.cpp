@@ -8,6 +8,7 @@
 #include "geometry/CfaPattern.h"
 #include "Deblur.h"
 #include "Reference.h"
+#include "Tint.h"
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -26,8 +27,11 @@ double now(){
 }
 // The CPU needs seconds per frame and 12 MP of output: it takes the frames nearest the reference.
 constexpr size_t maxCpuFrames(Scale scale){return scale==Scale::Native?8:scale==Scale::OneAndHalf?5:4;}
-constexpr float softSharpness=.7f;
+constexpr float softSharpness=.8f;
 constexpr size_t minStrictFrames=8;
+// Without strict selection too, a frame that is clearly blurred costs more detail than it saves noise.
+constexpr float blurredSharpness=.7f;
+size_t minSharpFrames(size_t frames){return std::max<size_t>(4,frames/3);}
 
 // A frame without a usable noise profile gets a typical one for its ISO: the GPU needs a model, and
 // it only sets how strongly flat areas are pooled and how much difference counts as movement.
@@ -160,15 +164,8 @@ Status run(const Request& r,Result& result) {
             aligned={};
         }
     }
-    if(r.strict && usable(aligned)>minStrictFrames){
-        // Softest first, while enough frames remain.
-        std::vector<size_t> soft;
-        for(size_t i=0;i<aligned.frames.size();++i)
-            if(i!=aligned.anchor && aligned.frames[i].quality>0 && aligned.frames[i].sharpness<softSharpness)soft.push_back(i);
-        std::sort(soft.begin(),soft.end(),[&](size_t a,size_t b){return aligned.frames[a].sharpness<aligned.frames[b].sharpness;});
-        size_t left=usable(aligned);
-        for(size_t i:soft)if(left>minStrictFrames){aligned.frames[i].quality=0;--left;}
-    }
+    if(r.strict)out.blurred=unsigned(dropSoft(aligned,softSharpness,minStrictFrames));
+    out.blurred+=unsigned(dropSoft(aligned,blurredSharpness,minSharpFrames(usable(aligned))));
     size_t reference=aligned.frames.empty()?preferred:aligned.anchor;
     size_t kept=usable(aligned);
     Decision info{};
@@ -180,6 +177,9 @@ Status run(const Request& r,Result& result) {
         aligned=alone(frames[reference]);
         out.support=Support::Single;
     }
+    // The colour of the burst, for the GPU and the CPU alike. Without the memory for it the photo is still made.
+    try{makeTint(roi,phase,aligned,aligned.tint,r.cancel);}catch(const std::bad_alloc&){aligned.tint={};}
+    if(stopped(r))return Status::Cancelled;
     const double registered=now();
     out.alignMs=float(registered-prepared);
 #ifdef FRAME_SR_HOST_REPORT
@@ -320,7 +320,7 @@ Status run(const Request& r,Result& result) {
         bool drawn=false;
         // Out of memory here must not lose the photo: the CPU path needs far less.
         try{
-            Freeze device(r.glesVariant|(r.quad?kFreezeQuad:0));
+            Freeze device(r.glesVariant|(r.quad?kFreezeQuad:0)|(aligned.tint.empty()?0:kFreezeTint));
             drawn=direct ? device.renderCfa(roi,phase,scale,aligned,mosaic,r.cancel,r.glesStats)
                          : device.renderTiles(roi,phase,scale,aligned,take,r.cancel,r.glesStats);
         }catch(const std::bad_alloc&){}
@@ -370,7 +370,8 @@ Status run(const Request& r,Result& result) {
             while(!failed.load() && !stopped(r)){
                 int y=next.fetch_add(1);
                 if(y>=size.h)break;
-                if(!reconstructRow(roi,phase,aligned.frames,scale,Blend::Freeze,.004f,y,row,aligned.anchor)){
+                if(!reconstructRow(roi,phase,aligned.frames,scale,Blend::Freeze,.004f,y,row,aligned.anchor,
+                                   Pooling::Adaptive,&aligned.tint)){
                     failed=true;break;
                 }
                 for(int x=0;x<size.w;++x){

@@ -11,6 +11,6 @@ export TMPDIR=$PWD/tmp
 flags=(-std=c++20 -O3 -pthread -Wall -DFRAME_SR_GLES -I"$c" -I"$m" -Itools/frame_sr/bench)
 for f in native/*/include; do flags+=(-I"$f"); done
 "${CXX:-g++}" "${flags[@]}" tools/frame_sr/bench/{host,FreezeBench}.cpp \
-    "$c"/capture/multiframe/frame_sr/FrameSr.cpp "$m"/{Freeze,Reference,Alignment,Coverage}.cpp \
+    "$c"/capture/multiframe/frame_sr/FrameSr.cpp "$m"/{Freeze,Reference,Alignment,Coverage,Deblur,Tint}.cpp \
     -l:libEGL.so.1 -l:libGLESv2.so.2 -o "$dir/bench"
 echo "$dir/bench"

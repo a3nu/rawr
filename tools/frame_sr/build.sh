@@ -19,7 +19,7 @@ EOF
 flags=(-DFRAME_SR_HOST_REPORT -std=c++20 -O3 -pthread -I"$c" -I"$m" -Inative/tinydng -I"$d")
 for f in native/*/include native/multiframe/*/include; do flags+=(-I"$f"); done
 printf '%s\n' "${flags[@]}" > "$d/args"
-files=("$c"/capture/persistence/CaptureJob.cpp "$c"/develop/{HotPixelCalibration,BayerDefectCorrection}.cpp "$c"/color/{DcpProfile,ColorMath}.cpp "$c"/geometry/LensDistortion.cpp "$c"/encoding/dng/{DngExif,DngGainMapOpcode,DngMetadataAdapter,DngNoiseMeasure,DngPixelPayload,DngProvenance}.cpp "$c"/capture/multiframe/frame_sr/FrameSr.cpp "$m"/{Alignment,Reference,Coverage}.cpp)
+files=("$c"/capture/persistence/CaptureJob.cpp "$c"/develop/{HotPixelCalibration,BayerDefectCorrection}.cpp "$c"/color/{DcpProfile,ColorMath}.cpp "$c"/geometry/LensDistortion.cpp "$c"/encoding/dng/{DngExif,DngGainMapOpcode,DngMetadataAdapter,DngNoiseMeasure,DngPixelPayload,DngProvenance}.cpp "$c"/capture/multiframe/frame_sr/FrameSr.cpp "$m"/{Alignment,Reference,Coverage,Deblur,Tint}.cpp)
 printf '%s\n' "${files[@]}" | xargs -P4 -n1 bash -c 'g++ @"$d/args" -c "$1" -o "$d/$(basename "$1").o"' _
 for f in native/tinydng/*.c; do
     gcc -O2 -w -DTINYDNG_NO_PSD -DTINYDNG_NO_ZIP -DTINYDNG_NO_BASELINE_JPEG -c "$f" -o "$d/$(basename "$f").o"
