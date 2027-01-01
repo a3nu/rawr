@@ -595,7 +595,7 @@ struct Runner {
             r.cfa = cfa;
             r.scaleX2 = scaleX2;
             r.equivalentMm = 53;
-            r.ordinaryBayer = true;
+            r.knownMosaic = true;
             r.useGles = gpu;
             r.glesVariant = flags;
             r.glesStats = stats;

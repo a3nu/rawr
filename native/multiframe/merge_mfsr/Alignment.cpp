@@ -43,10 +43,14 @@ Pyramid makePyramid(Size s,Bayer phase,const Frame& f,PyramidBackend* device) {
     }
     levels.clear();
     Plane g(s.w/2,s.h/2);
-    int a = 1 ^ int(phase), b = 2 ^ int(phase);
+    int a = 1 ^ cfaOrder(phase), b = 2 ^ cfaOrder(phase);
     auto green = [&](int x,int y,int i) { return f.raw[size_t(2*y+i/2)*s.w+2*x+i%2]; };
+    // A quad sensor's 2x2 block is one colour: average it. The low pass below is zero at the spacing of the colours,
+    // so what remains is the brightness of all of them.
+    const bool quad=cfaShift(phase)>0;
     for (int y=0;y<g.h;++y) for (int x=0;x<g.w;++x)
-        g.data[size_t(y)*g.w+x]=.5f*(green(x,y,a)+green(x,y,b));
+        g.data[size_t(y)*g.w+x]=quad ? .25f*(green(x,y,0)+green(x,y,1)+green(x,y,2)+green(x,y,3))
+                                     : .5f*(green(x,y,a)+green(x,y,b));
     // Symmetric low pass before matching and before each decimation.
     constexpr int k[]={1,4,6,4,1};
     for (int step=1;;step=2) {
@@ -243,7 +247,7 @@ bool estimate(const Pyramid& a,const Pyramid& b,Frame& f,int radius) {
 }
 }
 bool registerCandidate(Size s,Bayer phase,Geometry geometry,const Frame& reference,Frame& candidate,Pyramid& ref,PyramidBackend* device) {
-    if(s.w<48 || s.h<48 || int64_t(s.w)*s.h>16000000 || unsigned(phase)>3 ||
+    if(s.w<48 || s.h<48 || int64_t(s.w)*s.h>16000000 || unsigned(phase)>7 ||
        reference.raw.size()!=size_t(s.w)*s.h || candidate.raw.size()!=reference.raw.size()) return false;
     if(ref.empty()) ref=makePyramid(s,phase,reference,device);
     int radius=searchRadius(s,geometry,1<<ref.size(),{ref.back().w,ref.back().h});
@@ -266,7 +270,7 @@ Offset Mesh::at(float x,float y) const {
 }
 bool alignBurst(Size s,Bayer phase,std::span<const Frame> frames,Alignment& out,size_t preferred,Geometry geometry,
                 const std::atomic<bool>* cancel,unsigned threads) {
-    if(s.w<48 || s.h<48 || int64_t(s.w)*s.h>16000000 || unsigned(phase)>3 ||
+    if(s.w<48 || s.h<48 || int64_t(s.w)*s.h>16000000 || unsigned(phase)>7 ||
        frames.size()<minFrames || frames.size()>maxFrames || preferred>=frames.size()) return false;
     Alignment result;
     for(const Frame& f:frames) {
@@ -315,10 +319,12 @@ bool alignBurst(Size s,Bayer phase,std::span<const Frame> frames,Alignment& out,
     for(size_t i=0;i<a.size();++i) if(a[i].quality>0) {
         const Frame& f=a[i];
         const int step=2*std::max(1,std::max(s.w,s.h)/512);
-        int parity=(int(phase)==0 || int(phase)==3);
-        for(int y=2;y<s.h-2;y+=step) for(int x=2+parity;x<s.w-2;x+=step) {
+        // Same-colour neighbours on both sides of a green photosite.
+        const int pitch=2<<cfaShift(phase), parity=(cfaOrder(phase)==0 || cfaOrder(phase)==3)*pitch/2;
+        const int stride=(step+pitch-1)/pitch*pitch;
+        for(int y=pitch;y<s.h-pitch;y+=stride) for(int x=pitch+parity;x<s.w-pitch;x+=stride) {
             auto m=f.raw.data()+size_t(y)*s.w+x;
-            double gx=m[2]-m[-2], gy=m[2*s.w]-m[-2*s.w];
+            double gx=m[pitch]-m[-pitch], gy=m[pitch*s.w]-m[-pitch*s.w];
             scores[i]+=std::min(.04,gx*gx+gy*gy);
         }
         best=std::max(best,scores[i]);

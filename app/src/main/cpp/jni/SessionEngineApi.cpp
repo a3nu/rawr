@@ -197,6 +197,9 @@ void setExperimentalZeroCopy(EngineHandle h, bool v) noexcept {
 uint32_t preparedBracketFrameCount(EngineHandle h) noexcept {
     return h ? engine(h)->preparedBracketFrameCount() : 0u;
 }
+void setMfsrActive(EngineHandle h, bool v) noexcept {
+    if (h) engine(h)->setMfsrActive(v);
+}
 void setRextureBracketEnabled(EngineHandle h, bool v) noexcept {
     if (h) engine(h)->setRextureBracketEnabled(v);
 }

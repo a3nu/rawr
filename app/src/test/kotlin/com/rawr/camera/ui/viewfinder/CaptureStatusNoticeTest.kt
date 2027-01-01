@@ -3,6 +3,8 @@ package com.rawr.camera.ui.viewfinder
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import com.rawr.camera.model.LongExposureUiState
 import com.rawr.camera.model.Orientation
 import com.rawr.camera.registerComposeTestActivity
@@ -39,5 +41,18 @@ class CaptureStatusNoticeTest {
     @Test fun aLongExposureCountsDown() {
         show(pressedNow(activeNs = 2_000_000_000L, totalMs = 3_000L))
         compose.onNodeWithText(" s", substring = true).assertIsDisplayed()
+    }
+
+    @Test fun mfsrCountsItsFramesAndThenSaysThePhoneMayMove() {
+        var holding by androidx.compose.runtime.mutableStateOf(true)
+        compose.setContent {
+            CaptureTheme {
+                CaptureStatusNotice(LongExposureUiState(), holdActive = holding, restoringPreview = false, stacked = true,
+                    orientation = Orientation.Portrait, holdCount = if (holding) "5/12" else "", frameSetTaken = !holding)
+            }
+        }
+        compose.onNodeWithText("Hold still · 5/12").assertIsDisplayed()
+        holding = false
+        compose.onNodeWithText("Captured · OK to move").assertIsDisplayed()
     }
 }

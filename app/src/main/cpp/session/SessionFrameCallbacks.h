@@ -67,6 +67,7 @@ class SessionFrameCallbacks final : public pipeline::FrameLifecyclePort,
     void resetMultiframe() noexcept override;
     void shutdownMultiframe() noexcept override;
     bool multiframeEnabled() const noexcept override;
+    bool multiframeWantsQuad() const noexcept override;
     void recordMultiframeFrame(VkCommandBuffer command, VkImage rawCopy, uint64_t timestampNs,
                                const metadata::FrameMetadataSnapshot& metadata,
                                const color::FrameColorTransform& color) override;

@@ -68,6 +68,7 @@ void setInternalTraceCaptureEnabled(EngineHandle handle, bool enabled) noexcept;
 void setExperimentalZeroCopy(EngineHandle handle, bool enabled) noexcept;
 uint32_t preparedBracketFrameCount(EngineHandle handle) noexcept;
 void setRextureBracketEnabled(EngineHandle handle, bool enabled) noexcept;
+void setMfsrActive(EngineHandle handle, bool active) noexcept;
 void setExperimentalMultiframeEnabled(EngineHandle handle, bool enabled) noexcept;
 void setPersistentEngineEnabled(EngineHandle handle, bool enabled) noexcept;
 void setLensShadingCorrectionEnabled(EngineHandle handle, bool enabled) noexcept;

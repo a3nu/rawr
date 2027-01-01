@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "capture/multiframe/frame_sr/FrameSr.h"
+#include "capture/multiframe/frame_sr/MosaicLayout.h"
 
 using rawrcam::imaging::RawSnapshot;
 namespace frame_sr = rawrcam::frame_sr;
@@ -58,7 +59,7 @@ int main() {
     request.cfa = 3;
     request.scaleX2 = 3;
     request.equivalentMm = 24;
-    request.ordinaryBayer = true;
+    request.knownMosaic = true;
     request.areaLeft = 1024;
     request.areaTop = 512;
     request.areaWidth = request.areaHeight = 1024;
@@ -207,6 +208,70 @@ int main() {
     const double balanced = tint({2.0f, 1.0f, 1.0f / 0.6f}), unbalanced = tint({1, 1, 1});
     std::printf("grey tint %.2f codes balanced, %.2f not\n", balanced, unbalanced);
     assert(balanced < 0.5 * unbalanced);
+
+    // The same coloured scene from a quad sensor (every filter over 2x2 photosites), recognised from its samples and
+    // rebuilt without a remosaic. Undoing the merge's blur brings it closer to the scene, for either mosaic.
+    const auto detail = [](float u, float v) {
+        return 400.0f + 110.0f * std::sin(u * 0.11f) * std::cos(v * 0.13f) + 70.0f * std::sin(u * 1.1f + v * 0.5f);
+    };
+    const auto shoot = [&](bool quad, bool white) {
+        auto burst = plain;
+        for (unsigned i = 0; i < kFrames; ++i) {
+            std::mt19937 random(40 + i);
+            std::uniform_real_distribution<float> noise(-3.0f, 3.0f);
+            for (unsigned y = 0; y < kHeight; ++y)
+                for (unsigned x = 0; x < kWidth; ++x) {
+                    const unsigned shift = quad ? 1 : 0;
+                    const float response = white ? 1.0f : kResponse[kBggr[2 * (y >> shift & 1) + (x >> shift & 1)]];
+                    const int code = int(std::lround(64 + (detail(x + 0.35f * i, y + 0.6f * i) - 64) * response + noise(random)));
+                    const std::size_t p = std::size_t(y) * kWidth + x;
+                    burst[i].raw16[2 * p] = std::uint8_t(code);
+                    burst[i].raw16[2 * p + 1] = std::uint8_t(code >> 8);
+                }
+        }
+        return burst;
+    };
+    for (const bool quad : {false, true}) {
+        const auto burst = shoot(quad, false);
+        const auto found = frame_sr::mosaicOf(burst[0].raw16.data(), kWidth, kHeight, kWidth * 2);
+        assert(found == (quad ? frame_sr::Mosaic::Quad : frame_sr::Mosaic::Bayer));
+        const auto errorWith = [&](bool deblur) {
+            auto fine = request;
+            fine.frames.clear();
+            for (const auto& f : burst) fine.frames.push_back(&f);
+            fine.quad = quad;
+            fine.deblur = deblur;
+            fine.linearRgb = true;
+            fine.codeScale = 16;
+            fine.scaleX2 = 2;
+            fine.areaLeft = 1280;
+            fine.areaTop = 768;
+            fine.areaWidth = fine.areaHeight = 512;
+            fine.balance = {2.0f, 1.0f, 1.0f / 0.6f};
+            frame_sr::Result out;
+            assert(frame_sr::merge(fine, out) == frame_sr::Status::Ok && out.usable >= 5);
+            const auto moved = out.reference;
+            double error = 0;
+            unsigned n = 0;
+            for (unsigned y = 32; y < 480; y += 3)
+                for (unsigned x = 32; x < 480; x += 3)
+                    for (unsigned c = 0; c < 3; ++c, ++n) {
+                        const float u = out.left + x + 0.35f * moved, v = out.top + y + 0.6f * moved;
+                        const double d = 64 + (read(out.pixels, 3 * (std::size_t(y) * out.width + x) + c) / 16.0 - 64) / kResponse[c] - detail(u, v);
+                        error += d * d;
+                    }
+            return std::sqrt(error / n);
+        };
+        const double plainError = errorWith(false), sharp = errorWith(true);
+        std::printf("%s error %.1f codes, deblurred %.1f\n", quad ? "quad" : "bayer", plainError, sharp);
+        assert(sharp < 0.75 * plainError && sharp < 4.0);
+    }
+    // Without colour, or too dark to tell, the samples do not decide.
+    assert(frame_sr::mosaicOf(shoot(true, true)[0].raw16.data(), kWidth, kHeight, kWidth * 2) == frame_sr::Mosaic::Unclear);
+    auto misaligned = request;
+    misaligned.quad = true;
+    misaligned.areaLeft = 1026;  // not a whole period of a quad mosaic
+    assert(frame_sr::merge(misaligned, full) == frame_sr::Status::Invalid);
 
     // Nothing readable publishes nothing.
     loaded.load = [](std::size_t) -> const RawSnapshot* { return nullptr; };

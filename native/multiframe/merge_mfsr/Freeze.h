@@ -15,7 +15,8 @@ enum FreezeVariant : unsigned {
     kFreezeMixedTap = 8,      // FP32 guide, FP16 others, 48 bytes; not bit exact
     kFreezeAsyncReadback = 16,// up to three tiles in flight; implies reuse
     kFreezeSmallTiles = 32,   // 64x32 tiles instead of 128x64
-    kFreezeAllVariants = 63
+    kFreezeQuad = 64,         // input with 2x2 photosites per colour filter (Bayer::Quad...)
+    kFreezeAllVariants = 127
 };
 
 // Milliseconds are host wall time. submit is command recording only; wait is

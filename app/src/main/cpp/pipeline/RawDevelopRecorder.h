@@ -122,6 +122,10 @@ struct RawDevelopRecordInput {
     // Multiframe on a buffer-direct frame: fills the ring straight from the import buffer where the bridge copy would
     // run, so the bridge is skipped (unset: the ring takes the bridge copy afterwards).
     std::function<void(VkBuffer buffer, uint32_t rowLengthPixels)> pushMultiframeFromBuffer{};
+    // With this, the ring takes these rows instead: a quad lens's samples before the remosaic (quadRows). The viewfinder
+    // keeps its remosaiced frame.
+    VkBuffer multiframeQuadRows = VK_NULL_HANDLE;
+    uint32_t multiframeQuadRowPixels = 0;
     // Photo presentation only; never used for capture, metering or RAW development.
     rawrcam::geometry::CompositionPreviewRequest compositionPreview{};
     bool compositionPreviewLivePhoto = false;

@@ -123,7 +123,7 @@ internal class CaptureSettingsSync(
         // on the local tone lift matches the still's.
         syncSetting({
             if (!it.isVideo && it.mfsrActive(DeviceLensDefaults.lenses))
-                if (it.mfsr.autoFrames) com.rawr.camera.settings.model.MfsrSettings.DEFAULT_FRAMES else it.mfsr.frames
+                com.rawr.camera.settings.model.MfsrSettings.DEFAULT_FRAMES
             else if (!it.isVideo && it.experimentalMultiframeEnabled)
                 it.multiframeTuning.maxFrames.coerceIn(1, 30)
             else 1
@@ -160,6 +160,7 @@ internal class CaptureSettingsSync(
         syncSetting({ it.experimentalMultiframeEnabled && !it.isVideo }) {
             previewCoordinator.setExperimentalMultiframeEnabled(it)
         }
+        syncSetting({ !it.isVideo && it.mfsrActive(DeviceLensDefaults.lenses) }) { previewCoordinator.setMfsrActive(it) }
         syncSetting({
             it.experimentalMultiframeEnabled && it.multiframeRextureBracket && it.rawrAe.enabled &&
                 it.multiframeTuning.mergeAlgorithm == com.rawr.camera.settings.model.MultiframeMergeAlgorithm.Rexture

@@ -15,6 +15,9 @@
 
 #include "capture/multiframe/frame_sr/FrameSr.h"
 #include "capture/multiframe/frame_sr/FrameSrGeometry.h"
+#include "capture/multiframe/frame_sr/MosaicLayout.h"
+#include "capture/multiframe/frame_sr/QuadSamples.h"
+#include "capture/single/StillCfaRemosaic.h"
 #include "capture/single/StillEdgeCrop.h"
 #include "develop/HotPixelConceal.h"
 #include "geometry/CfaPattern.h"
@@ -147,21 +150,45 @@ void describe(imaging::RawSnapshot& frame, const FrozenBurst& burst, std::size_t
 class FrameReader {
    public:
     FrameReader(FrozenBurst& burst, std::uint32_t width, std::uint32_t height)
-        : burst_(burst), width_(width), height_(height) {}
+        : burst_(burst), width_(width), height_(height), quad_(burst.quadMerge) {
+        // The samples themselves decide: a camera can already have turned its quad pixels into Bayer, or not have.
+        try {
+            burst_.readJournalFrame(burst_.referenceIndex, scratch_.raw16);
+            if (scratch_.raw16.size() == std::size_t(width_) * height_ * 2)
+                if (const auto found = frame_sr::mosaicOf(scratch_.raw16.data(), width_, height_, width_ * 2);
+                    found != frame_sr::Mosaic::Unclear)
+                    quad_ = found == frame_sr::Mosaic::Quad;
+        } catch (...) {
+        }
+        if (width_ % 4 || height_ % 4) quad_ = false;
+        if (quad_ != burst.quadMerge)
+            SR_LOGI("FRAME_SR_MOSAIC expected=%s found=%s", burst.quadMerge ? "quad" : "bayer", quad_ ? "quad" : "bayer");
+    }
+    bool quad() const noexcept { return quad_; }
 
-    const imaging::RawSnapshot* read(std::size_t index) noexcept {
+    // `bayer`: a quad frame is remosaiced.
+    const imaging::RawSnapshot* read(std::size_t index, bool bayer = false) noexcept {
         try {
             const std::size_t bytes = std::size_t(width_) * height_ * 2;
             burst_.readJournalFrame(index, scratch_.raw16);
             if (scratch_.raw16.size() != bytes) throw std::runtime_error("saved frame has the wrong size");
-            if (burst_.repairFrame) burst_.repairFrame(index, scratch_.raw16.data(), scratch_.raw16.size());
+            if (burst_.repairFrame && !quad_) burst_.repairFrame(index, scratch_.raw16.data(), scratch_.raw16.size());
             scratch_.width = width_;
             scratch_.height = height_;
             scratch_.packedRowStrideBytes = width_ * 2;
             scratch_.metadata = burst_.metadata[index];
             // The reconstruction has no later chance to remove a listed defect: it would be resampled into its
             // neighbours.
-            if (!scratch_.metadata.hotPixelMap.empty())
+            if (quad_) {
+                samples_.correct(scratch_.raw16, width_, height_, scratch_.metadata);
+                if (bayer) {
+                    const auto& black = scratch_.metadata.blackLevelPhysicalRggb;
+                    (void)capture::quadMergeBayerBase(scratch_.raw16, width_, height_, *scratch_.metadata.cameraContext,
+                                                      0.25f * (black[0] + black[1] + black[2] + black[3]), nullptr);
+                } else {
+                    alignEdges();
+                }
+            } else if (!scratch_.metadata.hotPixelMap.empty())
                 develop::concealHotPixelsInPackedRaw16(scratch_.raw16, width_, height_, scratch_.metadata.hotPixelMap);
             keepCroppedEdges(scratch_);
             return &scratch_;
@@ -175,14 +202,30 @@ class FrameReader {
     void release() { std::vector<std::uint8_t>().swap(scratch_.raw16); }
 
    private:
+    // The lens profile's padded edges move inwards to whole periods of the quad mosaic.
+    void alignEdges() {
+        const auto& context = scratch_.metadata.cameraContext;
+        if (!context || (context->cropLeft | context->cropTop) % 4 == 0) return;
+        auto aligned = std::make_shared<metadata::CameraContextMetadata>(*context);
+        aligned->cropLeft = (aligned->cropLeft + 3) / 4 * 4;
+        aligned->cropTop = (aligned->cropTop + 3) / 4 * 4;
+        scratch_.metadata.cameraContext = std::move(aligned);
+    }
+
     FrozenBurst& burst_;
     std::uint32_t width_, height_;
+    bool quad_;
+    QuadSamples samples_;
     imaging::RawSnapshot scratch_;
 };
 
-Source sourceOf(const imaging::RawSnapshot& frame) {
-    return {frame.width, frame.height, frame.metadata.cameraContext,
-            frame_sr::imageArea(frame.metadata.cameraContext->geometry, frame.width, frame.height)};
+Source sourceOf(const imaging::RawSnapshot& frame, bool quad) {
+    auto area = frame_sr::imageArea(frame.metadata.cameraContext->geometry, frame.width, frame.height);
+    if (quad) {  // whole periods of the mosaic
+        const auto left = (area.left + 3) / 4 * 4, top = (area.top + 3) / 4 * 4;
+        area = {left, top, area.width - (left - area.left), area.height - (top - area.top)};
+    }
+    return {frame.width, frame.height, frame.metadata.cameraContext, area};
 }
 
 const char* supportNote(frame_sr::Support support) {
@@ -214,8 +257,10 @@ bool reconstruct(FrozenBurst& burst, FrameReader& reader, const Source& source, 
     request.cfa = cfa;
     request.balance = whiteBalance(referenceMetadata);
     request.scaleX2 = options.scaleX2;
-    request.ordinaryBayer = true;
+    request.quad = reader.quad();
+    request.knownMosaic = true;
     request.linearRgb = true;
+    request.deblur = true;
     request.strict = options.strict;
     request.areaLeft = source.area.left;
     request.areaTop = source.area.top;
@@ -270,17 +315,18 @@ bool reconstruct(FrozenBurst& burst, FrameReader& reader, const Source& source, 
     result.cropWidth = merged.cropWidth;
     result.cropHeight = merged.cropHeight;
     result.coverage = merged.coverage;
+    result.quad = reader.quad();
     result.prepareMs = merged.prepareMs;
     result.alignMs = merged.alignMs;
-    result.renderMs = merged.renderMs + merged.convertMs;
+    result.renderMs = merged.renderMs + merged.convertMs + merged.deblurMs;
     return true;
 }
 
 // The reference frame alone: the same view at the sensor's own size, in sensor codes.
 bool keepBase(FrozenBurst& burst, FrameReader& reader, FrameSrMergeResult& result) {
-    const auto* raw = reader.read(burst.referenceIndex);
+    const auto* raw = reader.read(burst.referenceIndex, true);
     if (!raw) return false;
-    const Source source = sourceOf(*raw);
+    const Source source = sourceOf(*raw, false);
     const auto crop = source.area;
     auto frame = std::make_shared<imaging::RawSnapshot>();
     frame->width = crop.width;
@@ -317,7 +363,7 @@ bool run(FrozenBurst& burst, std::uint32_t cfa, const FrameSrOptions& options, F
     std::size_t limit = 0;
     if (options.engine != FrameSrEngine::Base) {
         if (const auto* raw = reader.read(burst.referenceIndex)) {
-            const Source source = sourceOf(*raw);
+            const Source source = sourceOf(*raw, reader.quad());
             limit = frameSrFrameLimit(ref.width, ref.height, options.scaleX2, options.memAvailableBytes);
             // A failed attempt is retried with far less memory.
             std::size_t tried = 0;
@@ -341,9 +387,9 @@ bool run(FrozenBurst& burst, std::uint32_t cfa, const FrameSrOptions& options, F
     if (done && result.engine == FrameSrEngine::Cpu)
         result.note += std::string(result.note.empty() ? "" : ". ") + "Reconstructed on the processor";
     result.totalMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
-    SR_LOGI("FRAME_SR engine=%d frames=%u/%zu usable=%u reference=%u coverage=%.3f scaleX2=%u out=%ux%u crop=%ux%u "
+    SR_LOGI("FRAME_SR engine=%d mosaic=%s frames=%u/%zu usable=%u reference=%u coverage=%.3f scaleX2=%u out=%ux%u crop=%ux%u "
             "prepareMs=%.0f alignMs=%.0f renderMs=%.0f totalMs=%.0f note=%s",
-            int(result.engine), result.frames, burst.frames.size(), result.usable, result.referenceIndex, result.coverage,
+            int(result.engine), reader.quad() ? "quad" : "bayer", result.frames, burst.frames.size(), result.usable, result.referenceIndex, result.coverage,
             options.scaleX2, result.frame->width, result.frame->height, result.cropWidth, result.cropHeight,
             result.prepareMs, result.alignMs, result.renderMs, result.totalMs, result.note.c_str());
     return true;

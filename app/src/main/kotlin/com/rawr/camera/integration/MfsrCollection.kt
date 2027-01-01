@@ -152,6 +152,9 @@ class MfsrFramePicker(private val target: Int, private val strict: Boolean, priv
 /** A running collection, for the viewfinder. [offset] is in units of the drift limit; null without the alignment aid. */
 data class MfsrProgress(val good: Int, val target: Int, val offset: Pointing?)
 
+/** All [frames] of a press are in memory since [atNs]: the phone may move. */
+data class MfsrTaken(val frames: Int, val atNs: Long)
+
 /** MFSR's frames for one press. Runs on the capture worker; [progress] feeds the viewfinder. */
 class MfsrCollector(
     private val preview: RawPreviewCoordinator,
@@ -159,9 +162,8 @@ class MfsrCollector(
     private val elapsedNs: () -> Long = android.os.SystemClock::elapsedRealtimeNanos,
     private val monotonicNs: () -> Long = System::nanoTime
 ) {
-    /** The frame count for the settings and scene. */
+    /** The frame count for the scene. */
     fun frameCount(mfsr: MfsrSettings): Int {
-        if (!mfsr.autoFrames) return mfsr.frames
         val optics = preview.mfsrOptics(mfsr.scale.scaleX2) ?: return MfsrSettings.DEFAULT_FRAMES
         val movement = motion.read { movement(elapsedNs(), 33_000_000L, 12, optics.focalPx) }
         return mfsrAutoFrames(mfsr.scale, MfsrScene(optics.noiseSigma, movement, optics.memoryFrames))
@@ -169,6 +171,11 @@ class MfsrCollector(
 
     /** Freezes the frames for this press and returns how many; under 2 there is nothing to merge. */
     fun prepare(mfsr: MfsrSettings): Int {
+        mutableTaken.value = null
+        return gather(mfsr).also { if (it >= 2) mutableTaken.value = MfsrTaken(it, elapsedNs()) }
+    }
+
+    private fun gather(mfsr: MfsrSettings): Int {
         val frames = frameCount(mfsr)
         if (!mfsr.collectsAfterPress) return preview.prepareExperimentalMultiframe(frames, bracket = false, quadMerge = false)
         val pressedNs = preview.beginMultiframeCollection()
@@ -213,5 +220,8 @@ class MfsrCollector(
         private val mutableProgress = MutableStateFlow<MfsrProgress?>(null)
         /** The collection running now, if any. */
         val progress: StateFlow<MfsrProgress?> = mutableProgress
+        private val mutableTaken = MutableStateFlow<MfsrTaken?>(null)
+        /** The last press whose frames are all in; null from the next press until its own are. */
+        val taken: StateFlow<MfsrTaken?> = mutableTaken
     }
 }

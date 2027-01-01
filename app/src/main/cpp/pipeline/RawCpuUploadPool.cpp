@@ -509,6 +509,13 @@ void acquireRawInputImage(VkCommandBuffer command, const rawrcam::vulkan::Import
     vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT, dstStage, 0, 0, nullptr, 0, nullptr, 1, &toRead);
 }
 
+QuadRows quadRows(const rawrcam::vulkan::ImportedRaw& raw) noexcept {
+    // Rows of 16-bit samples only: packed RAW10 and larger blocks go through the remosaic.
+    if (!raw.remosaicker || raw.cfaBlock != 2u || raw.sourceRaw10) return {};
+    if (raw.gpuUnpack) return {raw.unpackSource, raw.rowStrideBytes / 2u};
+    return raw.cpuUploaded ? QuadRows{raw.importBuffer, raw.importBufferStridePixels} : QuadRows{};
+}
+
 void releaseRawInputImage(VkCommandBuffer command, const rawrcam::vulkan::ImportedRaw& raw, uint32_t queueFamily,
                           VkPipelineStageFlags srcStage, VkAccessFlags srcAccess) {
     // App-owned images stay with this queue; the slot fence guards reuse.
@@ -519,7 +526,8 @@ void releaseRawInputImage(VkCommandBuffer command, const rawrcam::vulkan::Import
                                                   VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
         else
             rawrcam::vulkan::releaseForeignBuffer(command, raw.unpackSource, queueFamily,
-                                                  VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+                                                  VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+                                                  VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_READ_BIT);
         return;
     }
     if (!raw.cpuUploaded) rawrcam::vulkan::releaseForeignImage(command, raw.image, queueFamily, srcStage, srcAccess);

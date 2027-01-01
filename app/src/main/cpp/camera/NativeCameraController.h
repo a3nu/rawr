@@ -163,6 +163,8 @@ class NativeCameraController {
     void setAutoMinFps(int fps);
     // Hides the HAL's shutter/ISO priority modes so S/I locks fall back to Manual.
     void setAePriorityDisabled(bool disabled);
+    // Locks exposure and continuous focus while a burst is collected from the viewfinder's frames.
+    void setCollectionHold(bool hold);
     void setFaceDetectionEnabled(bool enabled);
     void setVideoMode(bool video, int fps);
     void setShutterAngleDegrees(double degrees);

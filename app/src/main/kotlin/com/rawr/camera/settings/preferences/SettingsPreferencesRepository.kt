@@ -635,11 +635,9 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
                 ).sanitized(d.multiframeTuning),
             mfsr = MfsrSettings(
                 scale = enumOrDefault(p[Keys.mfsrScale], d.mfsr.scale),
-                autoFrames = p[Keys.mfsrAutoFrames] ?: d.mfsr.autoFrames,
-                frames = p[Keys.mfsrFrames] ?: d.mfsr.frames,
                 strict = p[Keys.mfsrStrict] ?: d.mfsr.strict,
                 guide = p[Keys.mfsrGuide] ?: d.mfsr.guide
-            ).sanitized(),
+            ),
             customGpuDriverEnabled = p[Keys.customGpuDriverEnabled] ?: d.customGpuDriverEnabled,
             customGpuDriverName = p[Keys.customGpuDriverName] ?: d.customGpuDriverName,
             persistZslRingEnabled = p[Keys.persistZslRingEnabled] ?: d.persistZslRingEnabled,
@@ -913,8 +911,6 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         p[Keys.multiframeMergeAlgorithm] = v.multiframeTuning.mergeAlgorithm.name
         p[Keys.multiframeMaxFrames] = v.multiframeTuning.maxFrames
         p[Keys.mfsrScale] = v.mfsr.scale.name
-        p[Keys.mfsrAutoFrames] = v.mfsr.autoFrames
-        p[Keys.mfsrFrames] = v.mfsr.frames
         p[Keys.mfsrStrict] = v.mfsr.strict
         p[Keys.mfsrGuide] = v.mfsr.guide
         p[Keys.customGpuDriverEnabled] = v.customGpuDriverEnabled
@@ -1293,8 +1289,6 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         val multiframeMergeAlgorithm = stringPreferencesKey("multiframe_merge_algorithm")
         val multiframeMaxFrames = intPreferencesKey("multiframe_max_frames")
         val mfsrScale = stringPreferencesKey("multiframe_mfsr_scale")
-        val mfsrAutoFrames = booleanPreferencesKey("multiframe_mfsr_auto_frames")
-        val mfsrFrames = intPreferencesKey("multiframe_mfsr_frames")
         val mfsrStrict = booleanPreferencesKey("multiframe_mfsr_strict")
         val mfsrGuide = booleanPreferencesKey("multiframe_mfsr_guide")
         val customGpuDriverEnabled = booleanPreferencesKey("debug_custom_gpu_driver_enabled")

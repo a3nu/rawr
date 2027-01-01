@@ -107,6 +107,13 @@ class RawCpuUploadPool final {
 // copied instead).
 void acquireRawInputImage(VkCommandBuffer command, const rawrcam::vulkan::ImportedRaw& raw, uint32_t queueFamily,
                           VkPipelineStageFlags dstStage, VkAccessFlags dstAccess);
+// The rows of a 2x2 quad lens's frame before its remosaic, readable by a transfer once acquireRawInputImage ran; a null
+// buffer when the frame is ordinary Bayer, packed RAW10 or has larger blocks.
+struct QuadRows {
+    VkBuffer buffer = VK_NULL_HANDLE;
+    uint32_t rowPixels = 0;
+};
+QuadRows quadRows(const rawrcam::vulkan::ImportedRaw& raw) noexcept;
 void releaseRawInputImage(VkCommandBuffer command, const rawrcam::vulkan::ImportedRaw& raw, uint32_t queueFamily,
                           VkPipelineStageFlags srcStage, VkAccessFlags srcAccess);
 

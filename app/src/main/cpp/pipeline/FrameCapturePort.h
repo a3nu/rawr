@@ -28,6 +28,8 @@ class FrameCapturePort {
     virtual void resetMultiframe() noexcept = 0;
     virtual void shutdownMultiframe() noexcept = 0;
     virtual bool multiframeEnabled() const noexcept = 0;
+    // The ring takes a quad lens's own samples instead of the remosaiced Bayer.
+    virtual bool multiframeWantsQuad() const noexcept = 0;
     virtual void recordMultiframeFrame(VkCommandBuffer command, VkImage rawCopy, uint64_t timestampNs,
                                        const metadata::FrameMetadataSnapshot& metadata,
                                        const color::FrameColorTransform& color) = 0;

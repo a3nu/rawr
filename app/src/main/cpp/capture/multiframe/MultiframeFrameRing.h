@@ -62,6 +62,8 @@ class MultiframeFrameRing {
    private:
     // Metadata, colours and GPU images for out.refs; false when any is missing.
     bool describe(FrozenBurst& out) const;
+    // Drops the frames whose mosaic (quad or Bayer) is not the newest one's: MFSR was just switched on or off.
+    void keepOneMosaic(FrozenBurst& out) const;
     bool observe(std::uint64_t timestampNs, const rawrcam::metadata::FrameMetadataSnapshot& metadata,
                  const rawrcam::color::FrameColorTransform& color,
                  const std::function<std::optional<rawr::zsl_ring::RawImageRef>(std::uint64_t)>& push);

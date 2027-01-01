@@ -144,6 +144,7 @@ class NativePreviewEngine {
     external fun prepareCollectedMultiframe(handle: Long, timestampsNs: LongArray): Int
     external fun mfsrScene(handle: Long, scaleX2: Int): FloatArray
     external fun setRextureBracketEnabled(handle: Long, enabled: Boolean)
+    external fun setMfsrActive(handle: Long, active: Boolean)
 
     /** Flash: 0 off, 1 auto, 2 on, 3 torch. */
     external fun setFlashMode(handle: Long, mode: Int)

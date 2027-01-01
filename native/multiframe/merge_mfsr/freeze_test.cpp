@@ -28,8 +28,7 @@ bool render(Freeze& gpu,Size s,Bayer phase,Scale scale,const Alignment& a,Output
     return gpu.render(s,phase,scale,a,out.rgb,cancel);
 }
 int channelAt(int x,int y,Bayer phase){
-    int k=(2*(y&1)+(x&1))^int(phase);
-    return (k>>1)+(k&1);
+    return cfaColour(Bayer(cfaOrder(phase)),x,y); // the output mosaic is always an ordinary one
 }
 void run(){
     Size s{90,70};
@@ -59,23 +58,30 @@ void run(){
     constexpr unsigned variants[]={kFreezeControl,kFreezeReuseBuffers,kFreezeCfaOutput,kFreezeCompactTap,
         kFreezeMixedTap,kFreezeAsyncReadback,kFreezeSmallTiles,
         kFreezeCfaOutput|kFreezeCompactTap|kFreezeAsyncReadback,
-        kFreezeCfaOutput|kFreezeMixedTap|kFreezeAsyncReadback|kFreezeSmallTiles};
+        kFreezeCfaOutput|kFreezeMixedTap|kFreezeAsyncReadback|kFreezeSmallTiles,
+        kFreezeQuad,kFreezeQuad|kFreezeCompactTap|kFreezeAsyncReadback,
+        kFreezeQuad|kFreezeCfaOutput|kFreezeCompactTap|kFreezeAsyncReadback|kFreezeSmallTiles};
+    CHECK(!Freeze(kFreezeQuad|kFreezeMixedTap).ready());
     std::vector<std::vector<std::array<float,4>>> control;
     for(unsigned variant:variants){
+        const int quad=variant&kFreezeQuad?4:0;
+        const auto bggr=Bayer(int(Bayer::BGGR)+quad);
+        const bool isControl=!(variant&~kFreezeQuad);
+        if(isControl)control.clear();
         Freeze gpu(variant); CHECK(gpu.ready());
         const bool cfa=variant&kFreezeCfaOutput;
         double worstRms=0,worstPeak=0,worstSupport=0,worstControl=0;
         size_t index=0;
         Output result;
         for(int n:{4,12,30,32})for(int k=0;k<3;k++){
-            auto phase=Bayer((n/2+k)%4);
+            auto phase=Bayer((n/2+k)%4+quad);
             auto scale=Scale(k);
             auto out=outputSize(s,scale);
             Alignment burst=a;burst.frames.resize(n);
             burst.anchor=k==1?1:0;
             CHECK(render(gpu,s,phase,scale,burst,result));
             CHECK((cfa?result.cfa.size():result.rgb.size())==size_t(out.w)*out.h);
-            if(!variant)control.push_back(result.rgb);
+            if(isControl)control.push_back(result.rgb);
             const auto& base=control[index++];
             std::vector<Pixel> row(out.w);
             double sq=0,peak=0,support=0;
@@ -95,7 +101,7 @@ void run(){
                 }
             }
             double rms=std::sqrt(sq/values);
-            if(!variant)std::cout<<"n="<<n<<" scale="<<1+.5*k<<" cfa="<<int(phase)<<" pixels="<<size_t(out.w)*out.h
+            if(isControl)std::cout<<"n="<<n<<" scale="<<1+.5*k<<" cfa="<<int(phase)<<" pixels="<<size_t(out.w)*out.h
                                  <<" rmse="<<rms<<" peak="<<peak<<" support_delta="<<support<<std::endl;
             worstRms=std::max(worstRms,rms);worstPeak=std::max(worstPeak,peak);
             worstSupport=std::max(worstSupport,support);
@@ -105,14 +111,16 @@ void run(){
         Output prev=result;
         auto unchanged=[&]{return result.rgb==prev.rgb && result.cfa==prev.cfa;};
         std::atomic<bool> stop{true};
-        CHECK(!render(gpu,s,Bayer::BGGR,Scale::Double,a,result,&stop) && unchanged());
+        CHECK(!render(gpu,s,bggr,Scale::Double,a,result,&stop) && unchanged());
         auto invalid=a;invalid.frames[1].mesh.residual[0].x=3.f;
-        CHECK(!render(gpu,s,Bayer::BGGR,Scale::Double,invalid,result) && unchanged());
+        CHECK(!render(gpu,s,bggr,Scale::Double,invalid,result) && unchanged());
         for(auto& f:invalid.frames){f.quality=0;f.mesh={};}
-        CHECK(!render(gpu,s,Bayer::BGGR,Scale::Double,invalid,result) && unchanged());
+        CHECK(!render(gpu,s,bggr,Scale::Double,invalid,result) && unchanged());
+        // Quad samples need the quad program, and the other way round.
+        CHECK(!render(gpu,s,Bayer(int(bggr)^4),Scale::Double,a,result) && unchanged());
         auto unprofiled=a;unprofiled.frames[0].noise={};
-        CHECK(!render(gpu,s,Bayer::BGGR,Scale::Double,unprofiled,result) && unchanged());
-        CHECK(render(gpu,s,Bayer::BGGR,Scale::Double,a,result));
+        CHECK(!render(gpu,s,bggr,Scale::Double,unprofiled,result) && unchanged());
+        CHECK(render(gpu,s,bggr,Scale::Double,a,result));
         std::cout<<"variant="<<variant<<" worst_rmse="<<worstRms<<" worst_peak="<<worstPeak
                  <<" support_delta="<<worstSupport<<" max_delta_to_control="<<worstControl<<std::endl;
     }

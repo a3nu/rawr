@@ -6,6 +6,7 @@
 #endif
 #include "FrameSr.h"
 #include "geometry/CfaPattern.h"
+#include "Deblur.h"
 #include "Reference.h"
 #include <algorithm>
 #include <array>
@@ -63,13 +64,14 @@ Alignment alone(const Frame& frame){
 Status run(const Request& r,Result& result) {
     if(stopped(r))return Status::Cancelled;
     const size_t count=r.load?r.loadCount:r.frames.size();
-    if(!r.ordinaryBayer || r.cfa>3 || count<1 || count>maxFrames || r.preferred>=count ||
+    if(!r.knownMosaic || (r.deblur && !r.linearRgb) || r.cfa>3 || count<1 || count>maxFrames || r.preferred>=count ||
        !(r.equivalentMm>0 && r.equivalentMm<=1000) || r.scaleX2<2 || r.scaleX2>4 ||
        !(r.codeScale>0 && r.codeScale<=65535))return Status::Invalid;
     if(!r.gains.empty() && (r.gains.size()!=count ||
        !std::all_of(r.gains.begin(),r.gains.end(),[](float g){return g>=.94f && g<=1.06f;})))return Status::Invalid;
     for(float g:r.balance)if(!(g>=.25f && g<=8))return Status::Invalid;
-    const auto phase=Bayer(r.cfa);
+    const auto phase=Bayer(r.cfa+(r.quad?4:0));
+    const unsigned period=r.quad?4:2; // of the mosaic, in photosites
     // Gain of each CFA site, in raster order.
     std::array<float,4> siteGain{};
     for(unsigned k=0;k<4;++k){const unsigned c=k^r.cfa;siteGain[k]=r.balance[(c>>1)+(c&1)];}
@@ -97,7 +99,7 @@ Status run(const Request& r,Result& result) {
             const bool whole=!r.areaWidth || !r.areaHeight;
             areaLeft=whole?0:r.areaLeft; areaTop=whole?0:r.areaTop;
             areaWidth=whole?width:r.areaWidth; areaHeight=whole?height:r.areaHeight;
-            if((areaLeft|areaTop)&1 || areaWidth>width || areaLeft>width-areaWidth ||
+            if((areaLeft|areaTop)%period || areaWidth>width || areaLeft>width-areaWidth ||
                areaHeight>height || areaTop>height-areaHeight ||
                areaWidth<256 || areaHeight<256)return Status::Invalid;
             // The whole image area, enlarged. Multiples of four keep the sensor origin and every
@@ -105,7 +107,8 @@ Status run(const Request& r,Result& result) {
             roi={int(areaWidth/4*4),int(areaHeight/4*4)};
             size=outputSize(roi,scale);
             out.width=size.w; out.height=size.h;
-            out.left=areaLeft+(areaWidth-roi.w)/4*2; out.top=areaTop+(areaHeight-roi.h)/4*2;
+            const auto centred=[&](unsigned spare){return spare/(2*period)*period;};
+            out.left=areaLeft+centred(areaWidth-roi.w); out.top=areaTop+centred(areaHeight-roi.h);
             out.cropWidth=roi.w; out.cropHeight=roi.h;
         }
         if(src->width!=width || src->height!=height ||
@@ -127,7 +130,7 @@ Status run(const Request& r,Result& result) {
         for(int y=0;y<roi.h;++y){
             const auto* row=src->raw16.data()+size_t(y+out.top)*src->packedRowStrideBytes+2*out.left;
             for(int x=0;x<roi.w;++x){
-                const unsigned site=2*(y&1)+(x&1);
+                const int site=cfaSite(phase,x,y);
                 const float b=black[site];
                 const float v=(float(row[2*x]+256*row[2*x+1])-b)/(white-b);
                 // A clipped sample stays clipped: scaled down it would tint blown highlights.
@@ -211,19 +214,113 @@ Status run(const Request& r,Result& result) {
         put(0,code(black[site],v));
         return true;
     };
+    // How many frames agree, on average over cells of the output: the noise left there.
+    constexpr int cell=16;
+    const int cellsX=(size.w+cell-1)/cell,cellsY=(size.h+cell-1)/cell;
+    std::vector<std::atomic<uint32_t>> agreed(r.deblur?size_t(cellsX)*cellsY:0);
+    const auto agree=[&](int x,int y,float support){
+        if(r.deblur)agreed[size_t(y/cell)*cellsX+x/cell].fetch_add(uint32_t(support*64),std::memory_order_relaxed);
+    };
+    const auto clearAgreed=[&]{for(auto& a:agreed)a.store(0,std::memory_order_relaxed);};
+    const auto finish=[&]{
+        if(!r.deblur || kept<2)return true;
+        const double begun=now();
+        // Blocks of rows, each from the merged values: the rows around a block's edges are kept before any is changed.
+        constexpr int b=Deblur::border,high=64;
+        const int blocks=(size.h+high-1)/high;
+        const size_t rowValues=size_t(size.w)*3;
+        auto* codes=reinterpret_cast<uint16_t*>(out.pixels.data());
+        std::vector<uint16_t> edges(size_t(blocks)*2*b*rowValues);
+        for(int k=1;k<blocks;++k){
+            const int first=k*high-b,count=std::min(2*b,size.h-first);
+            std::copy_n(codes+size_t(first)*rowValues,size_t(count)*rowValues,edges.data()+size_t(k)*2*b*rowValues);
+        }
+        const Deblur blur(scale);
+        const Noise& model=aligned.frames[aligned.anchor].noise;
+        float shot=0,read=0;
+        for(int k=0;k<4;++k){shot+=.25f*model.shot[k];read+=.25f*model.read[k];}
+        std::array<float,3> toLight{},toCode{},zero{};
+        for(int c=0;c<3;++c){
+            zero[c]=blackRgb[c]*r.codeScale;
+            toCode[c]=(white-blackRgb[c])*r.codeScale/r.balance[c];
+            toLight[c]=1/toCode[c];
+        }
+        const float clipped=blackRgb[1]*r.codeScale+.98f*(white-blackRgb[1])*r.codeScale;
+        const float fade=1/(.08f*(white-blackRgb[1])*r.codeScale);
+        std::atomic<int> next{0};
+        std::atomic<bool> bad{false};
+        const auto work=[&]{
+            try{
+                const int w=size.w+2*b;
+                std::vector<float> y(size_t(w)*(high+2*b)),noise(size_t(size.w)*high),change(noise.size());
+                for(int k;!bad.load() && !stopped(r) && (k=next.fetch_add(1))<blocks;){
+                    const int top=k*high,h=std::min(high,size.h-top);
+                    for(int j=-b;j<h+b;++j){
+                        const int line=std::clamp(top+j,0,size.h-1);
+                        // Rows of this block near its edges may not have been changed yet; the others belong to
+                        // another thread: both are read from the copies.
+                        const int lower=(line+b)/high,upper=lower*high-b;
+                        const uint16_t* from=lower>0 && lower<blocks && line<upper+2*b
+                            ?edges.data()+(size_t(lower)*2*b+size_t(line-upper))*rowValues
+                            :codes+size_t(line)*rowValues;
+                        float* to=y.data()+size_t(j+b)*w;
+                        for(int x=0;x<size.w;++x)
+                            to[x+b]=.25f*(from[3*x]-zero[0])*toLight[0]+.5f*(from[3*x+1]-zero[1])*toLight[1]+
+                                    .25f*(from[3*x+2]-zero[2])*toLight[2];
+                        for(int x=0;x<b;++x){to[x]=to[b];to[b+size.w+x]=to[b+size.w-1];}
+                    }
+                    for(int j=0;j<h;++j){
+                        const int cy=(top+j)/cell;
+                        for(int x=0;x<size.w;++x){
+                            const int cx=x/cell;
+                            const int area=std::min(cell,size.w-cx*cell)*std::min(cell,size.h-cy*cell);
+                            const float frames=agreed[size_t(cy)*cellsX+cx].load(std::memory_order_relaxed)/(64.f*area);
+                            const float light=std::max(0.f,y[size_t(j+b)*w+x+b]);
+                            // With two frames or fewer the detail is interpolation: leave it alone.
+                            noise[size_t(j)*size.w+x]=(shot*light+read)/std::max(frames,.1f)+(frames<2?1.f:0.f);
+                        }
+                    }
+                    blur.run(y.data(),size.w,h,noise.data(),change.data());
+                    for(int j=0;j<h;++j){
+                        uint16_t* p=codes+size_t(top+j)*rowValues;
+                        for(int x=0;x<size.w;++x,p+=3){
+                            float d=change[size_t(j)*size.w+x];
+                            if(d==0)continue;
+                            // Blown highlights keep their shape and colour.
+                            const float most=std::max({p[0],p[1],p[2]});
+                            d*=std::clamp((clipped-most)*fade,0.f,1.f);
+                            for(int c=0;c<3;++c)p[c]=uint16_t(std::clamp(p[c]+d*toCode[c],0.f,maxCode)+.5f);
+                        }
+                    }
+                }
+            }catch(...){bad=true;}
+        };
+        std::vector<std::thread> pool;
+        const unsigned extra=std::clamp(std::thread::hardware_concurrency(),2u,8u)-1;
+        pool.reserve(extra);
+        try{for(unsigned i=0;i<extra;++i)pool.emplace_back(work);}catch(...){}
+        work();
+        for(auto& t:pool)t.join();
+        out.deblurMs=float(now()-begun);
+        return !bad.load();
+    };
 #ifdef FRAME_SR_GLES
     if(r.useGles){
         const bool direct=(r.glesVariant&kFreezeCfaOutput)!=0;
         if(direct && r.linearRgb)return Status::Invalid;
         std::vector<float> mosaic;
         const auto take=[&](int x,int y,int w,int h,const std::array<float,4>* tile){
-            for(int j=0;j<h;++j)for(int i=0;i<w;++i)if(!store(x+i,y+j,tile[size_t(j)*w+i]))return false;
+            for(int j=0;j<h;++j)for(int i=0;i<w;++i){
+                const auto& p=tile[size_t(j)*w+i];
+                if(!store(x+i,y+j,p))return false;
+                agree(x+i,y+j,p[3]);
+            }
             return true;
         };
         bool drawn=false;
         // Out of memory here must not lose the photo: the CPU path needs far less.
         try{
-            Freeze device(r.glesVariant);
+            Freeze device(r.glesVariant|(r.quad?kFreezeQuad:0));
             drawn=direct ? device.renderCfa(roi,phase,scale,aligned,mosaic,r.cancel,r.glesStats)
                          : device.renderTiles(roi,phase,scale,aligned,take,r.cancel,r.glesStats);
         }catch(const std::bad_alloc&){}
@@ -237,12 +334,14 @@ Status run(const Request& r,Result& result) {
         if(drawn){
             out.renderMs=float(rendered-registered);
             out.convertMs=float(now()-rendered);
+            if(!finish())return Status::Failed;
             result=std::move(out);
             return Status::Ok;
         }
     }
 #endif
     if(r.useGles && r.beforeCpu)r.beforeCpu();
+    clearAgreed(); // tiles the GPU delivered before it gave up
     out.cpu=true;
     if(const size_t most=maxCpuFrames(scale);kept>most){
         std::vector<size_t> order;
@@ -274,7 +373,10 @@ Status run(const Request& r,Result& result) {
                 if(!reconstructRow(roi,phase,aligned.frames,scale,Blend::Freeze,.004f,y,row,aligned.anchor)){
                     failed=true;break;
                 }
-                for(int x=0;x<size.w;++x)if(!store(x,y,row[x].linear)){failed=true;return;}
+                for(int x=0;x<size.w;++x){
+                    if(!store(x,y,row[x].linear)){failed=true;return;}
+                    agree(x,y,row[x].support);
+                }
             }
         }catch(...){failed=true;}
     };
@@ -288,6 +390,8 @@ Status run(const Request& r,Result& result) {
     if(stopped(r))return Status::Cancelled;
     if(failed)return Status::Failed;
     out.renderMs=float(now()-registered);
+    if(!finish())return Status::Failed;
+    if(stopped(r))return Status::Cancelled;
     result=std::move(out);
     return Status::Ok;
 }

@@ -31,19 +31,21 @@ Sample gather(Size s, Bayer cfa, const Frame& f, float x, float y,bool adaptive)
     y += f.dy + local.y;
     if (!std::isfinite(x) || !std::isfinite(y) || x < -.5f || y < -.5f || x > s.w-.5f || y > s.h-.5f || !f.quality) return a;
     RGB den{},wideDen{};
-    constexpr int rgb[] = {0,1,1,2};
+    const Reach reach=reachOf(cfa);
     int ix = int(std::floor(x)), iy = int(std::floor(y));
     a.u=x; a.v=y;
-    float wx[12],wy[12],bx[12]{},by[12]{};
-    for(int k=0;k<12;++k) {
-        float dx=x-(ix+k-5),dy=y-(iy+k-5);
-        wx[k]=std::exp(-.18f*dx*dx);
-        wy[k]=std::exp(-.18f*dy*dy);
+    const int side=reach.side,span=2*side+2;
+    float wx[2*maxSide+2],wy[2*maxSide+2],bx[2*maxSide+2]{},by[2*maxSide+2]{};
+    for(int k=0;k<span;++k) {
+        float dx=x-(ix+k-side),dy=y-(iy+k-side);
+        wx[k]=std::exp(-reach.broad*dx*dx);
+        wy[k]=std::exp(-reach.broad*dy*dy);
         if(adaptive) { bx[k]=std::sqrt(wx[k]); by[k]=std::sqrt(wy[k]); }
     }
     // Interior hot path. Keep the same raster summation order and kernels.
     // Outside the central 8x8 square the narrow kernel is identically zero.
-    if(adaptive && f.noise.iso && ix>=5 && iy>=5 && ix+6<s.w && iy+6<s.h) {
+    if(adaptive && f.noise.iso && side==5 && ix>=5 && iy>=5 && ix+6<s.w && iy+6<s.h) {
+        constexpr int rgb[] = {0,1,1,2};
         const int parity=((iy-5)&1)*2+((ix-5)&1);
         for(int j=0;j<12;++j){
             const auto* src=f.raw.data()+size_t(iy+j-5)*s.w+ix-5;
@@ -57,8 +59,8 @@ Sample gather(Size s, Bayer cfa, const Frame& f, float x, float y,bool adaptive)
                 if(!std::isfinite(v)) continue;
                 int c=rgb[base^(i&1)];
                 float dx=x-(ix+i-5), broad=wx[i]*wy[j], w=bx[i]*by[j];
-                a.gx+=-dx*broad*v*.021f;
-                a.gy+=-dy*broad*v*.021f;
+                a.gx+=-dx*broad*v*reach.gradient;
+                a.gy+=-dy*broad*v*reach.gradient;
                 a.wide[c]+=w*v;
                 wideDen[c]+=w;
                 a.guide[c]+=broad*v;
@@ -66,8 +68,8 @@ Sample gather(Size s, Bayer cfa, const Frame& f, float x, float y,bool adaptive)
                 den[c]+=broad;
                 if(i>=2 && i<10 && j>=2 && j<10){
                     float d=dx*dx+dy*dy;
-                    if(d<10){
-                        float narrow=std::exp(-3.125f*d);
+                    if(d<reach.cut){
+                        float narrow=std::exp(-reach.narrow*d);
                         a.sum[c]+=narrow*v;
                         a.weight[c]+=narrow;
                     }
@@ -75,17 +77,17 @@ Sample gather(Size s, Bayer cfa, const Frame& f, float x, float y,bool adaptive)
             }
         }
     } else
-    for (int j = std::max(0,iy-5); j <= std::min(s.h-1,iy+6); ++j) {
-        for (int i = std::max(0,ix-5); i <= std::min(s.w-1,ix+6); ++i) {
-            int c = rgb[((j&1)*2 + (i&1)) ^ int(cfa)];
+    for (int j = std::max(0,iy-side); j <= std::min(s.h-1,iy+side+1); ++j) {
+        for (int i = std::max(0,ix-side); i <= std::min(s.w-1,ix+side+1); ++i) {
+            int c = cfaColour(cfa,i,j);
             float v = f.raw[size_t(j)*s.w+i];
             if (!std::isfinite(v)) continue;
             float d = (x-i)*(x-i)+(y-j)*(y-j);
-            float broad=wx[i-ix+5]*wy[j-iy+5], narrow=d<10?std::exp(-3.125f*d):0;
-            a.gx+=(i-x)*broad*v*.021f;
-            a.gy+=(j-y)*broad*v*.021f;
+            float broad=wx[i-ix+side]*wy[j-iy+side], narrow=d<reach.cut?std::exp(-reach.narrow*d):0;
+            a.gx+=(i-x)*broad*v*reach.gradient;
+            a.gy+=(j-y)*broad*v*reach.gradient;
             if(adaptive) {
-                float w=bx[i-ix+5]*by[j-iy+5];
+                float w=bx[i-ix+side]*by[j-iy+side];
                 a.wide[c]+=w*v;
                 wideDen[c]+=w;
             }
@@ -151,15 +153,15 @@ void fuse(Size s,Bayer phase,std::span<const Frame> frames,const std::array<Samp
     Fit fit,channel[3];
     RGB near{},mass{};
     double lo=1e30,hi=-1e30;
-    constexpr int colors[]={0,1,1,2};
+    const Reach reach=reachOf(phase);
     for(size_t i=0;i<frames.size();++i) if(a[i].vote>0) {
         auto& t=a[i];
         int ix=int(std::floor(t.u)), iy=int(std::floor(t.v));
-        for(int y=std::max(0,iy-1);y<=std::min(s.h-1,iy+2);++y)
-            for(int x=std::max(0,ix-1);x<=std::min(s.w-1,ix+2);++x) {
+        for(int y=std::max(0,iy-reach.around);y<=std::min(s.h-1,iy+1+reach.around);++y)
+            for(int x=std::max(0,ix-reach.around);x<=std::min(s.w-1,ix+1+reach.around);++x) {
                 double v=frames[i].raw[size_t(y)*s.w+x];
                 if(!std::isfinite(v)) continue;
-                int c=colors[((y%2)*2+x%2)^int(phase)];
+                int c=cfaColour(phase,x,y);
                 double u=x-t.u,b=y-t.v;
                 double g=gx*u+gy*b;
                 double k=t.vote*std::exp(-inv*(u*u+b*b+anis*g*g));
@@ -168,7 +170,7 @@ void fuse(Size s,Bayer phase,std::span<const Frame> frames,const std::array<Samp
                 // Estimate colour gradients only from measurements of the same CFA colour.
                 if(separate) channel[c].add(u,b,v,t.vote*std::exp(-(c==1?4.0:2.6)*(u*u+b*b)));
                 lo=std::min(lo,z); hi=std::max(hi,z);
-                double wc=t.vote*std::exp(-1.5*(u*u+b*b));
+                double wc=t.vote*std::exp(-reach.near*(u*u+b*b));
                 near[c]+=wc*v; mass[c]+=wc;
             }
     }
@@ -218,7 +220,7 @@ bool reconstructRow(Size s, Bayer cfa, std::span<const Frame> frames, Scale scal
     Size out = outputSize(s,scale);
     size_t n = frames.size();
     if (n<minFrames || n>limit || anchor>=n || y<0 || y>=out.h || row.size()!=size_t(out.w) ||
-        unsigned(cfa)>3 || unsigned(mode)>2 || !std::isfinite(sigma) || sigma<0) return false;
+        unsigned(cfa)>7 || unsigned(mode)>2 || !std::isfinite(sigma) || sigma<0) return false;
     for (const auto& f : frames)
         if (f.raw.size()!=size_t(s.w)*s.h || !std::isfinite(f.dx) || !std::isfinite(f.dy) ||
             !(f.sharpness>0 && f.sharpness<=1) || !(f.quality>=0 && f.quality<=1)) return false;
@@ -244,7 +246,7 @@ bool reconstructRow(Size s, Bayer cfa, std::span<const Frame> frames, Scale scal
                 // Estimate from the broad guide, never from the raw sample being weighted.
                 constexpr int color[]={0,1,1,2};
                 float variance=0;
-                for(int k=0;k<4;++k) variance+=model.variance(k,t.guide[color[k^int(cfa)]]);
+                for(int k=0;k<4;++k) variance+=model.variance(k,t.guide[color[k^cfaOrder(cfa)]]);
                 t.localSigma=std::sqrt(.25f*variance);
             }
         }

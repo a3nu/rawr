@@ -18,7 +18,7 @@ enum class Support {
     Single,   // the reference alone
 };
 struct Request {
-    // Caller must verify same lens, ordinary Bayer layout and exposure group.
+    // Caller must verify same lens, mosaic and exposure group.
     std::vector<const imaging::RawSnapshot*> frames;
     // Alternative to `frames` that keeps one RAW16 frame resident: `loadCount` frames, returned
     // by `load` one at a time. A pointer is valid until the next call; null skips that frame.
@@ -36,10 +36,13 @@ struct Request {
     // Output codes are sensor codes times this; scale black and white by it too.
     float codeScale = 1.0f;
     unsigned cfa = 0;
+    bool quad = false; // every colour filter covers 2x2 photosites; cfa is their order, and the output's
     unsigned scaleX2 = 4; // 2, 3, 4: output 1x, 1.5x, 2x the image area's width and height
     float equivalentMm = 0;
-    bool ordinaryBayer = false;
+    bool knownMosaic = false; // the caller checked that cfa and quad describe the samples
     bool linearRgb = false; // three colours per pixel instead of the CFA's one
+    // Undo the blur of the merge itself (Deblur.h). Needs linearRgb.
+    bool deblur = false;
     bool strict = false;    // leave soft frames out when enough sharp ones remain
     const std::atomic<bool>* cancel = nullptr;
     // Caller owns a dedicated current GLES 3.1 context. If the GPU gives up, the CPU takes over
@@ -57,7 +60,7 @@ struct Result {
     bool cpu = false; // reconstructed without the GPU
     float coverage{};
     // Wall time per phase. Conversion is inside renderMs, except with kFreezeCfaOutput.
-    float prepareMs{}, alignMs{}, renderMs{}, convertMs{};
+    float prepareMs{}, alignMs{}, renderMs{}, convertMs{}, deblurMs{};
     // 16-bit codes, sensor black/white times Request::codeScale. The reference's CFA, or with
     // linearRgb R, G, B per pixel, where green's black is the mean of the two green sites.
     // The caller must transform crop, lens shading and distortion metadata.

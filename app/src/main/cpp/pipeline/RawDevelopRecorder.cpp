@@ -141,6 +141,15 @@ RawDevelopRecordResult RawDevelopRecorder::record(const RawDevelopRecordInput& i
 
     bool multiframePushed = false;
     acquireRawInputImage(slot.command, in.raw, in.queueFamily, rawReadStage, rawReadAccess);
+    if (in.multiframeQuadRows != VK_NULL_HANDLE && in.pushMultiframeFromBuffer) {
+        // Before any release of the camera's buffer.
+        in.pushMultiframeFromBuffer(in.multiframeQuadRows, in.multiframeQuadRowPixels);
+        multiframePushed = true;
+        if (auditSubmitCount < 3u && audit_)
+            audit_("MULTIFRAME_RING_QUAD generation=" + std::to_string(in.generation) +
+                   " timestampNs=" + std::to_string(in.timestampNs) +
+                   " stridePixels=" + std::to_string(in.multiframeQuadRowPixels));
+    }
     if (separateTransferReference) {
         rawrcam::vulkan::acquireForeignImage(slot.command, in.raw.referenceTransferImage, in.queueFamily,
                                              VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);

@@ -40,9 +40,33 @@ layout(std430,binding=3) writeonly buffer OutputData {vec4 outputData[];};
 #endif
 float luma(vec3 v){return dot(v,vec3(.25,.5,.25));}
 float peak(vec3 v){return max(v.r,max(v.g,v.b));}
-int colour(ivec2 p){
-    int i=(((p.y&1)*2)+(p.x&1))^opt.y;
+// The same numbers as Reach in Reference.h.
+#ifdef QUAD
+#define BROAD .05
+#define GRADIENT .0016
+#define NEAR .9
+#define AROUND 2
+#define NARROW 1.5
+#define CUT 13.
+#define SIDE 7
+#else
+#define BROAD .18
+#define GRADIENT .021
+#define NEAR 1.5
+#define AROUND 1
+#define NARROW 3.125
+#define CUT 10.
+#define SIDE 5
+#endif
+int siteColour(ivec2 p){
+    int i=(((p.y&1)*2)+(p.x&1))^(opt.y&3);
     return (i>>1)+(i&1);
+}
+int colour(ivec2 p){
+#ifdef QUAD
+    p>>=1;
+#endif
+    return siteColour(p);
 }
 vec2 residual(ivec4 m,ivec2 q){
     int i=m.z+2*(q.y*m.x+q.x);
@@ -122,7 +146,7 @@ void storePoint(int id,vec4 point){
 // Only the channel which the CFA site keeps is written. All ones means no support.
 void emit(int pix,vec3 rgb,float support){
     ivec2 q=ivec2(gl_GlobalInvocationID.xy);
-    outputBits[pix]=support>0.?floatBitsToUint(rgb[colour(tile.xy+q)]):0xffffffffu;
+    outputBits[pix]=support>0.?floatBitsToUint(rgb[siteColour(tile.xy+q)]):0xffffffffu;
 }
 #else
 void emit(int pix,vec3 rgb,float support){outputData[pix]=vec4(rgb,support);}
@@ -137,26 +161,26 @@ void collect(int id,int frame,vec2 p){
     vec3 guide=vec3(0),den=vec3(0),sum=vec3(0),mass=vec3(0),wide=vec3(0),wd=vec3(0);
     vec2 grad=vec2(0);
     float second=0.;
-    vec2 kernel[12];
-    for(int k=0;k<12;k++){
-        vec2 d=u-vec2(cell+k-5);
-        kernel[k]=exp(-.18*d*d);
+    vec2 kernel[2*SIDE+2];
+    for(int k=0;k<2*SIDE+2;k++){
+        vec2 d=u-vec2(cell+k-SIDE);
+        kernel[k]=exp(-BROAD*d*d);
     }
-    for(int y=max(0,cell.y-5);y<=min(shape.y-1,cell.y+6);y++)
-    for(int x=max(0,cell.x-5);x<=min(shape.x-1,cell.x+6);x++){
+    for(int y=max(0,cell.y-SIDE);y<=min(shape.y-1,cell.y+SIDE+1);y++)
+    for(int x=max(0,cell.x-SIDE);x<=min(shape.x-1,cell.x+SIDE+1);x++){
         ivec2 q=ivec2(x,y);
         float v=sampleAt(m.rect,q);
         int c=colour(q);
         vec2 d=vec2(q)-u;
         float r=dot(d,d);
-        float broad=kernel[x-cell.x+5].x*kernel[y-cell.y+5].y;
+        float broad=kernel[x-cell.x+SIDE].x*kernel[y-cell.y+SIDE].y;
         float w=sqrt(broad);
-        grad+=d*broad*v*.021;
+        grad+=d*broad*v*GRADIENT;
         wide[c]+=w*v;wd[c]+=w;
         guide[c]+=broad*v;den[c]+=broad;
         second+=broad*v*v;
-        if(r<10.){
-            float k=exp(-3.125*r);
+        if(r<CUT){
+            float k=exp(-NARROW*r);
             sum[c]+=k*v;mass[c]+=k;
         }
     }
@@ -164,7 +188,7 @@ void collect(int id,int frame,vec2 p){
     guide/=den;
     float variance=max(0.,(second-dot(den,guide*guide))/dot(den,vec3(1)));
     float noise=0.;
-    for(int k=0;k<4;k++)noise+=m.shot[k]*max(0.,guide[colour(ivec2(k%2,k/2))])+m.readVar[k];
+    for(int k=0;k<4;k++)noise+=m.shot[k]*max(0.,guide[siteColour(ivec2(k%2,k/2))])+m.readVar[k];
     store(id,vec4(guide,sqrt(.25*noise)),vec4(wide/wd,variance),
           vec4(sum,grad.x),vec4(mass,grad.y));
     storePoint(id,vec4(u,m.shift.z,0.));
@@ -233,8 +257,8 @@ void combine(int pix,int stride){
         if(quality(i,f)<=0. || vote(i,f)<=0.)continue;
         vec4 pt=pointAt(i,f);
         ivec2 cell=ivec2(floor(pt.xy));
-        for(int y=max(0,cell.y-1);y<=min(shape.y-1,cell.y+2);y++)
-        for(int x=max(0,cell.x-1);x<=min(shape.x-1,cell.x+2);x++){
+        for(int y=max(0,cell.y-AROUND);y<=min(shape.y-1,cell.y+1+AROUND);y++)
+        for(int x=max(0,cell.x-AROUND);x<=min(shape.x-1,cell.x+1+AROUND);x++){
             ivec2 q=ivec2(x,y);
             int c=colour(q);
             float v=sampleAt(meta[f].rect,q);
@@ -245,7 +269,7 @@ void combine(int pix,int stride){
             weight+=k;mu+=k*u;moment+=k*u.xxy*u.xyy;
             z+=k*h;xz+=k*u*h;
             lo=min(lo,h);hi=max(hi,h);
-            float wc=pt.w*exp(-1.5*r);
+            float wc=pt.w*exp(-NEAR*r);
             nearSum[c]+=wc*v;mass[c]+=wc;
         }
     }

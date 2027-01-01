@@ -37,6 +37,7 @@ struct FrameSrMergeResult {
     std::uint32_t referenceIndex = 0;  // in the burst
     std::uint32_t cropWidth = 0, cropHeight = 0;  // sensor pixels the output covers
     float coverage = 0.0f;
+    bool quad = false;  // reconstructed from a quad sensor's own samples
     double prepareMs = 0.0, alignMs = 0.0, renderMs = 0.0, totalMs = 0.0;
 };
 

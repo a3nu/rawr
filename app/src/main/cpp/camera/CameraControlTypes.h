@@ -314,6 +314,10 @@ struct CameraControlState {
     // viewfinder holds the lens at the pre-still distance (diopters) for a few frames: a remosaic still
     // switches the sensor mode and the HAL resets the lens, so continuous AF hunted from infinity.
     std::optional<float> viewfinderFocusHold;
+    // A burst is being collected from the viewfinder's frames (MFSR's strict selection and alignment aid): exposure is
+    // locked, and continuous focus stays where it was.
+    bool collectionHold = false;
+    std::optional<float> collectionFocusHold;
     // Camera2 CONTROL_POST_RAW_SENSITIVITY_BOOST result (100 == 1x).
     // Copied per repeating CaptureResult alongside appliedSensitivity so the
     // monitor can show the boost multiplier; null before the first result.

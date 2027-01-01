@@ -293,6 +293,8 @@ class RawPreviewCoordinator(application: Application) : AutoCloseable {
     fun preparedBracketFrameCount(): Int = native.preparedBracketFrameCount(nativeHandle)
 
     /** Gives the frame ring room for the bracket. */
+    /** MFSR is on for the lens in use: a quad lens's frames are kept as the sensor gave them. */
+    fun setMfsrActive(active: Boolean) = postNative { native.setMfsrActive(nativeHandle, active) }
     fun setRextureBracketEnabled(enabled: Boolean) =
         postNative { native.setRextureBracketEnabled(nativeHandle, enabled) }
 

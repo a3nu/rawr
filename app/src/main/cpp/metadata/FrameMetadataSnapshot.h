@@ -55,6 +55,9 @@ struct FrameMetadataSnapshot {
     // Not presented either, but still developed into the multiframe ring: the
     // ladder capture's off-exposure frames. Omitted from capture journals.
     bool ringOnly = false;
+    // The ring holds this frame's samples as a quad (2x2 block) sensor gave them, not remosaiced to Bayer. Omitted from
+    // capture journals: there the whole burst is one or the other (MultiframeTuning::quadMerge).
+    bool quadSamples = false;
     CameraContextMetadataPtr cameraContext;
     uint64_t frameOrdinal = 0;
     uint64_t timestampNs = 0;  // SENSOR_TIMESTAMP; AImage/CaptureResult pairing key.

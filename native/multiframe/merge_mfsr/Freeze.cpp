@@ -28,12 +28,15 @@ double now(){
 }
 }
 Freeze::Freeze(unsigned variant):variant_(variant) {
-    if(variant&~unsigned(kFreezeAllVariants) || ((variant&kFreezeCompactTap) && (variant&kFreezeMixedTap)))return;
+    // Half floats flip a nearest-site choice on quad samples with few frames (.12 off at one pixel): not offered.
+    if(variant&~unsigned(kFreezeAllVariants) ||
+       ((variant&kFreezeMixedTap) && (variant&(kFreezeCompactTap|kFreezeQuad))))return;
     const double start=now();
     std::string header="#version 310 es\n";
     if(variant&kFreezeCfaOutput)header+="#define CFA_OUTPUT\n";
     if(variant&kFreezeCompactTap)header+="#define TAP_COMPACT\n";
     if(variant&kFreezeMixedTap)header+="#define TAP_MIXED\n";
+    if(variant&kFreezeQuad)header+="#define QUAD\n";
     unsigned shader=glCreateShader(0x91B9);
     if(!shader) return;
     const char* parts[]={header.c_str(),source};
@@ -117,7 +120,7 @@ bool Freeze::run(Size s,Bayer phase,Scale scale,const Alignment& a,const Sink<T>
     auto out=outputSize(s,scale);
     auto n=a.frames.size();
     if(!program || cfa!=bool(variant_&kFreezeCfaOutput) || !out.w || int64_t(out.w)*out.h>maxOutputPixels ||
-       unsigned(phase)>3 || n<minFrames || n>maxFrames || a.anchor>=n || glGetError())return false;
+       unsigned(phase)>7 || bool(cfaShift(phase))!=bool(variant_&kFreezeQuad) || n<minFrames || n>maxFrames || a.anchor>=n || glGetError())return false;
     std::vector<Meta> meta(n);
     std::vector<float> input;
     for(size_t i=0;i<n;i++){
@@ -203,16 +206,17 @@ bool Freeze::run(Size s,Bayer phase,Scale scale,const Alignment& a,const Sink<T>
         double t=now();
         input.resize(prefix);
         // Pack only the shifted rectangle and its interpolation halo per frame.
-        // Ten pixels cover radius six, mesh offsets up to two and rounding.
+        // The guide's radius, mesh offsets up to two and rounding.
+        const int halo=reachOf(phase).side+5;
         for(size_t i=0;i<n;i++){
             auto& f=a.frames[i];
             auto& r=meta[i].rect;
             auto edge=[](int p,int raw,int target,float delta,int pad){
                 return std::clamp(int(std::floor(double(p)*raw/target+delta))+pad,0,raw);
             };
-            r[0]=edge(x,s.w,out.w,f.dx,-10);r[1]=edge(y,s.h,out.h,f.dy,-10);
-            r[2]=edge(x+w,s.w,out.w,f.dx,10)-r[0];r[3]=int(input.size());
-            int stop=edge(y+h,s.h,out.h,f.dy,10);
+            r[0]=edge(x,s.w,out.w,f.dx,-halo);r[1]=edge(y,s.h,out.h,f.dy,-halo);
+            r[2]=edge(x+w,s.w,out.w,f.dx,halo)-r[0];r[3]=int(input.size());
+            int stop=edge(y+h,s.h,out.h,f.dy,halo);
             for(int j=r[1];j<stop;j++){
                 auto start=f.raw.data()+size_t(j)*s.w+r[0];
                 input.insert(input.end(),start,start+r[2]);

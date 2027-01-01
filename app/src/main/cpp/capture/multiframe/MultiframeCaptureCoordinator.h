@@ -82,6 +82,9 @@ class MultiframeCaptureCoordinator final {
     // Bracketed Rexture capture: the setting gives the ring room for the extra frames. Arm after
     // prepareExperimentalMultiframeOnShutter.
     void setRextureBracketEnabled(bool enabled) noexcept;
+    // MFSR is on for this lens: the ring keeps a quad lens's own samples. Calibration always measures Bayer frames.
+    void setQuadRingEnabled(bool enabled) noexcept { quadRingEnabled_ = enabled; }
+    bool quadRingWanted() const noexcept { return quadRingEnabled_ && !calibrationCollecting_; }
     std::uint32_t preparedBracketFrameCount() const noexcept;
     // The newest ready frame in the ring, without freezing a burst.
     std::optional<metadata::FrameMetadataSnapshot> newestRingMetadata() noexcept;
@@ -126,6 +129,7 @@ class MultiframeCaptureCoordinator final {
     std::unique_ptr<MultiframeFrameRing> multiframeFrameRing_;
     std::size_t ringCapacity_ = 0;
     bool rextureBracketEnabled_ = false;
+    bool quadRingEnabled_ = false;
     bool collecting_ = false;
     std::unique_ptr<MfsrCaptureService> mfsrService_;
     std::unique_ptr<PendingMultiframeCapture> pendingMultiframeCapture_;

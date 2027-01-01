@@ -1,5 +1,6 @@
 package com.rawr.camera.ui.viewfinder
 
+import android.os.SystemClock
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -9,7 +10,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -27,25 +32,45 @@ import com.rawr.camera.model.CaptureUiState
 import com.rawr.camera.model.MfsrQuickState
 import com.rawr.camera.ui.CaptureTestTags
 import com.rawr.camera.ui.ViewfinderTextStyle
+import kotlinx.coroutines.delay
+
+/** How long the viewfinder says that the phone may move. */
+private const val TAKEN_NOTICE_MS = 2_000L
+
+/** What the status pill says about MFSR's press: [holdCount] while it gathers frames, [taken] for a moment after. */
+internal data class MfsrPress(val holdCount: String = "", val taken: Boolean = false)
+
+@Composable
+internal fun rememberMfsrPress(): MfsrPress {
+    val progress by MfsrCollector.progress.collectAsStateWithLifecycle()
+    val last by MfsrCollector.taken.collectAsStateWithLifecycle()
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(last) {
+        val leftMs = last?.let { TAKEN_NOTICE_MS - (SystemClock.elapsedRealtimeNanos() - it.atNs) / 1_000_000 } ?: 0L
+        // An old press, seen again when the viewfinder comes back, stays quiet.
+        shown = leftMs > 0L
+        if (shown) delay(leftMs)
+        shown = false
+    }
+    return MfsrPress(progress?.let { "${it.good}/${it.target}" }.orEmpty(), shown)
+}
 
 /** Drift, as a part of the limit, from which the alignment aid warns. */
 private const val DRIFT_WARNING = 0.7f
 
 /**
- * MFSR over the viewfinder: which merge the next photo gets on this lens, the frames gathered while collecting after
- * the press, and the alignment aid.
+ * MFSR over the viewfinder: which merge the next photo gets on this lens, and the alignment aid while frames are
+ * collected after the press. The status pill says when to hold still and when to move ([rememberMfsrPress]).
  */
 @Composable
 internal fun MfsrViewfinderOverlay(mfsr: MfsrQuickState, state: CaptureUiState, modifier: Modifier) {
     val progress by MfsrCollector.progress.collectAsStateWithLifecycle()
-    val collecting = progress
-    val drift = collecting?.offset?.length ?: 0f
+    val drift = progress?.offset?.length ?: 0f
     val text = when {
         !mfsr.runsOn(state) -> tr("MFSR isn't available on this lens · Rexture merges")
-        collecting == null -> "MFSR · ${mfsr.scale.label} size"
         drift >= 1f -> tr("Too far · move back to the centre")
         drift >= DRIFT_WARNING -> tr("Drifting · move back to the centre")
-        else -> "MFSR ${collecting.good}/${collecting.target}"
+        else -> "MFSR · ${mfsr.scale.label} size"
     }
     Box(modifier) {
         Text(
@@ -62,7 +87,7 @@ internal fun MfsrViewfinderOverlay(mfsr: MfsrQuickState, state: CaptureUiState, 
                 .padding(horizontal = 10.dp, vertical = 4.dp)
                 .testTag(CaptureTestTags.MFSR_STATUS)
         )
-        collecting?.offset?.let { MfsrGuide(it, Modifier.align(Alignment.Center)) }
+        progress?.offset?.let { MfsrGuide(it, Modifier.align(Alignment.Center)) }
     }
 }
 

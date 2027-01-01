@@ -139,7 +139,7 @@ int main(int argc,char** argv) try {
         auto first=j.metadata.front().cameraContext;
         if(!first||first->cameraId!=ctx->cameraId||first->lensId!=ctx->lensId||first->camera2Cfa!=ctx->camera2Cfa||
            j.metadata.front().focalLengthMm!=m.focalLengthMm) throw std::runtime_error("mixed lens");
-        req.cfa=ctx->rawPreviewCfa;req.ordinaryBayer=true;
+        req.cfa=ctx->rawPreviewCfa;req.knownMosaic=true;
         auto& a=burst.emplace_back();
         a.width=j.frame.width;a.height=j.frame.height;a.packedRowStrideBytes=a.width*2;
         a.metadata=m;a.timestampNs=m.timestampNs;a.raw16=bytes;

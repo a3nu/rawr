@@ -145,6 +145,7 @@ class SessionEngine {
     uint64_t startCalibrationCapture(const std::string& nonce);
     uint32_t preparedBracketFrameCount();
     void setRextureBracketEnabled(bool enabled);
+    void setMfsrActive(bool active);
     // 0 off, 1 auto, 2 on, 3 torch.
     void setFlashMode(int mode);
     uint64_t startPreparedMultiframeCapture(rawrcam::encoding::dng::DngCaptureContext baseDng,

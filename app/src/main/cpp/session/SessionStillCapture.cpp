@@ -223,6 +223,10 @@ uint32_t SessionEngine::preparedBracketFrameCount() {
     std::lock_guard<std::mutex> lock(mu_);
     return capture_.multiframe().preparedBracketFrameCount();
 }
+void SessionEngine::setMfsrActive(bool active) {
+    std::lock_guard<std::mutex> lock(mu_);
+    capture_.multiframe().setQuadRingEnabled(active);
+}
 void SessionEngine::setRextureBracketEnabled(bool enabled) {
     std::lock_guard<std::mutex> lock(mu_);
     capture_.multiframe().setRextureBracketEnabled(enabled);
@@ -337,16 +341,20 @@ uint32_t SessionEngine::prepareExperimentalMultiframe(uint32_t maxFrames, bool b
     return frames;
 }
 uint64_t SessionEngine::beginMultiframeCollection() {
-    if (const auto* controller = cameraControls_.controller();
-        !controller || controller->hasFullSizeCapture() || controller->deferredCaptureExposure() ||
+    auto* controller = cameraControls_.controller();
+    if (!controller || controller->hasFullSizeCapture() || controller->deferredCaptureExposure() ||
         controller->flashStillArmed())
         return 0u;
-    std::lock_guard<std::mutex> lock(mu_);
-    const auto newest = capture_.multiframe().beginCollection();
-    if (newest != 0u) {
-        multiframePressInFlight_ = true;
-        pipelineCallbacks_.setRawrAeHold(true);
+    std::uint64_t newest = 0;
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        newest = capture_.multiframe().beginCollection();
+        if (newest != 0u) {
+            multiframePressInFlight_ = true;
+            pipelineCallbacks_.setRawrAeHold(true);
+        }
     }
+    if (newest != 0u) controller->setCollectionHold(true);
     return newest;
 }
 std::vector<metadata::FrameMetadataSnapshot> SessionEngine::collectedMultiframeFrames(uint64_t afterNs) {
@@ -354,6 +362,7 @@ std::vector<metadata::FrameMetadataSnapshot> SessionEngine::collectedMultiframeF
     return capture_.multiframe().collectedFrames(afterNs);
 }
 uint32_t SessionEngine::prepareCollectedMultiframe(const std::vector<uint64_t>& timestampsNs) {
+    if (auto* controller = cameraControls_.controller()) controller->setCollectionHold(false);
     std::lock_guard<std::mutex> lock(mu_);
     pipelineCallbacks_.setRawrAeHold(false);
     const auto frames = capture_.multiframe().prepareCollectedFrames(timestampsNs);
@@ -580,6 +589,7 @@ uint32_t SessionEngine::adoptCollectedBurst(
     }
     rawrcam::capture::multiframe::FrozenBurst burst;
     for (auto& f : taken) {
+        if (!burst.frames.empty() && f.quadMerge != burst.quadMerge) continue;
         if (f.frames.size() != 1u || f.refs.size() != 1u || f.metadata.size() != 1u || f.colors.size() != 1u ||
             !f.snapshot)
             continue;
@@ -587,6 +597,7 @@ uint32_t SessionEngine::adoptCollectedBurst(
             burst.snapshot = std::move(f.snapshot);
         else
             burst.extraSnapshots.push_back(std::move(f.snapshot));
+        burst.quadMerge = f.quadMerge;
         burst.refs.push_back(f.refs.front());
         burst.frames.push_back(f.frames.front());
         burst.metadata.push_back(std::move(f.metadata.front()));
@@ -645,6 +656,7 @@ uint64_t SessionEngine::startPreparedMultiframeCapture(
     return requestId;
 }
 void SessionEngine::cancelPreparedMultiframeCapture() {
+    if (auto* controller = cameraControls_.controller()) controller->setCollectionHold(false);
     std::lock_guard<std::mutex> lock(mu_);
     pipelineCallbacks_.setRawrAeHold(false);
     capture_.multiframe().cancelPreparedMultiframeCapture();

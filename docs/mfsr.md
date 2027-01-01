@@ -4,7 +4,8 @@ The durable record of the MFSR work: goal, constraints, where the code is and wh
 the detail are in [native/multiframe/merge_mfsr](../native/multiframe/merge_mfsr/).
 
 **In the app as a merge of its own** (Multiframe → Merge Algorithm → MFSR,
-[Stage 22](../native/multiframe/merge_mfsr/STAGE22.md), [Stage 23](../native/multiframe/merge_mfsr/STAGE23.md)). First real photographs: 1 January 2027, see
+[Stage 22](../native/multiframe/merge_mfsr/STAGE22.md), [Stage 23](../native/multiframe/merge_mfsr/STAGE23.md),
+[Stage 24](../native/multiframe/merge_mfsr/STAGE24.md)). First real photographs: 1 January 2027, see
 [Next](#next).
 
 ## Goal and constraints (from the owner)
@@ -16,14 +17,15 @@ the detail are in [native/multiframe/merge_mfsr](../native/multiframe/merge_mfsr
   detail and less noise; 1.5× and 2× multiply the width and height, so 12.5 MP becomes about 28 or 50 MP. MFSR never
   crops or zooms. (The first versions, following the handoff notes, enlarged the centre to 12.5 MP. The owner
   corrected that on 1 January 2027.)
-- Ordinary Bayer, 8 to 16 MP input.
+- 8 to 16 MP input: ordinary Bayer, 2x2 quad, or quad that the camera already turned into Bayer.
 - Only on in-sensor zoom lenses, and on lenses with no 48/50 MP output in the app.
 - With MFSR selected on such a lens it never hands over to Rexture: it adapts and always gives a usable photo.
 - Below about 6 GB total working memory including camera and GPU. No root.
 - Targets: Vivo X300 Ultra and Oppo Find X9 Ultra, 14 to 460 mm equivalent, ISO 50 to 12800. Handheld trials may
   use 1/4 s on wide lenses, sparingly at 35 mm, and prefer 1/8 s or faster on tele. Count a crop once. Do not
   hard-code an OIS policy.
-- Menu: Multiframe → Merge Algorithm → MFSR, default 1.5×, frame count automatic by default (12 when chosen by hand).
+- Menu: Multiframe → Merge Algorithm → MFSR, default 1.5×, frame count always automatic (the owner dropped the
+  manual choice: it only allowed worse photos).
   The merged DNG is linear, three colours per pixel; its size is not a concern. Freeze uses the reference frame for
   moving areas; Blur and Remove are research modes.
 
@@ -34,10 +36,16 @@ the detail are in [native/multiframe/merge_mfsr](../native/multiframe/merge_mfsr
 | Setting | Default | What it does |
 | --- | --- | --- |
 | Scale | 1.5× | Output width and height over the sensor's: 1×, 1.5× or 2× |
-| Auto frame count | on | Up to 30, from noise, hand movement and free memory; off shows a slider (4 to 30, default 12) |
 | Strict frame selection | off | Collects after the press; leaves out soft, drifted and differently exposed frames |
 | Alignment aid | off | Collects after the press and shows the drift in the viewfinder |
 
+- **Frame count.** Always automatic: 2 to 30, from noise, hand movement, scale and free memory (`mfsrAutoFrames`).
+- **Mosaic.** Recognised from the samples of every burst. Quad frames are kept as the sensor gave them and merged
+  without a remosaic (RAW16; packed RAW10 and blocks larger than 2x2 are remosaiced first). The gain differences within
+  a quad block and hot pixels are corrected before the merge. The base DNG is remosaiced afterwards.
+- **Hold still, then move.** The status pill says "Hold still · 5/12" while frames are collected after the press, and
+  "Captured · OK to move" as soon as all are in memory. An ordinary shot says so at once: its frames are from just
+  before the press. Processing goes on in the background.
 - **Framing.** The scale does not change it. Framelines and composition crops work as with the other merges, on the
   larger photo.
 - **Lenses.** `image.superResolution` in the lens profile decides; the lens editor has a switch. A saved copy of a
@@ -74,14 +82,17 @@ the detail are in [native/multiframe/merge_mfsr](../native/multiframe/merge_mfsr
   was tinted green (phone, 1 January 2027; simulated false colour 4.8% without, 0.4% with, on Bayer data).
 - **Exposure.** Frames within 5% of the base frame's exposure are scaled to it; others are left out.
 - **No focus or exposure lock in ordinary shots,** the same as Rexture: the frames were buffered before the press.
-  Collecting after the press holds the app's auto exposure, but not the camera's own, and does not lock focus.
+  Collecting after the press locks the app's and the camera's auto exposure, and holds continuous focus where it was
+  (`setCollectionHold`).
+- **Blur of the merge.** Undone on brightness, never past the scene's own contrast, and not where it would only
+  sharpen noise (`Deblur.h`).
 - Captures journaled by the first MFSR build carry no scale and are finished at 1×.
 
 ## Code
 
 | Part | Path |
 | --- | --- |
-| CPU reference and alignment | `native/multiframe/merge_mfsr/{Reference,Alignment,Coverage}.cpp` |
+| CPU reference, alignment, deblur | `native/multiframe/merge_mfsr/{Reference,Alignment,Coverage,Deblur}.cpp` |
 | GLES 3.1 kernel and variants | `native/multiframe/merge_mfsr/Freeze.{h,cpp,glsl.inc}` |
 | RAW16 adapter, app step and output metadata | `app/src/main/cpp/capture/multiframe/frame_sr/` |
 | Call site | `app/src/main/cpp/capture/multiframe/mfsr/MfsrCaptureJob.cpp` (`runMfsr`) |
@@ -89,7 +100,8 @@ the detail are in [native/multiframe/merge_mfsr](../native/multiframe/merge_mfsr
 | Settings sent at the press | `integration/MultiframeWire.kt` → `capture/multiframe/MultiframeWire.h` |
 | Collection after the press, gyroscope | `integration/MfsrCollection.kt`, `integration/HandMotion.kt` |
 | Viewfinder | `ui/viewfinder/MfsrViewfinderOverlay.kt` |
-| Host replay and benchmark | `tools/frame_sr/` |
+| Quad rows into the frame ring | `quadRows` in `pipeline/RawCpuUploadPool.cpp`, `MultiframeFrameRing` |
+| Host replay and benchmark | `tools/frame_sr/`; detail against enlarging: `tools/frame_sr/resolution/` |
 | Phone benchmark APK | [gpu-tests/freeze](../gpu-tests/freeze/README.md) |
 
 `capture/multiframe/mfsr/` is the app's existing Rexture and HDR+ merge job; MFSR is one step inside it.
@@ -104,6 +116,9 @@ bash tools/frame_sr/build_gles.sh                 # then tmp/s17/replay_gles; FR
 
 All synthetic. None of it shows optical resolution gain or handheld success on a phone.
 
+- With a sharp lens, 2× from 12 frames is closer to the scene than an enlarged flawless 12 MP photo, on text, asphalt
+  and labelled cloth, and holds detail that photo cannot. With a soft lens it only lowers noise
+  ([Stage 24](../native/multiframe/merge_mfsr/STAGE24.md) has the numbers).
 - A request for 2× needs effective frame count 7.5 and phase coverage 0.32; 1.5× needs 3.5 and 0.13, with at least
   four usable frames. Below that the result is labelled as limited.
 - At a fixed shutter in simulation, 30 frames against 12 cut median flat noise 38.5% and texture error 1.4%. 32
@@ -117,11 +132,9 @@ All synthetic. None of it shows optical resolution gain or handheld success on a
 
 1. More photographs on the two target phones (the first, at 2x, showed the green edges and jagged lines): size, orientation, colour, corners, distortion
    correction, processing time, the notes in the description, and the drift dot's direction.
-2. Quad data, **the next thing to do**: the Oppo in-sensor zoom lenses give quad frames that are remosaiced before MFSR
-   sees them, which breaks thin slanted lines into beads (the owner's jagged 6x; the softer 20x hides it). In a
-   simulation at 2x with a sharp lens the detail error was 3.4% remosaiced against 1.8% with the original samples and
-   1.6% for real Bayer; the kernel still needs wider colour support for quad. Detail remosaic did not help. Keep the
-   original samples in capture and reconstruction, and compare on the phone.
+2. The quad route on the phone: 6x and 20x on the Oppo, smooth lines and right colours, viewfinder speed. The log line
+   `MULTIFRAME_RING_QUAD` shows that the original rows arrive, `FRAME_SR ... mosaic=quad` that they were merged.
+   Then the false colour that stays on fine text, and bare repeating patterns (Stage 24).
 3. Taking another photo while MFSR processes: it holds the burst's ring frames for longer than Rexture does.
 4. Real-scene comparisons with Rexture: text, motion, highlights and seams. Then tune the automatic frame count,
    whose noise target and movement floors are estimates.

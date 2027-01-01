@@ -425,6 +425,9 @@ void SessionFrameCallbacks::shutdownMultiframe() noexcept { engine_->capture_.mu
 bool SessionFrameCallbacks::multiframeEnabled() const noexcept {
     return engine_->capture_.multiframe().liveRawRingNeeded();
 }
+bool SessionFrameCallbacks::multiframeWantsQuad() const noexcept {
+    return engine_->capture_.multiframe().quadRingWanted();
+}
 void SessionFrameCallbacks::recordMultiframeFrame(VkCommandBuffer command, VkImage rawCopy, uint64_t timestampNs,
                                                   const metadata::FrameMetadataSnapshot& metadata,
                                                   const color::FrameColorTransform& color) {

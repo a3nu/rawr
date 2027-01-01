@@ -11,7 +11,24 @@ namespace rawr::mfsr {
 inline constexpr size_t minFrames=4, maxFrames=32;
 enum class Blend { Blur, Freeze, Remove };
 enum class Scale { Native, OneAndHalf, Double };
-enum class Bayer { RGGB, GRBG, GBRG, BGGR };
+// Colour order of the input. The Quad values are the same four orders with every colour filter covering 2x2 photosites,
+// read as the sensor delivers them (not remosaiced). Output mosaics are ordinary Bayer in the same order either way.
+enum class Bayer { RGGB, GRBG, GBRG, BGGR, QuadRGGB, QuadGRBG, QuadGBRG, QuadBGGR };
+constexpr int cfaOrder(Bayer b) { return int(b)&3; }
+constexpr int cfaShift(Bayer b) { return int(b)>>2; } // 0: one photosite per filter, 1: 2x2
+// Position in the 2x2 group of filters, raster order: the index of Noise and of black levels.
+constexpr int cfaSite(Bayer b,int x,int y) { const int s=cfaShift(b); return ((y>>s)&1)*2+((x>>s)&1); }
+constexpr int cfaColour(Bayer b,int x,int y) { const int i=cfaSite(b,x,y)^cfaOrder(b); return (i>>1)+(i&1); }
+// Reach of the sampling kernels. Same-colour filters of a quad sensor are four photosites apart, so the two guides
+// that separate colour from brightness look further; the one that draws the detail does not.
+inline constexpr int maxSide=7;
+struct Reach {
+    float broad=.18f, gradient=.021f; // guide falloff per squared photosite, and its slope normalisation
+    float near=1.5f; int around=1;    // local colour falloff, and photosites it reads beyond the nearest
+    float narrow=3.125f, cut=10;      // plain average: falloff, and squared distance where it ends (below 16)
+    int side=5;                       // the guides read this many photosites beyond the nearest, at most maxSide
+};
+constexpr Reach reachOf(Bayer b) { return cfaShift(b) ? Reach{.05f,.0016f,.9f,2,1.5f,13,7} : Reach{}; }
 using RGB = std::array<float, 3>;
 struct Offset { float x{}, y{}; };
 struct Mesh {

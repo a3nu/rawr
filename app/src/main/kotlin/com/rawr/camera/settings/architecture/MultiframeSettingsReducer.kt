@@ -50,6 +50,6 @@ internal fun reduceMultiframeSettings(
         val values = state.values
         state.withValues(values.copy(multiframeTuning = values.multiframeTuning.copy(mergeAlgorithm = action.value)))
     }
-    is SetMfsr -> state.withValues(state.values.copy(mfsr = action.value.sanitized()))
+    is SetMfsr -> state.withValues(state.values.copy(mfsr = action.value))
     else -> error("Unsupported multiframe settings action: $action")
 }

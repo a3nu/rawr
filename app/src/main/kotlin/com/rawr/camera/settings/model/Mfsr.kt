@@ -5,7 +5,7 @@ import kotlin.math.max
 
 /**
  * MFSR, the super resolution merge (native/multiframe/merge_mfsr): its settings, which lenses it runs on, and how many
- * frames it takes.
+ * frames it takes. The count always follows the scene ([mfsrAutoFrames]): there is no setting for it.
  */
 enum class MfsrScale(val scaleX2: Int, val label: String) {
     X1(2, "1×"),
@@ -16,10 +16,6 @@ enum class MfsrScale(val scaleX2: Int, val label: String) {
 data class MfsrSettings(
     /** Output width and height over the sensor's. The photo always shows the lens's whole view. */
     val scale: MfsrScale = MfsrScale.X15,
-    /** The app picks the frame count for the scene ([mfsrAutoFrames]). */
-    val autoFrames: Boolean = true,
-    /** Frame count while [autoFrames] is off. */
-    val frames: Int = DEFAULT_FRAMES,
     /** Collect after the press and leave out soft or drifted frames. */
     val strict: Boolean = false,
     /** Show the phone's drift in the viewfinder while collecting after the press. */
@@ -28,11 +24,9 @@ data class MfsrSettings(
     /** The frames come after the press instead of from the ones already in memory. */
     val collectsAfterPress: Boolean get() = strict || guide
 
-    fun sanitized(): MfsrSettings = copy(frames = frames.takeIf { it in FRAME_RANGE } ?: DEFAULT_FRAMES)
-
     companion object {
+        /** Frames when the camera reports nothing about the scene. */
         const val DEFAULT_FRAMES = 12
-        val FRAME_RANGE = 4..MAX_BURST_FRAMES
     }
 }
 

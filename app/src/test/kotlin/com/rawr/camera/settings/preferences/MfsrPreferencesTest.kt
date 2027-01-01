@@ -19,10 +19,10 @@ class MfsrPreferencesTest {
     private val repository = SettingsPreferencesRepository(ApplicationProvider.getApplicationContext<Context>(), defaults)
 
     @Test fun settingsRoundTripAndStartAtTheDefaults() {
-        assertEquals(MfsrSettings(MfsrScale.X15, autoFrames = true, frames = 12, strict = false, guide = false),
+        assertEquals(MfsrSettings(MfsrScale.X15, strict = false, guide = false),
             repository.decodeBackup(mutablePreferencesOf())!!.mfsr)
-        for (mfsr in listOf(MfsrSettings(MfsrScale.X2, false, 20, strict = true, guide = false),
-            MfsrSettings(MfsrScale.X1, true, 6, strict = false, guide = true))) {
+        for (mfsr in listOf(MfsrSettings(MfsrScale.X2, strict = true, guide = false),
+            MfsrSettings(MfsrScale.X1, strict = false, guide = true))) {
             val encoded = repository.encodeForBackup(defaults.copy(mfsr = mfsr))
             assertEquals(mfsr, repository.decodeBackup(encoded)!!.mfsr)
         }

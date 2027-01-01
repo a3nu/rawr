@@ -79,8 +79,4 @@ class MfsrTest {
         assertEquals(12, mfsrAutoFrames(MfsrScale.X15, MfsrScene()))
     }
 
-    @Test fun frameChoiceOutsideTheRangeFallsBack() {
-        assertEquals(12, MfsrSettings(frames = 99).sanitized().frames)
-        assertEquals(30, MfsrSettings(frames = 30).sanitized().frames)
-    }
 }

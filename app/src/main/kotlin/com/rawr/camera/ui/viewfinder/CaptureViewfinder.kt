@@ -250,6 +250,7 @@ internal fun CaptureViewfinder(
             }
             // One status pill for every capture wait, in one place: moving it
             // while it fades out left an empty pill behind.
+            val mfsrPress = rememberMfsrPress()
             CaptureStatusNotice(
                 longExposure = state.longExposure,
                 holdActive = state.bracketHoldActive,
@@ -258,7 +259,9 @@ internal fun CaptureViewfinder(
                 orientation = state.orientation,
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = 56.dp),
                 fullSizeBinnedStills = state.fullSizeBinnedStills,
-                fullSizeBurstsToSingle = state.fullSizeBurstsToSingle
+                fullSizeBurstsToSingle = state.fullSizeBurstsToSingle,
+                holdCount = mfsrPress.holdCount,
+                frameSetTaken = mfsrPress.taken
             )
         }
         quick.mfsr?.takeIf { state.captureMode == CaptureMode.Photo && state.selectedLensId.isNotEmpty() }?.let { mfsr ->

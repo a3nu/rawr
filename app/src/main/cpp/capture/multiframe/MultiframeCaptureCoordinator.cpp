@@ -251,6 +251,7 @@ uint32_t MultiframeCaptureCoordinator::adoptFrozen(std::optional<FrozenBurst> fr
     pending->metadata = std::move(frozen->metadata);
     pending->colors = std::move(frozen->colors);
     pending->referenceIndex = frozen->referenceIndex;
+    pending->quadMerge = frozen->quadMerge;
     pending->referenceMetadata = frozen->referenceMetadata;
     pending->referenceColor = frozen->referenceColor;
     const uint32_t frameCount = static_cast<uint32_t>(pending->frames.size());
@@ -378,6 +379,10 @@ uint64_t MultiframeCaptureCoordinator::startPreparedMultiframeCapture(
             }
         }
         abandonActiveBracket();
+        // The ring's quad samples were kept for MFSR, and only it reads them as they are: a switch to another merge a
+        // moment before the press does not lose the photo.
+        if (pendingMultiframeCapture_->quadMerge && pendingMultiframeCapture_->referenceMetadata.quadSamples)
+            tuning.mfsr = 1u;
         const bool captureFilmEnabled = baseDng.captureFilm ? baseDng.captureFilmEnabled : filmEnabled;
         const auto captureFilm = baseDng.captureFilm ? *baseDng.captureFilm : filmLook;
         auto capture = std::move(pendingMultiframeCapture_);

@@ -457,6 +457,10 @@ extern "C" JNIEXPORT jint JNICALL Java_com_rawr_camera_integration_NativePreview
     JNIEnv*, jobject, jlong h) {
     return static_cast<jint>(rawrcam::session::preparedBracketFrameCount(handle(h)));
 }
+extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setMfsrActive(
+    JNIEnv*, jobject, jlong h, jboolean v) {
+    rawrcam::session::setMfsrActive(handle(h), v == JNI_TRUE);
+}
 extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setRextureBracketEnabled(
     JNIEnv*, jobject, jlong h, jboolean v) {
     rawrcam::session::setRextureBracketEnabled(handle(h), v == JNI_TRUE);

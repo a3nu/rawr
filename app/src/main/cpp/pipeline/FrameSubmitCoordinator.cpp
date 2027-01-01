@@ -808,6 +808,21 @@ FrameSubmitCoordinator::RecordedSubmit FrameSubmitCoordinator::recordSubmitComma
                                                          colorState);
         };
     }
+    // MFSR on a quad lens reconstructs from the sensor's own samples (the viewfinder keeps the remosaiced frame).
+    const QuadRows quad = recordInput.multiframeEnabled && !ringDirect && config_.diagnosticMode == 0u &&
+                                  capturePort_.multiframeWantsQuad()
+                              ? quadRows(*acquired.raw)
+                              : QuadRows{};
+    if (quad.buffer != VK_NULL_HANDLE) {
+        recordInput.multiframeQuadRows = quad.buffer;
+        recordInput.multiframeQuadRowPixels = quad.rowPixels;
+        recordInput.pushMultiframeFromBuffer = [&, command = slot->command](VkBuffer buffer, uint32_t rowLengthPixels) {
+            auto quadMetadata = metadata;
+            quadMetadata.quadSamples = true;
+            capturePort_.recordMultiframeFrameFromBuffer(command, buffer, rowLengthPixels, params.timestampNs,
+                                                         quadMetadata, colorState);
+        };
+    }
     recordInput.distortionCorrectionEnabled = distortionCorrectionEnabled_.load(std::memory_order_relaxed);
     recordInput.videoCropOutWidth = videoCropOutWidth_.load(std::memory_order_relaxed);
     recordInput.videoCropOutHeight = videoCropOutHeight_.load(std::memory_order_relaxed);

@@ -303,7 +303,7 @@ private const val FULL_SIZE_FALLBACK_NOTICE_MS = 3_000L
 /**
  * The one capture status pill, in priority order: a long exposure's countdown
  * (or "Hold still" while untimed), "Hold still" until post-shutter frames are
- * in (felt as a tick at the end), "Restoring preview…", a moment's note when
+ * in (felt as a tick at the end), "OK to move" once MFSR has its frames, "Restoring preview…", a moment's note when
  * the camera skipped full res (the counters went up), and before the press
  * what a long exposure will be (one frame, or a stacked burst with multiframe on).
  */
@@ -316,7 +316,11 @@ internal fun CaptureStatusNotice(
     orientation: Orientation,
     modifier: Modifier = Modifier,
     fullSizeBinnedStills: Long = 0L,
-    fullSizeBurstsToSingle: Long = 0L
+    fullSizeBurstsToSingle: Long = 0L,
+    /** Frames gathered of the frames wanted while holding still ("5/12"); empty when not counted. */
+    holdCount: String = "",
+    /** Every frame of the last press is in: says for a moment that the phone may move. */
+    frameSetTaken: Boolean = false
 ) {
     var seenStills by remember { mutableLongStateOf(fullSizeBinnedStills) }
     var seenBursts by remember { mutableLongStateOf(fullSizeBurstsToSingle) }
@@ -356,6 +360,7 @@ internal fun CaptureStatusNotice(
             else "Hold still"
         }
         holdActive -> "Hold still"
+        frameSetTaken -> "Captured · OK to move"
         restoringPreview -> "Restoring preview…"
         fallback != null -> fallback
         longExposure.deferredNs > 0L -> buildString {
@@ -371,8 +376,8 @@ internal fun CaptureStatusNotice(
     if (text != null) shown = text
     AnimatedVisibility(visible = text != null, enter = fadeIn(tween(80)), exit = fadeOut(tween(250)), modifier = modifier) {
         Text(
-            tr(shown),
-            color = Color.White,
+            if (shown == "Hold still" && holdCount.isNotEmpty()) "${tr(shown)} · $holdCount" else tr(shown),
+            color = if (shown == "Captured · OK to move") Color(0xFF69F0AE) else Color.White,
             fontSize = 14.sp,
             textAlign = TextAlign.Center,
             style = ViewfinderTextStyle,

@@ -118,9 +118,27 @@ std::optional<FrozenBurst> MultiframeFrameRing::freezeFrame(std::uint64_t frameI
     out.frames.push_back(frame);
     out.metadata.push_back(meta->second);
     out.colors.push_back(col->second);
+    out.quadMerge = meta->second.quadSamples;
     out.referenceMetadata = meta->second;
     out.referenceColor = col->second;
     return out;
+}
+
+void MultiframeFrameRing::keepOneMosaic(FrozenBurst& out) const {
+    const auto quad = [&](const rawr::zsl_ring::RawImageRef& ref) {
+        const auto meta = metadata_.find(ref.frameId);
+        return meta != metadata_.end() && meta->second.quadSamples;
+    };
+    if (out.refs.empty()) return;
+    out.quadMerge = quad(out.refs.back());
+    for (auto it = out.refs.begin(); it != out.refs.end();) {
+        if (quad(*it) == out.quadMerge) {
+            ++it;
+        } else {
+            out.snapshot->release(it->frameId);
+            it = out.refs.erase(it);
+        }
+    }
 }
 
 bool MultiframeFrameRing::describe(FrozenBurst& out) const {
@@ -175,6 +193,7 @@ std::optional<FrozenBurst> MultiframeFrameRing::freezeFrames(const std::vector<s
         else
             out.snapshot->release(ref.frameId);
     }
+    keepOneMosaic(out);
     if (out.refs.size() < 2u || !describe(out)) return std::nullopt;
     out.referenceIndex = static_cast<std::uint32_t>(out.frames.size() / 2u);
     out.referenceMetadata = out.metadata[out.referenceIndex];
@@ -214,6 +233,7 @@ std::optional<FrozenBurst> MultiframeFrameRing::freeze(std::size_t maxFrames, st
         const auto meta = metadata_.find(it->frameId);
         it = meta != metadata_.end() && meta->second.optimizedStillRequestId.value_or(0) != 0 ? drop(it) : std::next(it);
     }
+    keepOneMosaic(out);
     while (out.refs.size() > requested) drop(out.refs.begin());
     if (out.refs.size() < 2u) return std::nullopt;
     // Under sustained pressure use a fresh single frame, not an old pinned burst.

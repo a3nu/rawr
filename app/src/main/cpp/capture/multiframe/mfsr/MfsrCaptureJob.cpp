@@ -1,6 +1,7 @@
 #include "capture/multiframe/mfsr/MfsrCaptureJob.h"
 #include "capture/CalibratedCaptureDefects.h"
 #include "capture/multiframe/frame_sr/FrameSrCapture.h"
+#include "capture/multiframe/frame_sr/QuadSamples.h"
 #include "capture/multiframe/MemAvailable.h"
 #include "diagnostics/timing/CaptureStageTimer.h"
 #include "capture/multiframe/MultiframeReadbackPolicy.h"
@@ -234,7 +235,7 @@ void MfsrCaptureJob::runStages(Published& published) {
         if (mp >= 16 && mp <= 56) {
             stripPixels = std::uint64_t(mp) * 1'000'000u;
             stripReason = "property";
-        } else if (job && job->setRowWindow && memAvailable != 0) {
+        } else if (job && job->setRowWindow && memAvailable != 0 && !work->tuning.mfsr) {  // MFSR has its own plan
             // Merging next to the system's own working set: leave the rest of what is available to it, and to the
             // stitched frame and the JPEG develop that follow.
             const std::uint64_t budget = memAvailable / 4u * 3u;
@@ -289,6 +290,30 @@ void MfsrCaptureJob::runStages(Published& published) {
     // reference remosaiced to Bayer (quadMergeBayerBase) is the merge's base view and the base DNG.
     const bool quadMerge = tuning.quadMerge != 0;
     std::shared_ptr<std::vector<std::uint8_t>> quadBase;
+    auto wallMs = [](const std::chrono::steady_clock::time_point& t0) {
+        return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    };
+    const auto makeQuadBase = [&](bool corrected) {
+        const auto begin = std::chrono::steady_clock::now();
+        auto base = std::make_shared<std::vector<std::uint8_t>>();
+        job->readJournalFrame(job->referenceIndex, *base);
+        if (base->size() != std::size_t(ctx.rawWidth) * ctx.rawHeight * sizeof(std::uint16_t))
+            throw std::runtime_error("quad_base_journal_frame_size");
+        if (!corrected) QuadSamples().correct(*base, ctx.rawWidth, ctx.rawHeight, job->referenceMetadata);
+        const auto& black = job->referenceMetadata.blackLevelPhysicalRggb;
+        const float blackMean = 0.25f * (black[0] + black[1] + black[2] + black[3]);
+        std::unique_ptr<BlockRemosaicGpu> gpu;
+        try {
+            gpu = std::make_unique<BlockRemosaicGpu>(ctx.vulkan, ctx.rawWidth, ctx.rawHeight);
+        } catch (const std::exception& e) {
+            LOGE("QUAD_MERGE_BASE_GPU_UNAVAILABLE %s", e.what());
+        }
+        const bool onGpu = quadMergeBayerBase(*base, ctx.rawWidth, ctx.rawHeight, *job->referenceMetadata.cameraContext,
+                                              blackMean, gpu.get());
+        LOGI("QUAD_MERGE_BASE requestId=%llu ref=%u gpu=%d ms=%.1f", static_cast<unsigned long long>(work->requestId),
+             job->referenceIndex, onGpu ? 1 : 0, wallMs(begin));
+        return base;
+    };
     auto frozenTonemap = work->frozenTonemap;
     mergedJpeg.output.outputGamut = rawrcam::tonemap_integration::applyDisplayP3Output(
                                         mergedJpeg.output.outputGamut == rawrcam::encoding::jpeg::OutputGamut::DisplayP3,
@@ -299,9 +324,6 @@ void MfsrCaptureJob::runStages(Published& published) {
     const auto sharpnessScores = work->sharpnessScores;
     const double sharpnessMs = work->sharpnessMs;
     double baseReadMs = 0.0, projectMs = 0.0, rgbPrepMs = 0.0;
-    auto wallMs = [](const std::chrono::steady_clock::time_point& t0) {
-        return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-    };
     // Shared EXIF inputs (capture settings; timings attach per file horizon).
     MultiframeTuningView tuningView{};
     tuningView.outputScale = tuning.outputScale;
@@ -522,6 +544,8 @@ void MfsrCaptureJob::runStages(Published& published) {
                         packed.rowStrideBytes = ctx.rawWidth * static_cast<std::uint32_t>(sizeof(std::uint16_t));
                         if (quadMerge) {
                             // The journal's reference is quad: the DNG gets the Bayer base, never that frame.
+                            // MFSR leaves the frames as the sensor gave them (the ring's), and needs no base itself.
+                            if (!quadBase && work->tuning.mfsr) quadBase = makeQuadBase(false);
                             if (!quadBase) throw std::runtime_error("quad_base_missing");
                             packed.pixels = std::move(*quadBase);
                             quadBase.reset();
@@ -737,7 +761,7 @@ void MfsrCaptureJob::runStages(Published& published) {
     };
     // MFSR makes the photo itself (frame_sr/FrameSrCapture.h): it adapts to a weak burst, little memory or a failed GPU,
     // and never hands over to the merges below.
-    const bool mfsr = work->tuning.mfsr && !stripMode && !quadMerge && !job->ladder;
+    const bool mfsr = work->tuning.mfsr && !stripMode && !job->ladder;
     const std::string mfsrMarker =
         mfsr ? frameSrMarkerPath(persistence::jobPath(ctx.filesDir, baseDisplayName)) : std::string();
     const auto runMfsr = [&] {
@@ -846,30 +870,10 @@ void MfsrCaptureJob::runStages(Published& published) {
                 !job->referenceMetadata.cameraContext)
                 throw std::runtime_error("quad_merge_needs_rexture_journal");
             if (work->awaitDurable) work->awaitDurable();  // the reference is read from the journal
-            const auto begin = std::chrono::steady_clock::now();
-            auto base = std::make_shared<std::vector<std::uint8_t>>();
-            job->readJournalFrame(job->referenceIndex, *base);
-            if (base->size() != std::size_t(ctx.rawWidth) * ctx.rawHeight * sizeof(std::uint16_t))
-                throw std::runtime_error("quad_base_journal_frame_size");
-            const auto& black = job->referenceMetadata.blackLevelPhysicalRggb;
-            const float blackMean = 0.25f * (black[0] + black[1] + black[2] + black[3]);
-            bool onGpu = false;
-            {
-                std::unique_ptr<BlockRemosaicGpu> gpu;
-                try {
-                    gpu = std::make_unique<BlockRemosaicGpu>(ctx.vulkan, ctx.rawWidth, ctx.rawHeight);
-                } catch (const std::exception& e) {
-                    LOGE("QUAD_MERGE_BASE_GPU_UNAVAILABLE %s", e.what());
-                }
-                onGpu = quadMergeBayerBase(*base, ctx.rawWidth, ctx.rawHeight, *job->referenceMetadata.cameraContext,
-                                           blackMean, gpu.get());
-            }
-            quadBase = std::move(base);
+            quadBase = makeQuadBase(true);
             quadBaseUpload.emplace().initialize(ctx.vulkan, std::size_t(ctx.rawWidth) *
                                                       (stripMode ? strips.front().rows : ctx.rawHeight) *
                                                       sizeof(std::uint16_t));
-            LOGI("QUAD_MERGE_BASE requestId=%llu ref=%u gpu=%d ms=%.1f", static_cast<unsigned long long>(requestId),
-                 job->referenceIndex, onGpu ? 1 : 0, wallMs(begin));
         }
         // The Bayer base rows [y0, y0 + rows) as the merge's base view (replacing the previous window's).
         const auto setQuadBaseRows = [&](std::uint32_t y0, std::uint32_t rows) {

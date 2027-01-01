@@ -1511,6 +1511,8 @@ struct NativeCameraController::Impl final : CameraEventSink {
         pendingFocusMode = {};
         fullSizeFocusDistance.reset();
         control.viewfinderFocusHold.reset();
+        control.collectionHold = false;
+        control.collectionFocusHold.reset();
         focusHoldFramesLeft = 0;
         invalidateFocus(control);
         captureChanged.notify_all();
@@ -2110,6 +2112,15 @@ struct NativeCameraController::Impl final : CameraEventSink {
         diag(std::string("CAMERA_FACE_DETECTION enabled=") + (enabled ? "true" : "false"));
         submitRepeatingLocked();
     }
+    void setCollectionHoldValue(bool hold) {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (control.collectionHold == hold) return;
+        control.collectionHold = hold;
+        control.collectionFocusHold = hold ? control.appliedFocusDistance : std::nullopt;
+        diag(std::string("CAMERA_COLLECTION_HOLD on=") + (hold ? "1" : "0") + " diopters=" +
+             (control.collectionFocusHold ? std::to_string(*control.collectionFocusHold) : "unknown") +
+             " sent=" + (submitRepeatingLocked() ? "1" : "0"));
+    }
     void setOisEnabledValue(bool enabled) {
         std::lock_guard<std::mutex> lock(mutex);
         oisEnabledPreference = enabled;
@@ -2662,6 +2673,7 @@ void NativeCameraController::setOisEnabled(bool enabled) { impl_->setOisEnabledV
 void NativeCameraController::setAntibandingMode(uint8_t mode) { impl_->setAntibandingModeValue(mode); }
 void NativeCameraController::setAutoMinFps(int fps) { impl_->setAutoMinFpsValue(fps); }
 void NativeCameraController::setAePriorityDisabled(bool disabled) { impl_->setAePriorityDisabledValue(disabled); }
+void NativeCameraController::setCollectionHold(bool hold) { impl_->setCollectionHoldValue(hold); }
 void NativeCameraController::setFaceDetectionEnabled(bool enabled) { impl_->setFaceDetectionEnabledValue(enabled); }
 void NativeCameraController::setVideoMode(bool video, int fps) { impl_->setVideoModeValue(video, fps); }
 void NativeCameraController::setShutterAngleDegrees(double degrees) { impl_->setShutterAngle(degrees); }

@@ -15,7 +15,7 @@ int main(){
     request.cancel=&stop;
     assert(merge(request,out)==Status::Cancelled && out.width==17);
     stop=false;
-    request.ordinaryBayer=true; request.cfa=3; request.equivalentMm=230;
+    request.knownMosaic=true; request.cfa=3; request.equivalentMm=230;
     constexpr unsigned w=4080,h=3060,stride=w*2+16;
     std::vector<imaging::RawSnapshot> burst(12);
     for(unsigned i=0;i<12;++i){
