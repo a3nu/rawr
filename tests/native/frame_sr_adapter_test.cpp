@@ -1,4 +1,5 @@
 // The adapter's frame loader, image area and code scale against its plain path.
+#include <array>
 #include <cassert>
 #include <cmath>
 #include <cstdio>
@@ -172,6 +173,40 @@ int main() {
     const std::size_t sites = std::size_t(base.width) * base.height;
     for (std::size_t i = 0; i < sites; ++i) difference += std::abs(int(read(even.pixels, i)) - int(read(base.pixels, i)));
     assert(difference / double(sites) < 1.0);
+
+    // A grey scene on a sensor whose red and blue are weaker than green stays grey, given the white balance.
+    constexpr float kResponse[3] = {0.5f, 1.0f, 0.6f};
+    auto tinted = plain;
+    for (auto& f : tinted)
+        for (unsigned y = 0; y < kHeight; ++y)
+            for (unsigned x = 0; x < kWidth; ++x) {
+                const std::size_t i = std::size_t(y) * kWidth + x;
+                const int code = int(std::lround(64 + (read(f.raw16, i) - 64) * kResponse[kBggr[2 * (y & 1) + (x & 1)]]));
+                f.raw16[2 * i] = std::uint8_t(code);
+                f.raw16[2 * i + 1] = std::uint8_t(code >> 8);
+            }
+    const auto tint = [&](std::array<float, 3> balance) {
+        auto grey = request;
+        grey.frames.clear();
+        for (const auto& f : tinted) grey.frames.push_back(&f);
+        grey.areaWidth = grey.areaHeight = 256;
+        grey.linearRgb = true;
+        grey.codeScale = 16;
+        grey.balance = balance;
+        frame_sr::Result out;
+        assert(frame_sr::merge(grey, out) == frame_sr::Status::Ok);
+        double error = 0;
+        const std::size_t count = std::size_t(out.width) * out.height;
+        for (std::size_t i = 0; i < count; ++i) {
+            float c[3];
+            for (std::size_t k = 0; k < 3; ++k) c[k] = (read(out.pixels, 3 * i + k) / 16.0f - 64) / kResponse[k];
+            error += std::abs(c[0] - c[1]) + std::abs(c[2] - c[1]);
+        }
+        return error / double(count);
+    };
+    const double balanced = tint({2.0f, 1.0f, 1.0f / 0.6f}), unbalanced = tint({1, 1, 1});
+    std::printf("grey tint %.2f codes balanced, %.2f not\n", balanced, unbalanced);
+    assert(balanced < 0.5 * unbalanced);
 
     // Nothing readable publishes nothing.
     loaded.load = [](std::size_t) -> const RawSnapshot* { return nullptr; };

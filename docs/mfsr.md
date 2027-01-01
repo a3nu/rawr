@@ -4,8 +4,7 @@ The durable record of the MFSR work: goal, constraints, where the code is and wh
 the detail are in [native/multiframe/merge_mfsr](../native/multiframe/merge_mfsr/).
 
 **In the app as a merge of its own** (Multiframe → Merge Algorithm → MFSR,
-[Stage 22](../native/multiframe/merge_mfsr/STAGE22.md), [Stage 23](../native/multiframe/merge_mfsr/STAGE23.md)). No real photograph has gone through it on a phone yet: the
-first test build never started it (the engine refused the app's settings list, since fixed). See
+[Stage 22](../native/multiframe/merge_mfsr/STAGE22.md), [Stage 23](../native/multiframe/merge_mfsr/STAGE23.md)). First real photographs: 1 January 2027, see
 [Next](#next).
 
 ## Goal and constraints (from the owner)
@@ -70,6 +69,9 @@ first test build never started it (the engine refused the app's settings list, s
 - **Memory.** One RAW frame is read at a time: 6 bytes per frame and sensor pixel, 6 bytes per output pixel
   (300 MB at 50 MP) and 256 MiB, within half of the available memory and at most 2.5 GiB.
   The GPU delivers finished tiles straight into the photo; a second copy would take 800 MB at 50 MP.
+- **White balance.** The frames are balanced with the base frame's neutral point before merging and unbalanced after,
+  so the DNG still holds sensor colours. The kernel shares fine detail between the colours; without this every edge
+  was tinted green (phone, 1 January 2027; simulated false colour 4.8% without, 0.4% with, on Bayer data).
 - **Exposure.** Frames within 5% of the base frame's exposure are scaled to it; others are left out.
 - **No focus or exposure lock in ordinary shots,** the same as Rexture: the frames were buffered before the press.
   Collecting after the press holds the app's auto exposure, but not the camera's own, and does not lock focus.
@@ -113,9 +115,12 @@ All synthetic. None of it shows optical resolution gain or handheld success on a
 
 ## Next
 
-1. First photographs on the two target phones: size, orientation, colour, corners, distortion
+1. More photographs on the two target phones (the first, at 2x, showed the green edges and jagged lines): size, orientation, colour, corners, distortion
    correction, processing time, the notes in the description, and the drift dot's direction.
-2. Quad data: the Oppo in-sensor zoom lenses give quad frames that are remosaiced before MFSR sees them. Keep the
+2. Quad data, **the next thing to do**: the Oppo in-sensor zoom lenses give quad frames that are remosaiced before MFSR
+   sees them, which breaks thin slanted lines into beads (the owner's jagged 6x; the softer 20x hides it). In a
+   simulation at 2x with a sharp lens the detail error was 3.4% remosaiced against 1.8% with the original samples and
+   1.6% for real Bayer; the kernel still needs wider colour support for quad. Detail remosaic did not help. Keep the
    original samples in capture and reconstruction, and compare on the phone.
 3. Taking another photo while MFSR processes: it holds the burst's ring frames for longer than Rexture does.
 4. Real-scene comparisons with Rexture: text, motion, highlights and seams. Then tune the automatic frame count,

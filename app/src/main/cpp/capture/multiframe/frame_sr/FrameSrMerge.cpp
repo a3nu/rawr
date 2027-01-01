@@ -89,6 +89,19 @@ double exposureGain(const FrozenBurst& burst, std::size_t i) {
     return frame > 0 ? light(burst.metadata[burst.referenceIndex]) / frame : 0.0;
 }
 
+// What makes grey equal in the three colours: the camera's neutral point, or else its white balance gains.
+std::array<float, 3> whiteBalance(const metadata::FrameMetadataSnapshot& m) {
+    const auto& n = m.neutralColorPoint;
+    const auto& g = m.colorCorrectionGainsRggb;
+    const float green = 0.5f * (g[1] + g[2]);
+    for (const auto& b : {std::array<float, 3>{n[1] / n[0], 1.0f, n[1] / n[2]},
+                          std::array<float, 3>{g[0] / green, 1.0f, g[3] / green}})
+        if (std::isfinite(b[0]) && std::isfinite(b[2]) && b[0] >= 0.25f && b[0] <= 8.0f && b[2] >= 0.25f &&
+            b[2] <= 8.0f && (b[0] != 1.0f || b[2] != 1.0f))
+            return b;
+    return {1.0f, 1.0f, 1.0f};
+}
+
 // The frames with the reference's exposure, or nearly, capped to the `limit` nearest to it, in capture order.
 std::vector<std::size_t> selectFrames(const FrozenBurst& burst, std::size_t limit) {
     std::vector<std::size_t> out;
@@ -199,6 +212,7 @@ bool reconstruct(FrozenBurst& burst, FrameReader& reader, const Source& source, 
     for (const std::size_t i : selected)
         request.gains.push_back(i == burst.referenceIndex ? 1.0f : float(exposureGain(burst, i)));
     request.cfa = cfa;
+    request.balance = whiteBalance(referenceMetadata);
     request.scaleX2 = options.scaleX2;
     request.ordinaryBayer = true;
     request.linearRgb = true;

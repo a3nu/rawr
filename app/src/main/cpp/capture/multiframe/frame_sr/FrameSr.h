@@ -1,5 +1,6 @@
 #pragma once
 #include "imaging/RawSnapshot.h"
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -25,6 +26,10 @@ struct Request {
     std::size_t loadCount = 0;
     // Per frame: the reference's exposure over this frame's, within 6% of 1. Empty: all are exposed alike.
     std::vector<float> gains;
+    // R, G, B factors that make a grey surface equal in all three, green 1. The kernel shares fine detail between the
+    // colours, so without them every edge is tinted (green, where red and blue are the weaker channels). Divided out
+    // of the output again.
+    std::array<float, 3> balance{1, 1, 1};
     std::size_t preferred = 0; // reference to use when it is usable
     // Image area inside the frame, all of which is reconstructed. Zero size is the whole frame.
     unsigned areaLeft = 0, areaTop = 0, areaWidth = 0, areaHeight = 0;

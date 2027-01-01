@@ -15,12 +15,13 @@ belongs in Git and [CHANGELOG.md](../CHANGELOG.md).
 Branch `claude/relaxed-brahmagupta-xdacuo` carries the MFSR work through Stage 23; see [mfsr.md](mfsr.md). It
 keeps the lens's whole view: 12.5 MP frames become 12.5, 28 or 50 MP at 1×, 1.5× or 2×, never a crop. It is a
 merge of its own with its own settings, runs only on marked lenses, never hands over to Rexture and writes linear
-DNGs. The owner signed this design off. 
-**No real photograph has gone through it on a phone.** The owner's first test gave instant 12 MP photos: the engine
+DNGs. The owner signed this design off.
+The owner's first test gave instant 12 MP photos: the engine
 refused the longer settings list those builds sent (37 values, 34 known) and used its defaults, so Rexture merged, and
 HDR+ and the multiframe options were ignored too. Fixed; `tests/fixtures/multiframe_wire.txt` now checks both sides.
-A refused list logs `MULTIFRAME_SETTINGS_REJECTED`. Next: that phone test again, then
-quad data for the Oppo in-sensor zoom lenses, and the 0.4.0 bump once the photographs look right.
+A refused list logs `MULTIFRAME_SETTINGS_REJECTED`. The second test worked at 50 MP: green edges on 2x (merged without
+white balance; fixed, not yet seen on a phone), jagged lines on 6x (quad frames converted to Bayer first), 20x good.
+Next: quad data for the Oppo in-sensor zoom lenses, and the 0.4.0 bump once the photographs look right.
 
 Cloud build notes: the SDK hosts are allowed in the owner's Default environment. Maven Central answered HTTP 429;
 `https://maven-central.storage-download.googleapis.com/maven2/` through a `-I` init script outside the repository
