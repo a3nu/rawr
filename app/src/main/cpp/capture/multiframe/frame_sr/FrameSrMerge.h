@@ -10,6 +10,7 @@
 #include <string>
 
 #include "capture/multiframe/FrozenBurst.h"
+#include "capture/multiframe/frame_sr/FrameSr.h"
 #include "imaging/RawSnapshot.h"
 
 namespace rawrcam::capture::multiframe {
@@ -19,6 +20,7 @@ enum class FrameSrEngine : std::uint8_t { Gpu, Cpu, Base };
 
 struct FrameSrOptions {
     unsigned scaleX2 = 3;  // 2, 3 or 4: 1x, 1.5x, 2x
+    frame_sr::Motion motion = frame_sr::Motion::Freeze;
     bool strict = false;   // leave soft frames out when enough sharp ones remain
     FrameSrEngine engine = FrameSrEngine::Gpu;  // the first one to try
     std::uint64_t memAvailableBytes = 0;        // 0: unknown
@@ -31,6 +33,7 @@ struct FrameSrMergeResult {
     // Geometry, shading map and lens calibration follow the new size.
     std::shared_ptr<imaging::RawSnapshot> frame;
     FrameSrEngine engine = FrameSrEngine::Gpu;
+    frame_sr::Motion motion = frame_sr::Motion::Freeze;  // what became of moving things
     std::string note;          // what limited the result, for the photo's description; empty when nothing did
     std::uint32_t frames = 0;  // journaled frames given to the reconstruction
     std::uint32_t usable = 0;  // of those, registered and merged

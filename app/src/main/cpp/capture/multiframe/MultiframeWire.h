@@ -17,8 +17,8 @@ namespace rawrcam::capture::multiframe {
 
 // 0-21 tuning, 22 chroma denoise, 23-28 merge algorithm, HDR+ strength and tile size, bracket EV, frames and long-frame
 // EV, 29 Rexture detail restoration, 30 CPU alignment, 31-33 Frame quality, 34 MFSR, 35 its scale in halves, 36 its
-// strict selection. Raise this when a value is appended; a sender may leave trailing groups out.
-inline constexpr std::size_t kMultiframeWireValues = 37;
+// strict selection, 37 its motion mode. Raise this when a value is appended; a sender may leave trailing groups out.
+inline constexpr std::size_t kMultiframeWireValues = 38;
 
 inline bool multiframeWireChromaDenoise(const std::vector<float>& v) noexcept {
     return v.size() > 22 && v.size() <= kMultiframeWireValues && v[22] > 0.5f;
@@ -111,6 +111,11 @@ inline std::optional<MultiframeTuning> multiframeWireTuning(const std::vector<fl
             return std::nullopt;
         out.mfsrScaleX2 = static_cast<std::uint32_t>(options[0]);
         out.mfsrStrict = static_cast<std::uint32_t>(options[1]);
+    }
+    if (count >= 38) {
+        const float motion = v[37];
+        if (!(motion == 0.0f || motion == 1.0f || motion == 2.0f)) return std::nullopt;
+        out.mfsrMotion = static_cast<std::uint32_t>(motion);
     }
     return out;
 }

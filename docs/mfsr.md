@@ -7,7 +7,8 @@ the detail are in [native/multiframe/merge_mfsr](../native/multiframe/merge_mfsr
 [Stage 22](../native/multiframe/merge_mfsr/STAGE22.md), [Stage 23](../native/multiframe/merge_mfsr/STAGE23.md),
 [Stage 24](../native/multiframe/merge_mfsr/STAGE24.md),
 [Stage 25](../native/multiframe/merge_mfsr/STAGE25.md),
-[Stage 26](../native/multiframe/merge_mfsr/STAGE26.md)). First real photographs: 1 January 2027, see
+[Stage 26](../native/multiframe/merge_mfsr/STAGE26.md),
+[Stage 27](../native/multiframe/merge_mfsr/STAGE27.md)). First real photographs: 1 January 2027, see
 [Next](#next).
 
 ## Goal and constraints (from the owner)
@@ -28,8 +29,8 @@ the detail are in [native/multiframe/merge_mfsr](../native/multiframe/merge_mfsr
   hard-code an OIS policy.
 - Menu: Multiframe → Merge Algorithm → MFSR, default 1.5×, frame count always automatic (the owner dropped the
   manual choice: it only allowed worse photos).
-  The merged DNG is linear, three colours per pixel; its size is not a concern. Freeze uses the reference frame for
-  moving areas; Blur and Remove are research modes.
+  The merged DNG is linear, three colours per pixel; its size is not a concern. Three motion modes: Freeze, Blur
+  and Remove, each decided place by place (the owner confirmed all three as required on 2 January 2027).
 
 ## In the app
 
@@ -38,10 +39,14 @@ the detail are in [native/multiframe/merge_mfsr](../native/multiframe/merge_mfsr
 | Setting | Default | What it does |
 | --- | --- | --- |
 | Scale | 1.5× | Output width and height over the sensor's: 1×, 1.5× or 2× |
+| Motion | Freeze | What becomes of moving things: Freeze keeps them sharp, Blur gives trails, Remove takes them out |
 | Strict frame selection | off | Collects after the press; leaves out soft, drifted and differently exposed frames |
 | Alignment aid | off | Collects after the press and shows the drift in the viewfinder |
 
 - **Frame count.** Always automatic: 2 to 30, from noise, hand movement, scale and free memory (`mfsrAutoFrames`).
+- **Motion.** Freeze uses the frames around the press. Blur collects 28 frames in a row after the press, about a
+  second; Remove 16 frames a quarter of a second apart, about four. With fewer than three usable frames both become
+  Freeze. The photo's description names the mode used.
 - **Mosaic.** Recognised from the samples of every burst. Quad frames are kept as the sensor gave them and merged
   without a remosaic (RAW16; packed RAW10 and blocks larger than 2x2 are remosaiced first). The gain differences within
   a quad block and hot pixels are corrected before the merge. The base DNG is remosaiced afterwards.
@@ -60,7 +65,7 @@ the detail are in [native/multiframe/merge_mfsr](../native/multiframe/merge_mfsr
   | Enough frames and movement | Full reconstruction |
   | Four or more frames, too little movement | Same size, less noise, less added detail |
   | One to three usable frames | Same size, little or no added detail |
-  | Little memory | Fewer frames, nearest the base; after a failed attempt four, then one |
+  | Little memory | Fewer frames, nearest the base (Remove: spread over the burst); after a failed attempt four, then one |
   | GPU fails | Processor, much slower, with at most 8, 5 or 4 frames at 1×, 1.5× or 2× |
   | Both fail | The base frame at its normal size |
 
@@ -85,6 +90,9 @@ the detail are in [native/multiframe/merge_mfsr](../native/multiframe/merge_mfsr
 - **Colour.** One colour map is made from the whole burst first, the same way for every mosaic, and taken off each
   sample while brightness is merged (`Tint.h`). Without it the mosaic shows as dots on coloured edges. At an edge the
   colours are taken to change in the proportion measured around it.
+- **Blown highlights.** Around clipped places the colours reach white together during the merge (`Shoulder.h`).
+- **Out of focus.** Where the photosites under one lens of a quad sensor look past each other, the shift is measured from
+  the photo and each sample used where it looks (`Halves` in `Reference.h`).
 - **Changing lens while it works.** MFSR runs from the saved burst, never from the camera's buffers, so the viewfinder and
   the next photo only wait until the burst is saved.
 - **Processor and GPU.** Reading, aligning, the colour map and the deblur use the processor's cores, the reconstruction
@@ -105,7 +113,7 @@ the detail are in [native/multiframe/merge_mfsr](../native/multiframe/merge_mfsr
 
 | Part | Path |
 | --- | --- |
-| CPU reference, alignment, deblur | `native/multiframe/merge_mfsr/{Reference,Alignment,Coverage,Deblur,Tint}.cpp` |
+| CPU reference, alignment, deblur | `native/multiframe/merge_mfsr/{Reference,Alignment,Coverage,Deblur,Tint,Shoulder}.cpp` |
 | GLES 3.1 kernel and variants | `native/multiframe/merge_mfsr/Freeze.{h,cpp,glsl.inc}` |
 | RAW16 adapter, app step and output metadata | `app/src/main/cpp/capture/multiframe/frame_sr/` |
 | Call site | `app/src/main/cpp/capture/multiframe/mfsr/MfsrCaptureJob.cpp` (`runMfsr`) |
@@ -145,14 +153,14 @@ All synthetic. None of it shows optical resolution gain or handheld success on a
 
 1. More photographs on the two target phones (the first, at 2x, showed the green edges and jagged lines): size, orientation, colour, corners, distortion
    correction, processing time, the notes in the description, and the drift dot's direction.
-2. Stage 26 on the phone: straight coloured edges, packaging, a lens change during processing, processing time. The log line
+2. Stage 27 on the phone: foliage in wind and out of focus, blown highlights, 20x, Blur and Remove, processing time. The log line
    `MULTIFRAME_RING_QUAD` shows that the original rows arrive, `FRAME_SR ... mosaic=quad` that they were merged.
    Then the false colour that stays on fine text, and bare repeating patterns (Stage 24).
-3. Quad frames of out-of-focus areas: Rexture corrects the sensor's focus-pixel shift there (`QuadDisparity.h`), MFSR does
-   not yet. Check blurred edges in phone photos first.
+3. The 20x base DNG has serrated edges, probably from the sensor's shared lenses
+   ([Stage 27](../native/multiframe/merge_mfsr/STAGE27.md)). Whether to correct it in the base is the owner's choice.
 4. Real-scene comparisons with Rexture: text, motion, highlights and seams. Then tune the automatic frame count,
    whose noise target and movement floors are estimates.
 5. Cancel MFSR when the capture service shuts down (the aligner and kernel accept a flag; nothing sets it yet).
-6. Move to Vulkan only if GLES proves too slow or unstable inside the app.
+6. Speed and heat: move alignment and the colour map from the processor to the GPU. Vulkan by itself gains little.
 
 The version goal mentioned for this is 0.4.0. Bump it when the phone photographs confirm MFSR is usable, not before.

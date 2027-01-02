@@ -1,6 +1,7 @@
 package com.rawr.camera.settings.ui
 
 import androidx.compose.runtime.Composable
+import com.rawr.camera.settings.model.MfsrMotion
 import com.rawr.camera.settings.model.MfsrScale
 import com.rawr.camera.settings.model.MfsrSettings
 
@@ -28,6 +29,23 @@ internal fun MfsrSettingsGroups(mfsr: MfsrSettings, enabled: Boolean, onChange: 
             enabled = enabled,
             testTag = SettingsTestTags.row("Multiframe", "mfsr_scale")
         ) { onChange(mfsr.copy(scale = it)) }
+        SettingDivider()
+        DropdownChoiceRow(
+            title = "Motion",
+            selected = mfsr.motion,
+            values = MfsrMotion.entries,
+            label = { it.label },
+            supportingText = "What becomes of things that move. Each part of the photo is judged on its own; what keeps still gets the full detail either way.",
+            optionText = {
+                when (it) {
+                    MfsrMotion.Freeze -> "Moving things stay sharp, as in a single photo"
+                    MfsrMotion.Blur -> "Moving things leave trails, like a long exposure. Takes about a second after the press"
+                    MfsrMotion.Remove -> "Passing people and cars disappear. Takes about four seconds after the press"
+                }
+            },
+            enabled = enabled,
+            testTag = SettingsTestTags.row("Multiframe", "mfsr_motion")
+        ) { onChange(mfsr.copy(motion = it)) }
     }
     SettingsGroup(
         title = "MFSR Frames",
@@ -37,7 +55,7 @@ internal fun MfsrSettingsGroups(mfsr: MfsrSettings, enabled: Boolean, onChange: 
             title = "Strict frame selection",
             checked = mfsr.strict,
             supportingText = "Collects frames after the press, leaves out soft and drifted ones and waits for better. " +
-                "Focus and exposure stay locked meanwhile. Hold still until the viewfinder says you can move; off uses the frames from just before the press.",
+                "Focus and exposure stay locked meanwhile. Hold still until the viewfinder says you can move. Off uses the frames from just before the press, except for Blur and Remove.",
             enabled = enabled,
             testTag = SettingsTestTags.row("Multiframe", "mfsr_strict")
         ) { onChange(mfsr.copy(strict = it)) }

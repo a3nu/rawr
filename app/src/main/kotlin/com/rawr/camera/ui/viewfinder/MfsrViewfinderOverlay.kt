@@ -70,7 +70,7 @@ internal fun MfsrViewfinderOverlay(mfsr: MfsrQuickState, state: CaptureUiState, 
         !mfsr.runsOn(state) -> tr("MFSR isn't available on this lens · Rexture merges")
         drift >= 1f -> tr("Too far · move back to the centre")
         drift >= DRIFT_WARNING -> tr("Drifting · move back to the centre")
-        else -> "MFSR · ${mfsr.scale.label} size"
+        else -> "MFSR · ${mfsr.scale.label} size · ${mfsr.motion.label}"
     }
     Box(modifier) {
         Text(

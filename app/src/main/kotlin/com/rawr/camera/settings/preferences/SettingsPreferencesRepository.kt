@@ -635,6 +635,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
                 ).sanitized(d.multiframeTuning),
             mfsr = MfsrSettings(
                 scale = enumOrDefault(p[Keys.mfsrScale], d.mfsr.scale),
+                motion = enumOrDefault(p[Keys.mfsrMotion], d.mfsr.motion),
                 strict = p[Keys.mfsrStrict] ?: d.mfsr.strict,
                 guide = p[Keys.mfsrGuide] ?: d.mfsr.guide
             ),
@@ -911,6 +912,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         p[Keys.multiframeMergeAlgorithm] = v.multiframeTuning.mergeAlgorithm.name
         p[Keys.multiframeMaxFrames] = v.multiframeTuning.maxFrames
         p[Keys.mfsrScale] = v.mfsr.scale.name
+        p[Keys.mfsrMotion] = v.mfsr.motion.name
         p[Keys.mfsrStrict] = v.mfsr.strict
         p[Keys.mfsrGuide] = v.mfsr.guide
         p[Keys.customGpuDriverEnabled] = v.customGpuDriverEnabled
@@ -1289,6 +1291,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         val multiframeMergeAlgorithm = stringPreferencesKey("multiframe_merge_algorithm")
         val multiframeMaxFrames = intPreferencesKey("multiframe_max_frames")
         val mfsrScale = stringPreferencesKey("multiframe_mfsr_scale")
+        val mfsrMotion = stringPreferencesKey("multiframe_mfsr_motion")
         val mfsrStrict = booleanPreferencesKey("multiframe_mfsr_strict")
         val mfsrGuide = booleanPreferencesKey("multiframe_mfsr_guide")
         val customGpuDriverEnabled = booleanPreferencesKey("debug_custom_gpu_driver_enabled")

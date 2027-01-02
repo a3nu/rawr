@@ -25,6 +25,7 @@ internal fun multiframeWireValues(
             if (!detailRestore) 0f else if (rextureFullStep) 2f else 1f,
             cpuAlign.coerceIn(0, 2).toFloat(),
             flag(narrowSearch), flag(halfPyramid), flag(fitMotionCheck),
-            tuning.nativeMfsrValue(), mfsr.scale.scaleX2.toFloat(), flag(mfsr.strict)
+            tuning.nativeMfsrValue(), mfsr.scale.scaleX2.toFloat(), flag(mfsr.strict),
+            mfsr.motion.wire.toFloat()
         )
 }

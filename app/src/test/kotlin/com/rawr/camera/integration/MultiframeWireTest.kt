@@ -1,5 +1,6 @@
 package com.rawr.camera.integration
 
+import com.rawr.camera.settings.model.MfsrMotion
 import com.rawr.camera.settings.model.MfsrScale
 import com.rawr.camera.settings.model.MfsrSettings
 import com.rawr.camera.settings.model.MultiframeMergeAlgorithm
@@ -18,7 +19,7 @@ class MultiframeWireTest {
 
     @Test fun sendsWhatTheEngineReads() {
         assertEquals(expected["mfsr_2x_strict"], multiframeWireValues(tuning(MultiframeMergeAlgorithm.Mfsr),
-            MfsrSettings(scale = MfsrScale.X2, strict = true), chromaDenoise = true, detailRestore = false,
+            MfsrSettings(scale = MfsrScale.X2, motion = MfsrMotion.Remove, strict = true), chromaDenoise = true, detailRestore = false,
             rextureFullStep = false, cpuAlign = 0, narrowSearch = false, halfPyramid = false, fitMotionCheck = false).toList())
         assertEquals(expected["hdrplus"], multiframeWireValues(tuning(MultiframeMergeAlgorithm.HdrPlusQuality),
             MfsrSettings(), chromaDenoise = false, detailRestore = true, rextureFullStep = false, cpuAlign = 1,

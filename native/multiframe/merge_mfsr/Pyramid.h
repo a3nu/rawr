@@ -8,9 +8,10 @@ struct Plane {
     Plane(int width,int height):w(width),h(height),data(size_t(w)*h) {}
     float operator()(int x,int y) const { return data[size_t(y)*w+x]; }
     float sample(float x,float y) const {
-        int i=int(x),j=int(y);
-        return std::lerp(std::lerp((*this)(i,j), (*this)(i+1,j), x-i),
-                         std::lerp((*this)(i,j+1), (*this)(i+1,j+1), x-i), y-j);
+        // A position on the last column or row has no neighbour beyond, and needs none.
+        const int i=int(x),j=int(y),r=i+1<w?i+1:i,d=j+1<h?j+1:j;
+        return std::lerp(std::lerp((*this)(i,j), (*this)(r,j), x-i),
+                         std::lerp((*this)(i,d), (*this)(r,d), x-i), y-j);
     }
 };
 using Pyramid=std::vector<Plane>;

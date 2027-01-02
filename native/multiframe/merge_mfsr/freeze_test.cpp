@@ -31,7 +31,7 @@ bool render(Freeze& gpu,Size s,Bayer phase,Scale scale,const Alignment& a,Output
 int channelAt(int x,int y,Bayer phase){
     return cfaColour(Bayer(cfaOrder(phase)),x,y); // the output mosaic is always an ordinary one
 }
-void run(){
+void run(int part){
     Size s{90,70};
     std::mt19937 gen(190);
     std::vector<std::vector<float>> raw(32,std::vector<float>(s.w*s.h));
@@ -51,10 +51,17 @@ void run(){
             for(int k=0;k<9;k++)f.mesh.residual.push_back({.025f*k,-.017f*k});
             f.sharpness=.7f+.01f*(i%25);
         }
+        // One place moved far on its own, and a map of what is the same.
+        if(i && i%4==0)f.mesh.residual[4]={7.3f,-6.1f};
+        f.steady={s.w/4,s.h/4,{}};
+        for(int y=0;y<s.h/4;y++)for(int x=0;x<s.w/4;x++)
+            f.steady.same.push_back(uint8_t(x>12 && x<16+i%5?0:y<3?gen()%256:255));
         f.noise.iso=800;f.noise.shot={.0002f,.0003f,.0004f,.0005f};f.noise.read.fill(1.e-6f);
         if(i==3)f.quality=0;
         plain.frames.push_back(f);
     }
+    Halves halves{(s.w+15)/16,(s.h+15)/16,{}};
+    for(int y=0;y<halves.rows;y++)for(int x=0;x<halves.columns;x++)halves.shift.push_back({x<2?0:.3f*x,-.2f*y});
     // Control first: every bit-exact variant is compared with its output.
     constexpr unsigned variants[]={kFreezeControl,kFreezeReuseBuffers,kFreezeCfaOutput,kFreezeCompactTap,
         kFreezeMixedTap,kFreezeAsyncReadback,kFreezeSmallTiles,
@@ -66,7 +73,10 @@ void run(){
         kFreezeTint|kFreezeQuad,kFreezeTint|kFreezeQuad|kFreezeCompactTap|kFreezeAsyncReadback};
     CHECK(!Freeze(kFreezeQuad|kFreezeMixedTap).ready());
     std::vector<std::vector<std::array<float,4>>> control;
-    for(unsigned variant:variants){
+    // In four parts that can run side by side; each starts with its control.
+    constexpr int parts[]={0,9,12,14,16};
+    for(int v=part<0?0:parts[part];v<(part<0?16:parts[part+1]);++v){
+        const unsigned variant=variants[v];
         const int quad=variant&kFreezeQuad?4:0;
         const auto bggr=Bayer(int(Bayer::BGGR)+quad);
         const bool isControl=!(variant&~(kFreezeQuad|kFreezeTint));
@@ -83,6 +93,8 @@ void run(){
             auto out=outputSize(s,scale);
             Alignment burst=plain;burst.frames.resize(n);
             burst.anchor=k==1?1:0;
+            burst.blend=Blend((k+n/4)%3);
+            if(tinted && quad)burst.halves=halves;
             if(tinted)CHECK(makeTint(s,phase,burst,burst.tint));
             CHECK(render(gpu,s,phase,scale,burst,result));
             CHECK((cfa?result.cfa.size():result.rgb.size())==size_t(out.w)*out.h);
@@ -92,8 +104,8 @@ void run(){
             double sq=0,peak=0,support=0;
             size_t values=0;
             for(int y=0;y<out.h;y++){
-                CHECK(reconstructRow(s,phase,burst.frames,scale,Blend::Freeze,.004f,y,row,burst.anchor,
-                                     Pooling::Adaptive,tinted?&burst.tint:nullptr));
+                CHECK(reconstructRow(s,phase,burst.frames,scale,burst.blend,.004f,y,row,burst.anchor,
+                                     Pooling::Adaptive,tinted?&burst.tint:nullptr,&burst.halves));
                 for(int x=0;x<out.w;x++){
                     const size_t i=size_t(y)*out.w+x;
                     if(!cfa)support=std::max(support,std::abs(double(result.rgb[i][3])-row[x].support));
@@ -107,7 +119,7 @@ void run(){
                 }
             }
             double rms=std::sqrt(sq/values);
-            if(isControl)std::cout<<"n="<<n<<" scale="<<1+.5*k<<" cfa="<<int(phase)<<" pixels="<<size_t(out.w)*out.h
+            if(isControl)std::cout<<"n="<<n<<" scale="<<1+.5*k<<" cfa="<<int(phase)<<" blend="<<int(burst.blend)<<" pixels="<<size_t(out.w)*out.h
                                  <<" rmse="<<rms<<" peak="<<peak<<" support_delta="<<support<<std::endl;
             worstRms=std::max(worstRms,rms);worstPeak=std::max(worstPeak,peak);
             worstSupport=std::max(worstSupport,support);
@@ -120,7 +132,7 @@ void run(){
         auto unchanged=[&]{return result.rgb==prev.rgb && result.cfa==prev.cfa;};
         std::atomic<bool> stop{true};
         CHECK(!render(gpu,s,bggr,Scale::Double,a,result,&stop) && unchanged());
-        auto invalid=a;invalid.frames[1].mesh.residual[0].x=3.f;
+        auto invalid=a;invalid.frames[1].mesh.residual[0].x=11.f;
         CHECK(!render(gpu,s,bggr,Scale::Double,invalid,result) && unchanged());
         for(auto& f:invalid.frames){f.quality=0;f.mesh={};}
         CHECK(!render(gpu,s,bggr,Scale::Double,invalid,result) && unchanged());
@@ -134,7 +146,7 @@ void run(){
     }
     std::cout<<"PASS"<<std::endl;
 }
-int main(int,char**){
+int main(int argc,char** argv){
     void* d=eglGetDisplay(nullptr);
     CHECK(d && eglInitialize(d,nullptr,nullptr));
     int attrs[]={0x3040,64,0x3033,1,0x3038},n=0;
@@ -144,7 +156,7 @@ int main(int,char**){
     void* c=eglCreateContext(d,config,nullptr,ctx);
     CHECK(c && eglMakeCurrent(d,nullptr,nullptr,c));
     std::cout<<glGetString(0x1F01)<<std::endl;
-    run();
+    run(argc>1?std::clamp(std::atoi(argv[1]),0,3):-1);
     eglMakeCurrent(d,nullptr,nullptr,nullptr);
     eglDestroyContext(d,c);
     eglTerminate(d);

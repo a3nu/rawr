@@ -12,7 +12,7 @@ belongs in Git and [CHANGELOG.md](../CHANGELOG.md).
 
 ## MFSR (experimental, in the app)
 
-Branch `claude/relaxed-brahmagupta-xdacuo` carries the MFSR work through Stage 26; see [mfsr.md](mfsr.md). It
+Branch `claude/relaxed-brahmagupta-xdacuo` carries the MFSR work through Stage 27; see [mfsr.md](mfsr.md). It
 keeps the lens's whole view: 12.5 MP frames become 12.5, 28 or 50 MP at 1×, 1.5× or 2×, never a crop. It is a
 merge of its own with its own settings, runs only on marked lenses, never hands over to Rexture and writes linear
 DNGs. The owner signed this design off.
@@ -26,9 +26,11 @@ drops the manual frame count, says when the phone may move, and locks focus and 
 press. The third test, with Stage 24: purple base DNGs, dots on coloured print at 2x, blur and softness at 6x, patterns
 at 20x. [Stage 25](../native/multiframe/merge_mfsr/STAGE25.md) explains and answers each. The fourth test, with Stage 25: better at every zoom, but jagged coloured edges, patterns on
 packaging, a frozen viewfinder on a lens change while MFSR works, and slow.
-[Stage 26](../native/multiframe/merge_mfsr/STAGE26.md) answers those. **It has not run on a phone.**
+[Stage 26](../native/multiframe/merge_mfsr/STAGE26.md) answers those. The fifth test: mostly fixed, but foliage in wind,
+out-of-focus foliage and blown highlights look wrong, and 20x is poor already in the base DNG.
+[Stage 27](../native/multiframe/merge_mfsr/STAGE27.md) answers those and adds the Blur and Remove modes. **It has not run on a phone.**
 Base DNGs saved by the Stage 24 build hold intact quad samples labelled as Bayer.
-Next: the same shots with Stage 26, and the 0.4.0 bump once the photographs look right.
+Next: the same shots with Stage 27, and the 0.4.0 bump once the photographs look right.
 
 Cloud build notes: the SDK hosts are allowed in the owner's Default environment. Maven Central answered HTTP 429;
 `https://maven-central.storage-download.googleapis.com/maven2/` through a `-I` init script outside the repository

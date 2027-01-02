@@ -278,7 +278,7 @@ class RawPreviewCoordinator(application: Application) : AutoCloseable {
      * The press picks its frames from the live ones after it. Returns the newest frame's timestamp, or 0 when this shot
      * needs its own requests; end with [prepareCollectedMultiframe] or [cancelPreparedMultiframeCapture].
      */
-    fun beginMultiframeCollection(): Long = native.beginMultiframeCollection(nativeHandle)
+    fun beginMultiframeCollection(spacingNs: Long = 0L): Long = native.beginMultiframeCollection(nativeHandle, spacingNs)
 
     fun collectedMultiframeFrames(afterNs: Long): List<CollectedFrame> =
         native.collectedMultiframeFrames(nativeHandle, afterNs).toList().chunked(3) { CollectedFrame(it[0], it[1], it[2].toInt()) }

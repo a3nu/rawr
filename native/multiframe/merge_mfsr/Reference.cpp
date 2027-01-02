@@ -313,7 +313,7 @@ bool reconstructRow(Size s, Bayer cfa, std::span<const Frame> frames, Scale scal
         }
         if(!(p.support>0)) {
             // Nothing else shows this place, as at the border of a shaken burst.
-            p.support=a[ref].vote=a[ref].quality;
+            p.support=a[ref].quality; a[ref].vote=p.support*frames[ref].sharpness;
             for (int c=0;c<3;++c) { p.linear[c]=p.support*a[ref].sum[c]; den[c]=p.support*a[ref].weight[c]; }
         }
         RGB every{},kept{};

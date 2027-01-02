@@ -108,14 +108,22 @@ std::array<float, 3> whiteBalance(const metadata::FrameMetadataSnapshot& m) {
     return {1.0f, 1.0f, 1.0f};
 }
 
-// The frames with the reference's exposure, or nearly, capped to the `limit` nearest to it, in capture order.
-std::vector<std::size_t> selectFrames(const FrozenBurst& burst, std::size_t limit) {
+// The frames with the reference's exposure, or nearly, capped to the `limit` nearest to it, in capture order. With
+// `spread` they are instead taken from the whole burst: only time shows what is behind a moving thing.
+std::vector<std::size_t> selectFrames(const FrozenBurst& burst, std::size_t limit, bool spread) {
     std::vector<std::size_t> out;
     for (std::size_t i = 0; i < burst.metadata.size(); ++i)
         if (i == burst.referenceIndex || std::abs(exposureGain(burst, i) - 1.0) <= kExposureTolerance) out.push_back(i);
     const auto distance = [&](std::size_t i) {
         return i > burst.referenceIndex ? i - burst.referenceIndex : burst.referenceIndex - i;
     };
+    if (spread && out.size() > limit && limit > 1) {
+        std::vector<std::size_t> others;
+        for (const std::size_t i : out)
+            if (i != burst.referenceIndex) others.push_back(i);
+        out = {burst.referenceIndex};
+        for (std::size_t k = 0; k + 1 < limit; ++k) out.push_back(others[(2 * k + 1) * others.size() / (2 * (limit - 1))]);
+    }
     std::stable_sort(out.begin(), out.end(), [&](std::size_t a, std::size_t b) { return distance(a) < distance(b); });
     if (out.size() > limit) out.resize(limit);
     std::sort(out.begin(), out.end());
@@ -285,7 +293,7 @@ const char* supportNote(frame_sr::Support support) {
 bool reconstruct(FrozenBurst& burst, FrameReader& reader, const Source& source, std::uint32_t cfa,
                  const FrameSrOptions& options, FrameSrEngine engine, std::size_t limit, FrameSrMergeResult& result) {
     const auto& referenceMetadata = burst.metadata[burst.referenceIndex];
-    const auto selected = selectFrames(burst, limit);
+    const auto selected = selectFrames(burst, limit, options.motion == frame_sr::Motion::Remove);
     frame_sr::Request request;
     request.load = [&](std::size_t i) { return reader.read(selected[i]); };
     request.loadCount = selected.size();
@@ -301,6 +309,7 @@ bool reconstruct(FrozenBurst& burst, FrameReader& reader, const Source& source, 
     request.linearRgb = true;
     request.deblur = true;
     request.strict = options.strict;
+    request.motion = options.motion;
     request.areaLeft = source.area.left;
     request.areaTop = source.area.top;
     request.areaWidth = source.area.width;
@@ -347,6 +356,7 @@ bool reconstruct(FrozenBurst& burst, FrameReader& reader, const Source& source, 
 
     result.frame = std::move(frame);
     result.engine = merged.cpu ? FrameSrEngine::Cpu : FrameSrEngine::Gpu;
+    result.motion = merged.motion;
     result.note = supportNote(merged.support);
     result.frames = std::uint32_t(selected.size());
     result.usable = merged.usable;

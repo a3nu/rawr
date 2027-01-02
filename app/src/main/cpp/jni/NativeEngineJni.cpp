@@ -359,8 +359,8 @@ Java_com_rawr_camera_integration_NativePreviewEngine_setPersistZslRingEnabled(JN
     rawrcam::session::setPersistZslRingEnabled(handle(h), v == JNI_TRUE);
 }
 extern "C" JNIEXPORT jlong JNICALL
-Java_com_rawr_camera_integration_NativePreviewEngine_beginMultiframeCollection(JNIEnv*, jobject, jlong h) {
-    return static_cast<jlong>(rawrcam::session::beginMultiframeCollection(handle(h)));
+Java_com_rawr_camera_integration_NativePreviewEngine_beginMultiframeCollection(JNIEnv*, jobject, jlong h, jlong spacingNs) {
+    return static_cast<jlong>(rawrcam::session::beginMultiframeCollection(handle(h), spacingNs > 0 ? static_cast<uint64_t>(spacingNs) : 0u));
 }
 extern "C" JNIEXPORT jlongArray JNICALL
 Java_com_rawr_camera_integration_NativePreviewEngine_collectedMultiframeFrames(JNIEnv* env, jobject, jlong h, jlong afterNs) {

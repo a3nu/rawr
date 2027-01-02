@@ -47,14 +47,15 @@ data class DeviceAeQuickState(
 data class LocalToneQuick(val on: Boolean)
 
 /** MFSR on the capture screen: its scale and the lenses it runs on. */
-data class MfsrQuickState(val scale: com.rawr.camera.settings.model.MfsrScale, val lenses: Set<String>) {
+data class MfsrQuickState(val scale: com.rawr.camera.settings.model.MfsrScale,
+    val motion: com.rawr.camera.settings.model.MfsrMotion, val lenses: Set<String>) {
     fun runsOn(state: CaptureUiState): Boolean = state.selectedLensId in lenses
 }
 
 internal fun SettingsValues.mfsrQuickState(deviceDefaults: List<com.rawr.camera.settings.model.LensProfile>): MfsrQuickState? =
     if (!mfsrSelected || isVideo) null
     else effectiveLensProfiles(deviceDefaults).let { all ->
-        MfsrQuickState(mfsr.scale, all.filter { mfsrRunsOn(it, all, deviceDefaults) }.map { it.name }.toSet())
+        MfsrQuickState(mfsr.scale, mfsr.motion, all.filter { mfsrRunsOn(it, all, deviceDefaults) }.map { it.name }.toSet())
     }
 
 /** Capture-screen projection of the settings the elements and drawers edit, and of the user's arrangement. */

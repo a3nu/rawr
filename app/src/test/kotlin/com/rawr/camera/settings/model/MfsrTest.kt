@@ -79,4 +79,13 @@ class MfsrTest {
         assertEquals(12, mfsrAutoFrames(MfsrScale.X15, MfsrScene()))
     }
 
+    @Test fun blurAndRemoveTakeTheirOwnFramesAfterThePress() {
+        val bright = MfsrScene(noiseSigma = .003f, movementPx = 2f)
+        assertEquals(listOf(8, 28, 16), MfsrMotion.entries.map { mfsrAutoFrames(MfsrScale.X15, bright, it) })
+        assertEquals(5, mfsrAutoFrames(MfsrScale.X2, bright.copy(memoryFrames = 5), MfsrMotion.Blur))
+        assertEquals(listOf(false, true, true), MfsrMotion.entries.map { MfsrSettings(motion = it).collectsAfterPress })
+        // Passers-by are outvoted only when the frames span seconds.
+        assertTrue(MfsrMotion.Remove.let { it.leastFrames * it.spacingMs } >= 4000)
+    }
+
 }

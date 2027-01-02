@@ -71,9 +71,11 @@ namespace {
 struct Meta {
     float shift[4];
     std::array<float,4> shot,read;
-    int rect[4],mesh[4];
+    int rect[4],mesh[4],node[4],same[4];
 };
-static_assert(sizeof(Meta)==80);
+static_assert(sizeof(Meta)==112);
+static_assert(Mesh::pitch==16 && Halves::pitch==16 && Steady::cell==4 && int(Blend::Blur)==0 && int(Blend::Freeze)==1,
+              "Freeze.glsl.inc");
 // One tile in flight: its inputs, its result and the fence that guards them.
 struct Slot {
     unsigned input{}, meta{}, output{};
@@ -124,6 +126,11 @@ bool Freeze::run(Size s,Bayer phase,Scale scale,const Alignment& a,const Sink<T>
        unsigned(phase)>7 || bool(cfaShift(phase))!=bool(variant_&kFreezeQuad) || n<minFrames || n>maxFrames || a.anchor>=n || glGetError())return false;
     const bool tinted=variant_&kFreezeTint;
     if(tinted && (a.tint.w!=s.w || a.tint.h!=s.h || a.tint.rb.size()!=size_t(s.w)*s.h*2))return false;
+    if(a.blend!=Blend::Freeze)for(const auto& f:a.frames)if(f.quality>0 && f.steady.empty())return false;
+    const Halves& halves=a.halves;
+    if(!halves.empty() && (halves.columns!=(s.w+15)/16 || halves.rows!=(s.h+15)/16 ||
+       halves.shift.size()!=size_t(halves.columns)*halves.rows))return false;
+    for(const auto& h:halves.shift)if(!(std::abs(h.x)<=Halves::reach && std::abs(h.y)<=Halves::reach))return false;
     std::vector<Meta> meta(n);
     std::vector<float> input;
     for(size_t i=0;i<n;i++){
@@ -131,19 +138,17 @@ bool Freeze::run(Size s,Bayer phase,Scale scale,const Alignment& a,const Sink<T>
         auto& mesh=f.mesh;
         if(f.raw.size()!=size_t(s.w)*s.h || !(std::abs(f.dx)<=s.w && std::abs(f.dy)<=s.h) ||
            !(f.quality>=0 && f.quality<=1 && f.sharpness>0 && f.sharpness<=1) ||
-           !f.noise.iso || mesh.columns<0 || mesh.rows<0 || mesh.columns>(s.w+31)/32 ||
-           mesh.rows>(s.h+31)/32 || (mesh.columns==0)!=(mesh.rows==0) ||
-           mesh.residual.size()!=size_t(mesh.columns)*mesh.rows)return false;
+           !f.noise.iso || mesh.columns<0 || mesh.rows<0 || mesh.columns>(s.w+15)/16 ||
+           mesh.rows>(s.h+15)/16 || (mesh.columns==0)!=(mesh.rows==0) ||
+           mesh.residual.size()!=size_t(mesh.columns)*mesh.rows ||
+           (!f.steady.empty() && (f.steady.columns!=s.w/4 || f.steady.rows!=s.h/4 || s.w<8 || s.h<8 ||
+                                  f.steady.same.size()!=size_t(s.w/4)*(s.h/4))))return false;
         for(int c=0;c<4;c++)if(!(f.noise.shot[c]>0 && f.noise.shot[c]<=1 &&
             f.noise.read[c]>=0 && f.noise.read[c]<=1))return false;
         meta[i]={{f.dx,f.dy,f.quality,f.sharpness},f.noise.shot,f.noise.read,{},
-                 {mesh.columns,mesh.rows,int(input.size()),f.noise.iso}};
-        for(auto r:mesh.residual){
-            if(!(std::abs(r.x)<=2 && std::abs(r.y)<=2))return false;
-            input.push_back(r.x);input.push_back(r.y);
-        }
+                 {mesh.columns,mesh.rows,0,f.noise.iso},{},{}};
+        for(auto r:mesh.residual)if(!(std::abs(r.x)<=Mesh::reach && std::abs(r.y)<=Mesh::reach))return false;
     }
-    const size_t prefix=input.size();
     const bool async=variant_&kFreezeAsyncReadback;
     const int depth=async?3:1;
     const int tileW=(variant_&kFreezeSmallTiles)?64:128, tileH=(variant_&kFreezeSmallTiles)?32:64;
@@ -162,6 +167,7 @@ bool Freeze::run(Size s,Bayer phase,Scale scale,const Alignment& a,const Sink<T>
     glGenBuffers(1,&buffers.taps);
     glUseProgram(program);
     glUniform4i(0,s.w,s.h,out.w,out.h);
+    glUniform1i(5,int(a.blend));
     // Wait for a tile, check it and hand it over. Mapped memory can be slow to read: copy it once.
     auto retrieve=[&](Slot& slot){
         double t=now();
@@ -207,13 +213,35 @@ bool Freeze::run(Size s,Bayer phase,Scale scale,const Alignment& a,const Sink<T>
         if(slot.busy && !retrieve(slot))return false;
         const int w=std::min(tileW,out.w-x),h=std::min(tileH,out.h-y);
         double t=now();
-        input.resize(prefix);
+        input.clear();
+        // The nodes of a grid `pitch` photosites apart that the tile's positions lie between.
+        const auto nodes=[&](int* r,int pitch,int columns,int rows,const auto& put){
+            const auto first=[&](int p,int raw,int target,int count){
+                return std::clamp(int((double(p)*raw/target)/pitch-.5)-1,0,std::max(count-2,0));
+            };
+            const auto last=[&](int p,int raw,int target,int count){
+                return std::clamp(int((double(p)*raw/target)/pitch-.5)+2,0,count-1);
+            };
+            const int left=first(x,s.w,out.w,columns),right=std::max(last(x+w,s.w,out.w,columns),std::min(left+1,columns-1));
+            const int top=first(y,s.h,out.h,rows),bottom=std::max(last(y+h,s.h,out.h,rows),std::min(top+1,rows-1));
+            r[0]=left;r[1]=top;r[2]=right-left+1;r[3]=int(input.size());
+            for(int j=top;j<=bottom;j++)for(int i=left;i<=right;i++)put(size_t(j)*columns+i);
+        };
         // Pack only the shifted rectangle and its interpolation halo per frame.
-        // The guide's radius, mesh offsets up to two and rounding.
-        const int halo=reachOf(phase).side+5;
         for(size_t i=0;i<n;i++){
             auto& f=a.frames[i];
             auto& r=meta[i].rect;
+            float most=0;
+            if(f.mesh.columns)nodes(meta[i].node,16,f.mesh.columns,f.mesh.rows,[&](size_t k){
+                const Offset o=f.mesh.residual[k];
+                most=std::max({most,std::abs(o.x),std::abs(o.y)});
+                input.push_back(o.x);input.push_back(o.y);
+            });
+            if(!f.steady.empty())nodes(meta[i].same,4,f.steady.columns,f.steady.rows,[&](size_t k){
+                input.push_back(f.steady.same[k]/255.f);
+            });
+            // The guide's radius, the mesh offsets here and rounding.
+            const int halo=reachOf(phase).side+3+int(std::ceil(most));
             auto edge=[](int p,int raw,int target,float delta,int pad){
                 return std::clamp(int(std::floor(double(p)*raw/target+delta))+pad,0,raw);
             };
@@ -225,9 +253,12 @@ bool Freeze::run(Size s,Bayer phase,Scale scale,const Alignment& a,const Sink<T>
                 input.insert(input.end(),start,start+r[2]);
             }
         }
-        int tintRect[4]{};
+        int tintRect[4]{},halfRect[4]{};
+        if(tinted && !halves.empty())nodes(halfRect,16,halves.columns,halves.rows,[&](size_t k){
+            input.push_back(halves.shift[k].x);input.push_back(halves.shift[k].y);
+        });
         if(tinted){
-            const int pad=reachOf(phase).around+4;
+            const int pad=reachOf(phase).around+4+(halves.empty()?0:int(Halves::reach));
             const auto edge=[](int p,int raw,int target,int extra){
                 return std::clamp(int(int64_t(p)*raw/target)+extra,0,raw);
             };
@@ -257,7 +288,10 @@ bool Freeze::run(Size s,Bayer phase,Scale scale,const Alignment& a,const Sink<T>
         local.peakBufferBytes=std::max<uint64_t>(local.peakBufferBytes,buffers.bytes());
         local.tiles++;
         glUniform4i(1,x,y,w,h);
-        if(tinted)glUniform4i(3,tintRect[0],tintRect[1],tintRect[2],tintRect[3]);
+        if(tinted){
+            glUniform4i(3,tintRect[0],tintRect[1],tintRect[2],tintRect[3]);
+            glUniform4i(4,halfRect[0],halfRect[1],halfRect[2],halfRect[3]);
+        }
         for(int pass=0;pass<2;pass++){
             glUniform4i(2,int(n),int(phase),int(a.anchor),pass);
             glDispatchCompute(((pass?w:gatherW)+7)/8,((pass?h:gatherH)+7)/8,pass?1:n);

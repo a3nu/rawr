@@ -112,6 +112,13 @@ class MfsrCollectionTest {
         assertEquals(seen - seen[2], good)
     }
 
+    @Test fun spacedFramesGetTheTimeTheyNeed() {
+        val picker = MfsrFramePicker(16, strict = false, optics, spacingMs = 250)
+        assertTrue(picker.deadlineMs(10 * ms) >= 16 * 250)
+        // Camera frames come every 33 ms: one more may pass before each is taken.
+        assertTrue(picker.deadlineMs(10 * ms) >= 16 * (250 + 33))
+    }
+
     @Test fun withoutAGyroscopeEveryFrameCounts() {
         val seen = frames(6)
         assertEquals(seen.map { it.timestampNs }, MfsrFramePicker(6, strict = true, optics).choose(seen, MotionPath(), 0, null))

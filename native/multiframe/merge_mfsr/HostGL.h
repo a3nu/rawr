@@ -24,6 +24,7 @@ void glBindBufferBase(unsigned,unsigned,unsigned);
 void glBufferData(unsigned,ptrdiff_t,const void*,unsigned);
 void glBufferSubData(unsigned,ptrdiff_t,ptrdiff_t,const void*);
 void glUniform4i(int,int,int,int,int);
+void glUniform1i(int,int);
 void glDispatchCompute(unsigned,unsigned,unsigned);
 void glMemoryBarrier(unsigned);
 void* glMapBufferRange(unsigned,ptrdiff_t,ptrdiff_t,unsigned);

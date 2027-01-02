@@ -138,7 +138,8 @@ class SessionEngine {
     uint32_t prepareExperimentalMultiframe(uint32_t maxFrames, bool bracket, bool quadMerge = false);
     // The press collects from the live frames itself (see MultiframeCaptureCoordinator::beginCollection), with rawr AE
     // held. 0 when this shot needs its own requests (flash, long exposure, full-size photos) or the ring is off.
-    uint64_t beginMultiframeCollection();
+    // spacingNs: the least time between the frames kept meanwhile; 0 keeps all.
+    uint64_t beginMultiframeCollection(uint64_t spacingNs);
     std::vector<metadata::FrameMetadataSnapshot> collectedMultiframeFrames(uint64_t afterNs);
     uint32_t prepareCollectedMultiframe(const std::vector<uint64_t>& timestampsNs);
     std::optional<metadata::FrameMetadataSnapshot> newestMultiframeMetadata();

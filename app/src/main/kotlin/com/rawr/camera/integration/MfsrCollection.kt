@@ -125,12 +125,17 @@ private const val MIN_FRAMES = 4
 private const val MAX_ATTEMPTS = 28
 
 /** Decides which frames of a post-press burst MFSR gets. Pure: times are on the gyroscope's clock. */
-class MfsrFramePicker(private val target: Int, private val strict: Boolean, private val optics: MfsrOptics) {
+class MfsrFramePicker(
+    private val target: Int,
+    private val strict: Boolean,
+    private val optics: MfsrOptics,
+    private val spacingMs: Long = 0L
+) {
     val attempts: Int = if (strict) (2 * target).coerceAtMost(MAX_ATTEMPTS) else target.coerceAtMost(MAX_ATTEMPTS)
     val driftLimitPx: Float = optics.shortSidePx * DRIFT_LIMIT
 
     /** Longest wait after the press. About 5 s for 12 strict frames of 1/8 s. */
-    fun deadlineMs(exposureNs: Long): Long = 1000 + attempts * (max(34L, exposureNs / 1_000_000) + 40)
+    fun deadlineMs(exposureNs: Long): Long = 1000 + attempts * (maxOf(34L, exposureNs / 1_000_000, spacingMs) + 40)
 
     private class Judged(val frame: CollectedFrame, val blur: Float, val drift: Float, val matches: Boolean)
 
@@ -185,7 +190,7 @@ class MfsrCollector(
     fun frameCount(mfsr: MfsrSettings): Int {
         val optics = preview.mfsrOptics(mfsr.scale.scaleX2) ?: return MfsrSettings.DEFAULT_FRAMES
         val movement = motion.read { movement(elapsedNs(), FRAME_NS, 12, optics.focalPx) }
-        return mfsrAutoFrames(mfsr.scale, MfsrScene(optics.noiseSigma, movement, optics.memoryFrames))
+        return mfsrAutoFrames(mfsr.scale, MfsrScene(optics.noiseSigma, movement, optics.memoryFrames), mfsr.motion)
     }
 
     /** Freezes the frames for this press and returns how many; under 2 there is nothing to merge. */
@@ -202,7 +207,7 @@ class MfsrCollector(
         } == true
         if (!mfsr.collectsAfterPress && !restless)
             return preview.prepareExperimentalMultiframe(frames, bracket = false, quadMerge = false)
-        val pressedNs = preview.beginMultiframeCollection()
+        val pressedNs = preview.beginMultiframeCollection(mfsr.motion.spacingMs * 1_000_000)
         // A flash or long exposure takes its own frames after the press.
         if (pressedNs == 0L) return preview.prepareExperimentalMultiframe(frames, bracket = false, quadMerge = false)
         try {
@@ -214,7 +219,7 @@ class MfsrCollector(
 
     private fun collect(target: Int, mfsr: MfsrSettings, pressedNs: Long): Int {
         val optics = preview.mfsrOptics(mfsr.scale.scaleX2) ?: MfsrOptics(0f, 0f, 0f, target)
-        val picker = MfsrFramePicker(target, mfsr.strict, optics)
+        val picker = MfsrFramePicker(target, mfsr.strict, optics, mfsr.motion.spacingMs)
         // Camera timestamps run on the gyroscope's clock (since boot) or on the one that stops in deep sleep.
         val now = elapsedNs()
         val monotonic = monotonicNs()
@@ -234,7 +239,7 @@ class MfsrCollector(
             Thread.sleep(POLL_MS)
         }
         val chosen = motion.read { picker.choose(frames, this, clockOffset, origin) }
-        android.util.Log.i("RawrMfsr", "MFSR_COLLECT target=$target seen=${frames.size} chosen=${chosen.size} strict=${mfsr.strict} " +
+        android.util.Log.i("RawrMfsr", "MFSR_COLLECT target=$target seen=${frames.size} chosen=${chosen.size} strict=${mfsr.strict} motion=${mfsr.motion} " +
             "waitMs=${(elapsedNs() - now) / 1_000_000}")
         return preview.prepareCollectedMultiframe(chosen)
     }

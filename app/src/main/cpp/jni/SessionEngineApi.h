@@ -49,7 +49,7 @@ void setPersistentDiagnosticsEnabled(EngineHandle handle, bool enabled) noexcept
 void setPersistZslRingEnabled(EngineHandle handle, bool enabled) noexcept;
 uint32_t prepareExperimentalMultiframe(EngineHandle handle, uint32_t maxFrames, bool bracket,
                                        bool quadMerge = false) noexcept;
-uint64_t beginMultiframeCollection(EngineHandle handle) noexcept;
+uint64_t beginMultiframeCollection(EngineHandle handle, uint64_t spacingNs) noexcept;
 // Timestamp, exposure time and ISO of each frame collected after `afterNs`.
 std::vector<int64_t> collectedMultiframeFrames(EngineHandle handle, uint64_t afterNs) noexcept;
 uint32_t prepareCollectedMultiframe(EngineHandle handle, const std::vector<uint64_t>& timestampsNs) noexcept;

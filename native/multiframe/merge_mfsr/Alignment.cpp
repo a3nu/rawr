@@ -281,12 +281,11 @@ bool track(const Pyramid& a,const Pyramid& b,Frame& f) {
         const float sx=.25f*(f.dx+was.x),sy=.25f*(f.dy+was.y);
         const int cx=(i*pitch+pitch/2)/4,cy=(j*pitch+pitch/2)/4,side=window/2;
         if(cx-side<0 || cy-side<0 || cx+side>=p.w || cy+side>=p.h)continue;
-        float best=1e9,still=0; Offset to{};
+        float best=1e9; Offset to{};
         for(int v=-reach;v<=reach;++v)for(int u=-reach;u<=reach;++u){
             float cost=0;
             for(int y=cy-side;y<=cy+side;y+=2)for(int x=cx-side;x<=cx+side;x+=2)
                 cost+=std::abs(p(x,y)-q.sample(x+sx+u,y+sy+v));
-            if(!u && !v)still=cost;
             if(cost<best){best=cost;to={float(u),float(v)};}
         }
         Offset fine{2*(sx+to.x),2*(sy+to.y)};
@@ -357,8 +356,9 @@ std::vector<float> viewOf(const Plane& g,const Frame& f) {
 }
 namespace {
 // The two halves of every block as images of their own, compared place by place.
-Halves halvesOf(Size s,const Frame& f) {
+Halves halvesOf(Size s,const Frame& f,unsigned threads) {
     constexpr int window=12; // half the side, in blocks
+    constexpr int pitch=2*Halves::pitch; // measured at every other node
     constexpr float least=.25f; // what sharp detail alone can pretend
     const int w=s.w/2,h=s.h/2;
     const auto half=[&](int side,bool across){
@@ -381,35 +381,64 @@ Halves halvesOf(Size s,const Frame& f) {
     };
     Halves out;
     out.columns=(s.w+Halves::pitch-1)/Halves::pitch; out.rows=(s.h+Halves::pitch-1)/Halves::pitch;
-    std::vector<Offset> found(size_t(out.columns)*out.rows);
-    std::vector<std::array<bool,2>> known(found.size());
-    for(int axis=0;axis<2;++axis){
-        const Plane a=half(0,axis==0),b=half(1,axis==0);
-        for(int j=0;j<out.rows;++j)for(int i=0;i<out.columns;++i){
-            // Half a block apart as they lie.
-            Offset d=axis?Offset{0,-.5f}:Offset{-.5f,0};
-            if(!refine(a,b,d,i*(Halves::pitch/2)+Halves::pitch/4,j*(Halves::pitch/2)+Halves::pitch/4,window))continue;
-            const float along=-(axis?d.y:d.x)-.5f,beside=axis?d.x:d.y;
-            if(std::abs(along)>Halves::reach || std::abs(beside)>.5f)continue;
-            (axis?found[size_t(j)*out.columns+i].y:found[size_t(j)*out.columns+i].x)=along;
-            known[size_t(j)*out.columns+i][axis]=true;
+    const Plane left=half(0,true),right=half(1,true),top=half(0,false),bottom=half(1,false);
+    // The blur is as wide as it is high, so one shift fits both directions: a straight edge tells it too.
+    const auto solve=[&](int cx,int cy,float& apart){
+        const int x0=std::max(2,cx-window),x1=std::min(w-3,cx+window),y0=std::max(2,cy-window),y1=std::min(h-3,cy+window);
+        // Half a block apart as they lie.
+        float d=-.5f;
+        for(int turn=0;turn<9;++turn){
+            double gg=0,gt=0,weight=0; int n=0;
+            const auto add=[&](float t,float g){
+                const double k=1/(1+double(t)*t/.0004);
+                gg+=k*g*g; gt+=k*g*t; weight+=k; ++n;
+            };
+            for(int y=y0;y<=y1;++y)for(int x=x0+((y-y0)&1);x<=x1;x+=2){
+                add(left(x,y)-right.sample(x+d,y),.25f*(left(x+1,y)-left(x-1,y)+right.sample(x+d+1,y)-right.sample(x+d-1,y)));
+                add(top(x,y)-bottom.sample(x,y+d),.25f*(top(x,y+1)-top(x,y-1)+bottom.sample(x,y+d+1)-bottom.sample(x,y+d-1)));
+            }
+            if(n<60 || weight<.45*n || !(gg>2e-7*n))return false;
+            const float step=std::clamp(float(gt/gg),-.75f,.75f);
+            d+=step;
+            if(std::abs(d+.5f)>Halves::reach+1)return false;
+            if(step*step<1e-6f)break;
         }
-    }
+        apart=std::clamp(-d-.5f,-Halves::reach,Halves::reach);
+        return true;
+    };
+    const int columns=(s.w+pitch-1)/pitch,rows=(s.h+pitch-1)/pitch;
+    std::vector<float> found(size_t(columns)*rows,std::numeric_limits<float>::quiet_NaN()),kept(found.size());
+    const auto work=[&](int from,int to){
+        for(int j=from;j<to;++j)for(int i=0;i<columns;++i)
+            if(float v;solve(i*(pitch/2)+pitch/4,j*(pitch/2)+pitch/4,v))found[size_t(j)*columns+i]=v;
+    };
+    threads=std::clamp(threads?threads:std::thread::hardware_concurrency(),1u,4u);
+    std::vector<std::thread> pool;
+    for(unsigned t=1;t<threads;++t)pool.emplace_back(work,int(rows*t/threads),int(rows*(t+1)/threads));
+    work(0,int(rows/threads));
+    for(auto& t:pool)t.join();
     // The middle of each three by three: one odd window says nothing.
-    out.shift.resize(found.size());
-    size_t shifted=0;
-    for(int j=0;j<out.rows;++j)for(int i=0;i<out.columns;++i)for(int axis=0;axis<2;++axis){
+    bool shifted=false;
+    for(int j=0;j<rows;++j)for(int i=0;i<columns;++i){
         float v[9]; int n=0;
-        for(int y=std::max(j-1,0);y<=std::min(j+1,out.rows-1);++y)for(int x=std::max(i-1,0);x<=std::min(i+1,out.columns-1);++x)
-            if(const size_t k=size_t(y)*out.columns+x;known[k][axis])v[n++]=axis?found[k].y:found[k].x;
+        for(int y=std::max(j-1,0);y<=std::min(j+1,rows-1);++y)for(int x=std::max(i-1,0);x<=std::min(i+1,columns-1);++x)
+            if(const float k=found[size_t(y)*columns+x];!std::isnan(k))v[n++]=k;
         if(n<4)continue;
-        std::sort(v,v+n);
+        for(int k=1;k<n;++k)for(int m=k;m>0 && v[m]<v[m-1];--m)std::swap(v[m],v[m-1]);
         // A shift changes slowly from place to place; what detail pretends does not.
         if(v[n-1-n/4]-v[n/4]>.5f*std::abs(v[n/2]))continue;
         // Fades in, so that sharp places keep their grid.
-        const float t=std::clamp((std::abs(v[n/2])-least)/least,0.f,1.f)*v[n/2];
-        (axis?out.shift[size_t(j)*out.columns+i].y:out.shift[size_t(j)*out.columns+i].x)=t;
-        shifted+=t!=0;
+        kept[size_t(j)*columns+i]=std::clamp((std::abs(v[n/2])-least)/least,0.f,1.f)*v[n/2];
+        shifted|=kept[size_t(j)*columns+i]!=0;
+    }
+    out.shift.resize(size_t(out.columns)*out.rows);
+    for(int j=0;j<out.rows;++j)for(int i=0;i<out.columns;++i){
+        const float x=std::clamp(.5f*i-.25f,0.f,columns-1.f),y=std::clamp(.5f*j-.25f,0.f,rows-1.f);
+        const int l=int(x),t=int(y),next=std::min(l+1,columns-1),low=std::min(t+1,rows-1);
+        const float a=x-l,b=y-t;
+        const float v=std::lerp(std::lerp(kept[size_t(t)*columns+l],kept[size_t(t)*columns+next],a),
+                                std::lerp(kept[size_t(low)*columns+l],kept[size_t(low)*columns+next],a),b);
+        out.shift[size_t(j)*out.columns+i]={v,v};
     }
     if(!shifted)out={};
     return out;
@@ -431,7 +460,7 @@ void reveal(Size s,Alignment& a) {
     const size_t n=size_t(w)*h;
     std::vector<Frame*> frames;
     for(auto& f:a.frames)if(f.quality>0 && f.view.size()==n)frames.push_back(&f);
-    if(frames.size()<3){for(auto& f:a.frames)f.view.clear();return;}
+    if(frames.size()<3){for(auto& f:a.frames)f.view.clear();a.blend=Blend::Freeze;return;}
     std::vector<float> usual(n);
     std::vector<float> wrong(n),ratio(n),best(n,std::numeric_limits<float>::infinity());
     std::vector<uint8_t> nearest(n,255);
@@ -524,7 +553,7 @@ bool alignBurst(Size s,Bayer phase,std::span<const Frame> frames,Alignment& out,
     while(result.anchor<a.size() && !a[result.anchor].quality) ++result.anchor;
     if(result.anchor==a.size()) return false;
     auto ref=makePyramid(s,phase,a[result.anchor]);
-    if(cfaShift(phase)) result.halves=halvesOf(s,a[result.anchor]);
+    if(cfaShift(phase)) result.halves=halvesOf(s,a[result.anchor],threads);
     const int radius=searchRadius(s,geometry,1<<ref.size(),{ref.back().w,ref.back().h});
     if(blend!=Blend::Freeze) a[result.anchor].view=viewOf(ref[0],a[result.anchor]);
     // Each worker owns one frame at a time and only reads the reference pyramid.

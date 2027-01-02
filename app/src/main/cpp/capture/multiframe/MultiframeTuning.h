@@ -76,6 +76,8 @@ struct MultiframeTuning {
     // and strict frame selection.
     std::uint32_t mfsrScaleX2 = 0;
     std::uint32_t mfsrStrict = 0;
+    // Appended (journal prefix-compatible), MFSR only: what becomes of moving things, 0 = Freeze, 1 = Blur, 2 = Remove.
+    std::uint32_t mfsrMotion = 0;
 };
 
 }  // namespace rawrcam::capture::multiframe

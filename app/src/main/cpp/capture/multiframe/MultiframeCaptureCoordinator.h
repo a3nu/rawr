@@ -90,8 +90,9 @@ class MultiframeCaptureCoordinator final {
     std::optional<metadata::FrameMetadataSnapshot> newestRingMetadata() noexcept;
     // Collecting after the press (MFSR's strict selection and alignment aid): the caller picks from the ring's own
     // frames while they arrive. Begin returns the timestamp of the newest frame so far, 0 when the ring cannot serve;
-    // the camera holds still until it is ended by preparing the chosen frames or by a cancel.
-    std::uint64_t beginCollection() noexcept;
+    // the camera holds still until it is ended by preparing the chosen frames or by a cancel. With `spacingNs` the ring
+    // meanwhile keeps only frames at least that far apart, so that it spans seconds (MFSR's Remove).
+    std::uint64_t beginCollection(std::uint64_t spacingNs = 0) noexcept;
     std::vector<metadata::FrameMetadataSnapshot> collectedFrames(std::uint64_t afterNs) const noexcept;
     std::uint32_t prepareCollectedFrames(const std::vector<std::uint64_t>& timestampsNs) noexcept;
     void endCollection() noexcept;
@@ -131,6 +132,8 @@ class MultiframeCaptureCoordinator final {
     bool rextureBracketEnabled_ = false;
     bool quadRingEnabled_ = false;
     bool collecting_ = false;
+    std::uint64_t collectSpacingNs_ = 0, collectedNs_ = 0;
+    bool skipWhileCollecting(std::uint64_t timestampNs) noexcept;
     std::unique_ptr<MfsrCaptureService> mfsrService_;
     std::unique_ptr<PendingMultiframeCapture> pendingMultiframeCapture_;
     bool pendingFromBefore_ = false;  // its frames were in the ring at the press

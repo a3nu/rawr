@@ -6,12 +6,16 @@ layout(location=1) uniform ivec4 tile;  // output origin and extent
 layout(location=2) uniform ivec4 opt;   // count, CFA, anchor, pass
 #ifdef TINT
 layout(location=3) uniform ivec4 tintRect; // first photosite of the map, its pitch, offset in the input array
+layout(location=4) uniform ivec4 halfRect; // the same of Halves; pitch 0: none
 #endif
+layout(location=5) uniform int blend; // as Blend
 struct Meta {
     vec4 shift; // dx, dy, quality, sharpness
     vec4 shot,readVar;
     ivec4 rect; // input origin, pitch, first sample
-    ivec4 mesh; // dimensions, offset in float array, ISO
+    ivec4 mesh; // dimensions, unused, ISO
+    ivec4 node; // what of the mesh this tile holds: first node, pitch, offset in float array
+    ivec4 same; // the same of Steady; pitch 0: none
 };
 struct Tap {
     vec4 guide;   // RGB and local sigma
@@ -63,12 +67,18 @@ float peak(vec3 v){return max(v.r,max(v.g,v.b));}
 #endif
 #ifdef TINT
 // Tint::at in Reference.cpp. The photosites around the output position are read once.
-#define PATCH (2*AROUND+4)
+#ifdef QUAD
+#define APART 2 // Halves::reach: how far from where they lie the photosites can look
+#else
+#define APART 0
+#endif
+#define PATCH (2*(AROUND+APART)+4)
 vec2 patchRb[PATCH*PATCH];
 ivec2 patchAt;
 void loadTint(vec2 p){
-    patchAt=ivec2(floor(p))-AROUND-1;
-    for(int y=0;y<PATCH;y++)for(int x=0;x<PATCH;x++){
+    int reach=AROUND+(halfRect.z==0?0:APART);
+    patchAt=ivec2(floor(p))-reach-1;
+    for(int y=0;y<2*reach+4;y++)for(int x=0;x<2*reach+4;x++){
         ivec2 d=clamp(patchAt+ivec2(x,y),ivec2(0),shape.xy-1)-tintRect.xy;
         int i=tintRect.w+2*(d.y*tintRect.z+d.x);
         patchRb[y*PATCH+x]=vec2(src[i],src[i+1]);
@@ -95,19 +105,29 @@ int colour(ivec2 p){
     return siteColour(p);
 }
 vec2 residual(ivec4 m,ivec2 q){
-    int i=m.z+2*(q.y*m.x+q.x);
+    int i=m.w+2*((q.y-m.y)*m.z+q.x-m.x);
     return vec2(src[i],src[i+1]);
 }
-vec2 localShift(ivec4 m,vec2 p){
-    if(m.x==0)return vec2(0);
-    vec2 q=clamp((p+.5)/32.-.5,vec2(0),vec2(m.xy-1));
-    ivec2 a=ivec2(q),b=min(a+1,m.xy-1);
+// Between the nodes of a mesh of `size` nodes, 16 photosites apart, of which the tile holds `m`.
+vec2 meshAt(ivec4 m,ivec2 size,vec2 p){
+    vec2 q=clamp((p+.5)/16.-.5,vec2(0),vec2(size-1));
+    ivec2 a=ivec2(q),b=min(a+1,size-1);
     vec2 t=fract(q);
     return mix(mix(residual(m,a),residual(m,ivec2(b.x,a.y)),t.x),
                mix(residual(m,ivec2(a.x,b.y)),residual(m,b),t.x),t.y);
 }
 vec2 sourcePosition(Meta m,vec2 p){
-    return p+(m.shift.xy+localShift(m.mesh,p));
+    return p+(m.shift.xy+(m.mesh.x==0?vec2(0):meshAt(m.node,m.mesh.xy,p)));
+}
+// Steady::at.
+float steadyAt(ivec4 m,vec2 p){
+    if(m.z==0)return 1.;
+    ivec2 size=shape.xy/4;
+    p=clamp((p+.5)/4.-.5,vec2(0),vec2(size-1));
+    ivec2 i=min(ivec2(p),size-2);
+    vec2 t=p-vec2(i);
+    int k=m.w+(i.y-m.y)*m.z+i.x-m.x;
+    return mix(mix(src[k],src[k+1],t.x),mix(src[k+m.z],src[k+m.z+1],t.x),t.y);
 }
 vec2 outputPosition(ivec2 q){
     return (vec2(tile.xy+q)+.5)*vec2(shape.xy)/vec2(shape.zw)-.5;
@@ -241,8 +261,10 @@ void combine(int pix,int tap,int stride){
     emit(pix,vec3(0),0.);
     if(ref<0)return;
     vec4 anchor=loadTap(tap+stride*ref,ref).guide;
-    vec3 rgb=vec3(0),den=vec3(0);
-    float support=0.,var=0.,total=0.;
+    vec2 place=outputPosition(ivec2(gl_GlobalInvocationID.xy));
+    bool revealed=blend!=1;
+    vec3 rgb=vec3(0),den=vec3(0),every=vec3(0),kept=vec3(0);
+    float support=0.,var=0.,total=0.,all=0.;
     for(int f=0;f<opt.x;f++){
         int i=tap+stride*f;
 #ifdef OWN_POINT
@@ -253,12 +275,26 @@ void combine(int pix,int tap,int stride){
         float tol=.035+4.*min(.02,length(vec2(a.guide.w,anchor.w))*.70710678);
         float d=max(.31*peak(abs(a.guide.xyz-anchor.xyz)),abs(luma(a.guide.xyz)-luma(anchor.xyz)));
         float e=min(1.,d/tol);
-        float w=a.point.z*(1.-e*e)*(1.-e*e);
+        float w=a.point.z;
+        if(!revealed)w*=(1.-e*e)*(1.-e*e);
+        if(w>0. && (revealed || ref==opt.z))w*=steadyAt(meta[f].same,place);
+        all+=a.point.z;every+=a.point.z*a.guide.xyz;kept+=w*a.guide.xyz;
         rgb+=w*a.sum.xyz;den+=w*a.mass.xyz;support+=w;
         w*=meta[f].shift.w;
         setVote(i,f,w);
         var+=w*max(1.e-10,a.guide.w*a.guide.w);total+=w;
     }
+    if(support<=0.){
+        // Nothing else shows this place, as at the border of a shaken burst.
+        Tap a=loadTap(tap+stride*ref,ref);
+        float w=quality(tap+stride*ref,ref);
+        rgb=w*a.sum.xyz;den=w*a.mass.xyz;support=w;kept=w*a.guide.xyz;
+        w*=meta[ref].shift.w;
+        setVote(tap+stride*ref,ref,w);
+        var=w*max(1.e-10,a.guide.w*a.guide.w);total=w;
+    }
+    float share=support/all;
+    every/=all;kept/=support;
     rgb/=den;
 #ifndef TINT
     if(count==1){emit(pix,rgb,support);return;}
@@ -296,6 +332,7 @@ void combine(int pix,int tap,int stride){
 #ifdef TINT
     vec2 here=outputPosition(ivec2(gl_GlobalInvocationID.xy));
     loadTint(here);
+    vec2 sides=halfRect.z==0?vec2(0):meshAt(halfRect,(shape.xy+15)/16,here);
 #endif
     for(int f=0;f<opt.x;f++){
         int i=tap+stride*f;
@@ -308,6 +345,9 @@ void combine(int pix,int tap,int stride){
             int c=colour(q);
             float v=sampleAt(meta[f].rect,q);
             vec2 u=vec2(q)-pt.xy;
+#ifdef TINT
+            u+=sides*vec2((q&1)*2-1);
+#endif
             float g=dot(grad,u),r=dot(u,u);
             float k=pt.w*exp(-inv*(r+anis*g*g));
 #ifdef TINT
@@ -344,6 +384,7 @@ void combine(int pix,int tap,int stride){
         float gate=max(0.,1.-peak(abs(wide-guide))/max(1.e-6,sigma));
         rgb=mix(rgb,wide+(luma(rgb)-luma(wide)),.32*t*t*t*gate);
     }
+    if(blend==0)rgb=every+share*(rgb-kept);
     emit(pix,rgb,support);
 }
 void main(){

@@ -8,6 +8,7 @@
 #include "geometry/CfaPattern.h"
 #include "Deblur.h"
 #include "Reference.h"
+#include "Shoulder.h"
 #include "Tint.h"
 #include <algorithm>
 #include <array>
@@ -46,7 +47,7 @@ Noise noiseOf(const metadata::FrameMetadataSnapshot& meta){
 void pad(std::vector<Frame>& frames){
     while(frames.size()<minFrames){
         Frame unused=frames.front();
-        unused.quality=0; unused.mesh={};
+        unused.quality=0; unused.mesh={}; unused.steady={};
         frames.push_back(unused);
     }
 }
@@ -58,7 +59,7 @@ size_t usable(const Alignment& a){
 Alignment alone(const Frame& frame){
     Alignment out;
     Frame f=frame;
-    f.dx=f.dy=0; f.mesh={}; f.quality=1; f.sharpness=1;
+    f.dx=f.dy=0; f.mesh={}; f.steady={}; f.quality=1; f.sharpness=1;
     for(float& v:f.noise.shot)v=std::min(1.f,2*v);
     for(float& v:f.noise.read)v=std::min(1.f,2*v);
     out.frames={f,f};
@@ -159,13 +160,21 @@ Status run(const Request& r,Result& result) {
     Alignment aligned;
     if(frames.size()>1){
         pad(frames);
-        if(!alignBurst(roi,phase,frames,aligned,preferred,{r.equivalentMm,1,{int(areaWidth),int(areaHeight)}},r.cancel)){
-            if(stopped(r))return Status::Cancelled;
-            aligned={};
+        for(Blend blend:{r.motion==Motion::Blur?Blend::Blur:r.motion==Motion::Remove?Blend::Remove:Blend::Freeze,Blend::Freeze}){
+            if(!alignBurst(roi,phase,frames,aligned,preferred,{r.equivalentMm,1,{int(areaWidth),int(areaHeight)}},
+                           r.cancel,0,blend)){
+                if(stopped(r))return Status::Cancelled;
+                aligned={};
+                break;
+            }
+            out.blurred=r.strict?unsigned(dropSoft(aligned,softSharpness,minStrictFrames)):0;
+            out.blurred+=unsigned(dropSoft(aligned,blurredSharpness,minSharpFrames(usable(aligned))));
+            if(blend==Blend::Freeze)break;
+            reveal(roi,aligned);
+            // Two frames cannot tell what moved: then the reference decides.
+            if(aligned.blend==blend){out.motion=r.motion;break;}
         }
     }
-    if(r.strict)out.blurred=unsigned(dropSoft(aligned,softSharpness,minStrictFrames));
-    out.blurred+=unsigned(dropSoft(aligned,blurredSharpness,minSharpFrames(usable(aligned))));
     size_t reference=aligned.frames.empty()?preferred:aligned.anchor;
     size_t kept=usable(aligned);
     Decision info{};
@@ -174,10 +183,23 @@ Status run(const Request& r,Result& result) {
         out.support=kept<4?Support::Few:scale!=Scale::Native && info.scale!=scale?Support::Limited:Support::Full;
     }else{
         kept=1;
+        Halves halves=std::move(aligned.halves);
         aligned=alone(frames[reference]);
+        aligned.halves=std::move(halves);
+        out.motion=Motion::Freeze;
         out.support=Support::Single;
     }
     // The colour of the burst, for the GPU and the CPU alike. Without the memory for it the photo is still made.
+    // Also what blown highlights need, before anything compares the colours.
+    Shoulder shoulder;
+    try{
+        shoulder.find(roi,phase,r.balance,aligned.frames);
+        for(auto& plane:planes)
+            for(const Frame& f:aligned.frames)if(f.quality>0 && f.raw.data()==plane.data()){
+                shoulder.press(roi,phase,f,plane);
+                break;
+            }
+    }catch(const std::bad_alloc&){return Status::Failed;}
     const double placed=now();
     out.alignMs=float(placed-prepared);
     try{makeTint(roi,phase,aligned,aligned.tint,r.cancel);}catch(const std::bad_alloc&){aligned.tint={};}
@@ -203,15 +225,19 @@ Status run(const Request& r,Result& result) {
     const auto store=[&](int x,int y,const auto& rgb){
         auto* p=out.pixels.data()+(size_t(y)*size.w+x)*2*samples;
         const auto put=[&](size_t i,int v){p[2*i]=uint8_t(v);p[2*i+1]=uint8_t(v>>8);};
+        const auto light=[&](int c,float v){
+            return shoulder.restore(c,(x+.5f)*roi.w/size.w-.5f,(y+.5f)*roi.h/size.h-.5f,v);
+        };
         if(r.linearRgb){
             for(size_t c=0;c<3;++c){
                 if(!std::isfinite(rgb[c]))return false;
-                put(c,code(blackRgb[c],rgb[c]/r.balance[c]));
+                put(c,code(blackRgb[c],light(int(c),rgb[c])/r.balance[c]));
             }
             return true;
         }
         const unsigned site=2*(y&1)+(x&1), k=site^r.cfa;
-        const float v=rgb[(k>>1)+(k&1)]/siteGain[site];
+        const int c=int((k>>1)+(k&1));
+        const float v=light(c,rgb[c])/siteGain[site];
         if(!std::isfinite(v))return false;
         put(0,code(black[site],v));
         return true;
@@ -372,8 +398,8 @@ Status run(const Request& r,Result& result) {
             while(!failed.load() && !stopped(r)){
                 int y=next.fetch_add(1);
                 if(y>=size.h)break;
-                if(!reconstructRow(roi,phase,aligned.frames,scale,Blend::Freeze,.004f,y,row,aligned.anchor,
-                                   Pooling::Adaptive,&aligned.tint)){
+                if(!reconstructRow(roi,phase,aligned.frames,scale,aligned.blend,.004f,y,row,aligned.anchor,
+                                   Pooling::Adaptive,&aligned.tint,&aligned.halves)){
                     failed=true;break;
                 }
                 for(int x=0;x<size.w;++x){

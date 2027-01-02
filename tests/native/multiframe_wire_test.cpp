@@ -26,7 +26,7 @@ int main(int argc, char** argv) {
     assert(bursts.size() == 3);
 
     const auto mfsr = multiframeWireTuning(bursts.at("mfsr_2x_strict"));
-    assert(mfsr && mfsr->mfsr == 1 && mfsr->mfsrScaleX2 == 4 && mfsr->mfsrStrict == 1);
+    assert(mfsr && mfsr->mfsr == 1 && mfsr->mfsrScaleX2 == 4 && mfsr->mfsrStrict == 1 && mfsr->mfsrMotion == 2);
     assert(multiframeWireChromaDenoise(bursts.at("mfsr_2x_strict")));
 
     const auto hdr = multiframeWireTuning(bursts.at("hdrplus"));
@@ -46,5 +46,10 @@ int main(int argc, char** argv) {
     values = bursts.at("mfsr_2x_strict");
     values[35] = 5;
     assert(!multiframeWireTuning(values));
+    values = bursts.at("mfsr_2x_strict");
+    values[37] = 3;
+    assert(!multiframeWireTuning(values));
+    values.pop_back();  // a sender from before the motion mode
+    assert(multiframeWireTuning(values) && multiframeWireTuning(values)->mfsrMotion == 0);
     std::puts("PASS multiframe wire values");
 }

@@ -17,6 +17,12 @@ enum class Support {
     Few,      // two or three frames
     Single,   // the reference alone
 };
+// What becomes of things that move during the burst.
+enum class Motion {
+    Freeze,  // as the reference frame shows them
+    Blur,    // trails, as in one long exposure; what keeps still stays sharp
+    Remove,  // gone where most frames show what is behind them
+};
 struct Request {
     // Caller must verify same lens, mosaic and exposure group.
     std::vector<const imaging::RawSnapshot*> frames;
@@ -43,6 +49,7 @@ struct Request {
     bool linearRgb = false; // three colours per pixel instead of the CFA's one
     // Undo the blur of the merge itself (Deblur.h). Needs linearRgb.
     bool deblur = false;
+    Motion motion = Motion::Freeze;
     bool strict = false;    // leave soft frames out when enough sharp ones remain
     const std::atomic<bool>* cancel = nullptr;
     // Caller owns a dedicated current GLES 3.1 context. If the GPU gives up, the CPU takes over
@@ -58,6 +65,7 @@ struct Result {
     unsigned usable{}, reference{}; // reference: an index into the request's frames
     unsigned blurred{}; // frames left out as clearly less sharp than the others
     Support support = Support::Full;
+    Motion motion = Motion::Freeze; // Blur and Remove need three frames that agree
     bool cpu = false; // reconstructed without the GPU
     float coverage{};
     // Wall time per phase. Conversion is inside renderMs, except with kFreezeCfaOutput.

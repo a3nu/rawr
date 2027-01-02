@@ -7,8 +7,8 @@ RAWR Frame versions, newest first. Add a short entry here with each user-visible
 
 - New experimental merge: **Multiframe → Merge Algorithm → MFSR**, super resolution from hand movement, without AI,
   for in-sensor zoom lenses and lenses with no 48/50 MP output. It keeps the whole view and turns 12.5 MP frames into
-  a better 12.5 MP photo (1×), about 28 MP (1.5×) or about 50 MP (2×). Its own settings: scale, strict
-  frame selection and an alignment aid; the frame count follows the scene. It reads the original data of quad sensors,
+  a better 12.5 MP photo (1×), about 28 MP (1.5×) or about 50 MP (2×). Its own settings: scale, motion
+  (Freeze, Blur like a long exposure, or Remove passers-by), strict frame selection and an alignment aid; the frame count follows the scene. It reads the original data of quad sensors,
   leaves out blurred frames, and the viewfinder says when to hold still and when the phone may move. The merged DNG
   holds all three colours for every pixel. On other lenses Rexture merges and the viewfinder says so.
 

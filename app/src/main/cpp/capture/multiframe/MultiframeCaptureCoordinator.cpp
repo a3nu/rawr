@@ -47,16 +47,24 @@ MultiframeCaptureCoordinator::MultiframeCaptureCoordinator(vulkan::VulkanContext
       mfsrService_(std::make_unique<MfsrCaptureService>(context, queueMutex, std::move(filesDir))) {}
 MultiframeCaptureCoordinator::~MultiframeCaptureCoordinator() { shutdown(); }
 
+bool MultiframeCaptureCoordinator::skipWhileCollecting(std::uint64_t timestampNs) noexcept {
+    if (!collecting_ || collectSpacingNs_ == 0u) return false;
+    if (collectedNs_ != 0u && timestampNs < collectedNs_ + collectSpacingNs_) return true;
+    collectedNs_ = timestampNs;
+    return false;
+}
+
 void MultiframeCaptureCoordinator::recordFrame(VkCommandBuffer command, VkImage rawCopy, uint64_t timestampNs,
                                                const metadata::FrameMetadataSnapshot& metadata,
                                                const color::FrameColorTransform& color) {
-    if (multiframeFrameRing_) multiframeFrameRing_->observeSubmit(command, rawCopy, timestampNs, metadata, color);
+    if (multiframeFrameRing_ && !skipWhileCollecting(timestampNs))
+        multiframeFrameRing_->observeSubmit(command, rawCopy, timestampNs, metadata, color);
 }
 void MultiframeCaptureCoordinator::recordFrameFromBuffer(VkCommandBuffer command, VkBuffer rawBuffer,
                                                          uint32_t rowLengthPixels, uint64_t timestampNs,
                                                          const metadata::FrameMetadataSnapshot& metadata,
                                                          const color::FrameColorTransform& color) {
-    if (multiframeFrameRing_)
+    if (multiframeFrameRing_ && !skipWhileCollecting(timestampNs))
         multiframeFrameRing_->observeSubmitFromBuffer(command, rawBuffer, rowLengthPixels, timestampNs, metadata, color);
 }
 void MultiframeCaptureCoordinator::configureFullSize(uint32_t width, uint32_t height, uint32_t cfa) {
@@ -263,13 +271,15 @@ uint32_t MultiframeCaptureCoordinator::adoptFrozen(std::optional<FrozenBurst> fr
     return frameCount;
 }
 
-std::uint64_t MultiframeCaptureCoordinator::beginCollection() noexcept {
+std::uint64_t MultiframeCaptureCoordinator::beginCollection(std::uint64_t spacingNs) noexcept {
     if (!experimentalMultiframeEnabled_ || calibrationCollecting_ || collecting_ || !multiframeFrameRing_ ||
         pendingMultiframeCapture_ || config_.cfa > 3u)
         return 0u;
     const auto newest = multiframeFrameRing_->latestInputTimestampNs();
     if (newest == 0u) return 0u;
     collecting_ = true;
+    collectSpacingNs_ = spacingNs;
+    collectedNs_ = 0;
     bracketHold_->opened.fetch_add(1, std::memory_order_acq_rel);
     return newest;
 }

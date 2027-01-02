@@ -340,7 +340,7 @@ uint32_t SessionEngine::prepareExperimentalMultiframe(uint32_t maxFrames, bool b
     }
     return frames;
 }
-uint64_t SessionEngine::beginMultiframeCollection() {
+uint64_t SessionEngine::beginMultiframeCollection(uint64_t spacingNs) {
     auto* controller = cameraControls_.controller();
     if (!controller || controller->hasFullSizeCapture() || controller->deferredCaptureExposure() ||
         controller->flashStillArmed())
@@ -348,7 +348,7 @@ uint64_t SessionEngine::beginMultiframeCollection() {
     std::uint64_t newest = 0;
     {
         std::lock_guard<std::mutex> lock(mu_);
-        newest = capture_.multiframe().beginCollection();
+        newest = capture_.multiframe().beginCollection(spacingNs);
         if (newest != 0u) {
             multiframePressInFlight_ = true;
             pipelineCallbacks_.setRawrAeHold(true);

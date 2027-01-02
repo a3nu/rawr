@@ -110,6 +110,7 @@ bool alignBurst(Size input, Bayer cfa, std::span<const Frame> frames, Alignment&
                 const std::atomic<bool>* cancel = nullptr, unsigned threads = 0, Blend blend = Blend::Freeze);
 // Blend::Remove and Blend::Blur, once the frames to use are settled: finds what most of them show at each place, and lets only those
 // add there (Blur then adds the trails of the others). Something that stays put for more than half of the frames counts as part of the scene.
+// With fewer than three frames there is no majority: the blend becomes Freeze.
 void reveal(Size input, Alignment& aligned);
 // Leaves out frames less sharp than `below`, the softest first, while more than `keep` remain. Returns how many.
 size_t dropSoft(Alignment& aligned, float below, size_t keep);

@@ -139,7 +139,7 @@ class NativePreviewEngine {
 
     external fun prepareExperimentalMultiframe(handle: Long, maxFrames: Int, bracket: Boolean, quadMerge: Boolean): Int
     external fun preparedBracketFrameCount(handle: Long): Int
-    external fun beginMultiframeCollection(handle: Long): Long
+    external fun beginMultiframeCollection(handle: Long, spacingNs: Long): Long
     external fun collectedMultiframeFrames(handle: Long, afterNs: Long): LongArray
     external fun prepareCollectedMultiframe(handle: Long, timestampsNs: LongArray): Int
     external fun mfsrScene(handle: Long, scaleX2: Int): FloatArray

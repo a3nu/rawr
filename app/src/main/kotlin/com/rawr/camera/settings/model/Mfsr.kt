@@ -13,16 +13,37 @@ enum class MfsrScale(val scaleX2: Int, val label: String) {
     X2(4, "2×")
 }
 
+/** What becomes of things that move while the frames are taken. [wire] is the engine's number for it. */
+enum class MfsrMotion(val wire: Int, val label: String) {
+    Freeze(0, "Freeze"),
+    Blur(1, "Blur"),
+    Remove(2, "Remove");
+
+    /**
+     * Least time between two frames. Remove sees past something moving only when most frames show what is behind it, so
+     * its frames are spread over seconds.
+     */
+    val spacingMs: Long get() = if (this == Remove) 250L else 0L
+
+    /** Fewest frames the mode asks for: a trail without gaps, or enough to outvote what passes. */
+    val leastFrames: Int get() = when (this) {
+        Freeze -> 0
+        Blur -> 28
+        Remove -> 16
+    }
+}
+
 data class MfsrSettings(
     /** Output width and height over the sensor's. The photo always shows the lens's whole view. */
     val scale: MfsrScale = MfsrScale.X15,
+    val motion: MfsrMotion = MfsrMotion.Freeze,
     /** Collect after the press and leave out soft or drifted frames. */
     val strict: Boolean = false,
     /** Show the phone's drift in the viewfinder while collecting after the press. */
     val guide: Boolean = false
 ) {
     /** The frames come after the press instead of from the ones already in memory. */
-    val collectsAfterPress: Boolean get() = strict || guide
+    val collectsAfterPress: Boolean get() = strict || guide || motion != MfsrMotion.Freeze
 
     companion object {
         /** Frames when the camera reports nothing about the scene. */
@@ -92,7 +113,7 @@ private const val STILL_PX = 0.05f
  * Frames for the scene: enough to bring the noise down to [TARGET_SIGMA] and to cover the sub-pixel positions the scale
  * needs, within the memory. Hand movement is random, so a steadier hand needs more frames for the same cover.
  */
-fun mfsrAutoFrames(scale: MfsrScale, scene: MfsrScene): Int {
+fun mfsrAutoFrames(scale: MfsrScale, scene: MfsrScene, motion: MfsrMotion = MfsrMotion.Freeze): Int {
     val cover = when (scale) {
         MfsrScale.X1 -> 6
         MfsrScale.X15 -> 8
@@ -102,5 +123,5 @@ fun mfsrAutoFrames(scale: MfsrScale, scene: MfsrScene): Int {
     val forDetail = if (steady) minOf(20f, cover * STEADY_PX / scene.movementPx).toInt() else cover
     val ratio = scene.noiseSigma / TARGET_SIGMA
     val forNoise = if (scene.noiseSigma > 0f) ceil(ratio * ratio).toInt() else MfsrSettings.DEFAULT_FRAMES
-    return max(forDetail, forNoise).coerceAtMost(minOf(MAX_BURST_FRAMES, scene.memoryFrames)).coerceAtLeast(2)
+    return maxOf(forDetail, forNoise, motion.leastFrames).coerceAtMost(minOf(MAX_BURST_FRAMES, scene.memoryFrames)).coerceAtLeast(2)
 }

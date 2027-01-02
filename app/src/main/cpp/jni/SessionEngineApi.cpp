@@ -101,9 +101,9 @@ void setPersistentDiagnosticsEnabled(EngineHandle h, bool v) noexcept {
 void setPersistZslRingEnabled(EngineHandle h, bool v) noexcept {
     if (h) engine(h)->setPersistZslRingEnabled(v);
 }
-uint64_t beginMultiframeCollection(EngineHandle h) noexcept {
+uint64_t beginMultiframeCollection(EngineHandle h, uint64_t spacingNs) noexcept {
     try {
-        return h ? engine(h)->beginMultiframeCollection() : 0u;
+        return h ? engine(h)->beginMultiframeCollection(spacingNs) : 0u;
     } catch (...) {
         return 0u;
     }
