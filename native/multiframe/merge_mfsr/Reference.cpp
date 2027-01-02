@@ -127,7 +127,7 @@ struct Fit {
 };
 float luma(RGB v) { return .25f*(v[0]+2*v[1]+v[2]); }
 void fuse(Size s,Bayer phase,std::span<const Frame> frames,const std::array<Sample,limit>& a,
-          float sigma,Pixel& p,bool narrow,bool separate,const Tint* tint,float ox,float oy) {
+          float sigma,Pixel& p,bool narrow,bool separate,const Tint* tint,float ox,float oy,Offset half) {
     RGB guide{};
     double cx=0,sx=0,cy=0,sy=0,sw=0,sq=0;
     float gx=0,gy=0;
@@ -162,7 +162,7 @@ void fuse(Size s,Bayer phase,std::span<const Frame> frames,const std::array<Samp
                 double v=frames[i].raw[size_t(y)*s.w+x];
                 if(!std::isfinite(v)) continue;
                 int c=cfaColour(phase,x,y);
-                double u=x-t.u,b=y-t.v;
+                double u=x-t.u+(x&1?half.x:-half.x),b=y-t.v+(y&1?half.y:-half.y);
                 double g=gx*u+gy*b;
                 double k=t.vote*std::exp(-inv*(u*u+b*b+anis*g*g));
                 double z=tint ? v-tint->at(ox+float(u),oy+float(b))[c] : v-guide[c]+mid;
@@ -222,7 +222,8 @@ float agreement(const Sample& a, const Sample& b, float tolerance) {
 }
 bool reconstructRow(Size s, Bayer cfa, std::span<const Frame> frames, Scale scale,
                     Blend mode, float sigma, int y, std::span<Pixel> row, size_t anchor, Pooling pooling,
-                    const Tint* tint) {
+                    const Tint* tint, const Halves* halves) {
+    if (halves && (halves->empty() || !tint)) halves=nullptr;
     if (tint && (tint->empty() || tint->w!=s.w || tint->h!=s.h || tint->rb.size()!=size_t(s.w)*s.h*2)) tint=nullptr;
     Size out = outputSize(s,scale);
     size_t n = frames.size();
@@ -274,7 +275,10 @@ bool reconstructRow(Size s, Bayer cfa, std::span<const Frame> frames, Scale scal
         };
         size_t ref=a[anchor].quality>0 ? anchor : first;
         Pixel p{};
-        if (mode==Blend::Remove) {
+        // What most frames show, see reveal(). Blur takes its detail from that too, and adds the average of all frames for
+        // what moved. The two meet in the broad guides, so nothing changes where every frame agreed.
+        const bool revealed=mode!=Blend::Freeze && !frames[first].steady.empty(), trail=mode==Blend::Blur && revealed;
+        if (mode==Blend::Remove && !revealed) {
             // An occluder can be present in the reference itself. Vote independently
             // at every output location, then weight only members of the winning group.
             float best=0;
@@ -289,12 +293,14 @@ bool reconstructRow(Size s, Bayer cfa, std::span<const Frame> frames, Scale scal
             if (!p.uncertain) ref=candidate;
         }
         bool moving=false;
-        if (mode==Blend::Blur) for (size_t i=0;i<n;++i)
+        if (mode==Blend::Blur && !trail) for (size_t i=0;i<n;++i)
             if (a[i].quality>0 && agree(i,ref)<.5f) moving=true;
         RGB den{};
         for (size_t i=0;i<n;++i) if (a[i].quality>0) {
             float w=a[i].quality;
-            if (mode!=Blend::Blur) w*=p.uncertain ? float(i==ref) : agree(i,ref);
+            if (mode!=Blend::Blur && !revealed) w*=p.uncertain ? float(i==ref) : agree(i,ref);
+            if ((revealed || (mode==Blend::Freeze && ref==anchor)) && w>0)
+                w*=frames[i].steady.at((x+.5f)*s.w/out.w-.5f,(y+.5f)*s.h/out.h-.5f);
             p.support+=w;
             a[i].vote=w*frames[i].sharpness;
             for (int c=0;c<3;++c) {
@@ -304,6 +310,23 @@ bool reconstructRow(Size s, Bayer cfa, std::span<const Frame> frames, Scale scal
                 p.linear[c]+=k*a[i].sum[c];
                 den[c]+=k*a[i].weight[c];
             }
+        }
+        if(!(p.support>0)) {
+            // Nothing else shows this place, as at the border of a shaken burst.
+            p.support=a[ref].vote=a[ref].quality;
+            for (int c=0;c<3;++c) { p.linear[c]=p.support*a[ref].sum[c]; den[c]=p.support*a[ref].weight[c]; }
+        }
+        RGB every{},kept{};
+        float share=1;
+        if(trail) {
+            float all=0;
+            for (size_t i=0;i<n;++i) if (a[i].quality>0) {
+                all+=a[i].quality;
+                const float w=a[i].vote/frames[i].sharpness;
+                for (int c=0;c<3;++c) { every[c]+=a[i].quality*a[i].guide[c]; kept[c]+=w*a[i].guide[c]; }
+            }
+            share=p.support/all;
+            for (int c=0;c<3;++c) { every[c]/=all; kept[c]/=p.support; }
         }
         for (int c=0;c<3;++c) p.linear[c]/=den[c];
         if(!moving && !p.uncertain && (count>1 || tint)) {
@@ -349,7 +372,8 @@ bool reconstructRow(Size s, Bayer cfa, std::span<const Frame> frames, Scale scal
             fuse(s,cfa,frames,a,local,p,scale!=Scale::Native && (pooling==Pooling::NarrowTrial ||
                  (pooling==Pooling::TextureTrial && reliableTexture && mode==Blend::Freeze)),
                  pooling==Pooling::ColourTrial && reliableTexture && mode==Blend::Freeze && scale!=Scale::Native,
-                 tint,(x+.5f)*s.w/out.w-.5f,(y+.5f)*s.h/out.h-.5f);
+                 tint,(x+.5f)*s.w/out.w-.5f,(y+.5f)*s.h/out.h-.5f,
+                 halves?halves->at((x+.5f)*s.w/out.w-.5f,(y+.5f)*s.h/out.h-.5f):Offset{});
             if(flatMix>0) {
                 RGB pooled{},wide{}; float weight=0;
                 for(size_t i=0;i<n;++i) if(a[i].vote>0) {
@@ -374,6 +398,7 @@ bool reconstructRow(Size s, Bayer cfa, std::span<const Frame> frames, Scale scal
                 }
             }
         }
+        if(trail) for(int c=0;c<3;++c) p.linear[c]=every[c]+share*(p.linear[c]-kept[c]);
         row[x]=p;
     }
     return true;

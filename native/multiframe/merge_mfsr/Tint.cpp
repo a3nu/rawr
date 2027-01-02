@@ -14,8 +14,9 @@ constexpr float over=1.55f;           // over-relaxation
 constexpr float bend=2;               // variance of bending, against one sample's
 constexpr float loose=.1f;            // least independence of the three colours
 constexpr float linkNoise=4,linkFloor=9e-6f; // changes below this (noise variances, and absolute) count as grey
-// Fine grey detail looks slightly coloured to any mosaic. Colour that varies this little against the brightness around it
-// (variances) is taken for that, unless it varies along with the brightness, as it does at a real edge.
+// Fine grey detail looks slightly coloured to any mosaic. Colour that varies this little against the brightness right there
+// (variances, of the brightness what a three by three average does not follow: a bright twig some way off is no reason to
+// take the colour of a leaf for false) is taken for that, unless it varies along with the brightness, as it does at a real edge.
 constexpr float falseShare=.2f;
 constexpr int cell=8;                 // whole periods of either mosaic
 constexpr int reach=5;                // radius of the smoothing
@@ -38,7 +39,7 @@ struct Strip {
 };
 int mirror(int i,int n){return i<0?-i:i>=n?2*n-2-i:i;}
 // Window sums over 2*reach+1 rows and columns, edges repeated.
-void blur(std::vector<float>& v,std::vector<float>& tmp,int w,int h) {
+template<int reach=mfsr::reach> void blur(std::vector<float>& v,std::vector<float>& tmp,int w,int h) {
     constexpr float scale=1.f/(2*reach+1);
     tmp.resize(v.size());
     for(int y=0;y<h;++y){
@@ -171,7 +172,7 @@ bool makeTint(Size s,Bayer phase,const Alignment& aligned,Tint& out,const std::a
                         light+=a/3;
                     }
                     const float e=std::min(1.f,d/(.035f+4*std::min(.02f,std::sqrt(shot*std::max(0.f,light)+read))));
-                    t.agree[i]=(1-e*e)*(1-e*e)*f.sharpness;
+                    t.agree[i]=aligned.blend==Blend::Freeze?(1-e*e)*(1-e*e)*f.sharpness:f.sharpness;
                 }else if(pass)std::fill(t.agree.begin(),t.agree.end(),f.sharpness);
                 for(int y=0;y<h;++y)for(int cx=0;cx<cw;++cx){
                     const auto [dx,dy]=t.shift[size_t(y)*cw+cx];
@@ -189,8 +190,39 @@ bool makeTint(Size s,Bayer phase,const Alignment& aligned,Tint& out,const std::a
                         }
                     }else if(const float a=t.agree[at];a>0){
                         V4* data=t.data.data()+size_t(y)*w; V4* weight=t.weight.data()+size_t(y)*w;
+                        // Per cell of the movement map, two to a cell here.
+                        constexpr int fine=Steady::cell;
+                        const uint8_t* same=f.steady.empty()?nullptr:f.steady.same.data()+
+                            size_t(std::min((top+y)/fine,f.steady.rows-1))*f.steady.columns;
+                        float part[cell/fine];
+                        for(int i=0;i<cell/fine;++i)part[i]=same?a*same[std::min(cx*(cell/fine)+i,f.steady.columns-1)]/255:a;
+                        // Out of focus the photosites of a block look elsewhere (Halves): put each where it looks.
+                        const Offset half=aligned.halves.at(float(cx*cell+4),float(top+y));
+                        if(half.x!=0 || half.y!=0){
+                            // Between two photosites each gets its share.
+                            const float down=j&1?half.y:-half.y;
+                            const int lower=int(std::floor(down));
+                            for(int row=0;row<2;++row){
+                                const int k=y+lower+row;
+                                const float share=row?down-lower:1-(down-lower);
+                                if(k<0 || k>=h || share<.01f)continue;
+                                V4* d=t.data.data()+size_t(k)*w; V4* m=t.weight.data()+size_t(k)*w;
+                                for(int x=from;x<to;++x)if(const float v=raw[x];std::isfinite(v)){
+                                    const float across=(x+dx)&1?half.x:-half.x;
+                                    const int left=int(std::floor(across));
+                                    const V4 one=share*part[(x-cx*cell)/fine]*of[(x+dx)&3];
+                                    for(int side=0;side<2;++side){
+                                        const int i=x+left+side;
+                                        const float a=side?across-left:1-(across-left);
+                                        if(i<0 || i>=w || a<.01f)continue;
+                                        m[i]+=a*one; d[i]+=a*v*one;
+                                    }
+                                }
+                            }
+                            continue;
+                        }
                         for(int x=from;x<to;++x)if(const float v=raw[x];std::isfinite(v)){
-                            const V4 one=a*of[(x+dx)&3];
+                            const V4 one=part[(x-cx*cell)/fine]*of[(x+dx)&3];
                             weight[x]+=one; data[x]+=one*v;
                         }
                     }
@@ -270,7 +302,7 @@ bool makeTint(Size s,Bayer phase,const Alignment& aligned,Tint& out,const std::a
         }
         // Keep what stands out from the noise around it, and the local mean of the rest.
         auto &red=scratch[0],&blue=scratch[1],&power=scratch[2],&noise=scratch[3],&light=scratch[4];
-        auto &contrast=scratch[5],&redLight=scratch[6],&blueLight=scratch[7],&tmp=scratch[8];
+        auto &contrast=scratch[5],&redLight=scratch[6],&blueLight=scratch[7],&tmp=scratch[8],&fine=scratch[9];
         for(int k=0;k<8;++k)scratch[k].resize(n);
         for(size_t i=0;i<n;++i){
             const V4 v=t.value[i]-t.value[i][0],W=t.weight[i];
@@ -278,6 +310,10 @@ bool makeTint(Size s,Bayer phase,const Alignment& aligned,Tint& out,const std::a
             noise[i]=W[0]+W[1]+W[2]; light[i]=t.value[i][0]+.25f*(v[1]+v[2]);
             contrast[i]=light[i]*light[i]; redLight[i]=v[1]*light[i]; blueLight[i]=v[2]*light[i];
         }
+        fine=light;
+        blur<1>(fine,tmp,w,h);
+        for(size_t i=0;i<n;++i){const float d=light[i]-fine[i];fine[i]=d*d;}
+        blur<2>(fine,tmp,w,h);
         for(int k=0;k<8;++k)blur(scratch[k],tmp,w,h);
         for(int y=first;y<last;++y)for(int x=0;x<w;++x){
             const size_t i=size_t(y-top)*w+x;
@@ -286,7 +322,7 @@ bool makeTint(Size s,Bayer phase,const Alignment& aligned,Tint& out,const std::a
             const float a=redLight[i]-red[i]*light[i],c=blueLight[i]-blue[i]*light[i];
             const float alone=1-std::min(1.f,(a*a+c*c)/(varies*spread)); // share of the colour's variance
             const float expected=noiseShare*(shot*std::max(0.f,light[i])+read)/std::max(.05f,noise[i])+
-                                 falseShare*varies*alone*alone*alone;
+                                 falseShare*fine[i]*alone*alone*alone;
             const float keep=std::max(0.f,1-expected/spread);
             const V4 v=t.value[i]-t.value[i][0];
             const float r=red[i]+keep*(v[1]-red[i]),b=blue[i]+keep*(v[2]-blue[i]);
@@ -303,7 +339,7 @@ bool makeTint(Size s,Bayer phase,const Alignment& aligned,Tint& out,const std::a
     const auto work=[&]{
         try{
             Strip strip;
-            std::vector<float> scratch[9];
+            std::vector<float> scratch[10];
             for(int i;!stopped() && (i=next.fetch_add(1))<strips;)solve(i,strip,scratch);
         }catch(...){
             std::lock_guard guard(lock);

@@ -25,7 +25,7 @@ int searchRadius(Size s,Geometry g,int stride,Size guide) {
     return int(std::clamp(std::ceil(.005*focalPixels(s,g)/stride),6.,double(cap)));
 }
 namespace {
-constexpr int pitch = 32; // sensor pixels
+constexpr int pitch = Mesh::pitch; // sensor pixels
 }
 Pyramid makePyramid(Size s,Bayer phase,const Frame& f,PyramidBackend* device) {
     Pyramid levels;
@@ -236,15 +236,254 @@ bool estimate(const Pyramid& a,const Pyramid& b,Frame& f,int radius) {
     m.columns=(2*a[0].w+pitch-1)/pitch;
     m.rows=(2*a[0].h+pitch-1)/pitch;
     m.residual.resize(size_t(m.rows)*m.columns);
-    for(int j=0;j<m.rows;++j) for(int i=0;i<m.columns;++i) {
+    // The lens and the shutter bend the view smoothly: measured at every other node.
+    constexpr int wide=2*pitch;
+    const int columns=(2*a[0].w+wide-1)/wide,rows=(2*a[0].h+wide-1)/wide;
+    std::vector<Offset> nodes(size_t(columns)*rows);
+    for(int j=0;j<rows;++j) for(int i=0;i<columns;++i) {
         Offset q=d;
-        if(!refine(a[0],b[0],q,i*16+8,j*16+8,13)) continue;
+        if(!refine(a[0],b[0],q,i*(wide/2)+wide/4,j*(wide/2)+wide/4,13)) continue;
         Offset r{2*(q.x-d.x),2*(q.y-d.y)};
         // Avoid following independently moving foreground into the background warp.
-        if(r.x*r.x+r.y*r.y<=1.5f*1.5f) m.residual[size_t(j)*m.columns+i]=r;
+        if(r.x*r.x+r.y*r.y<=1.5f*1.5f) nodes[size_t(j)*columns+i]=r;
+    }
+    for(int j=0;j<m.rows;++j) for(int i=0;i<m.columns;++i) {
+        const float x=std::clamp(.5f*i-.25f,0.f,float(columns-1)),y=std::clamp(.5f*j-.25f,0.f,float(rows-1));
+        const int x0=int(x),y0=int(y),x1=std::min(x0+1,columns-1),y1=std::min(y0+1,rows-1);
+        const float u=x-x0,v=y-y0;
+        const auto mix=[&](float Offset::* c) {
+            return std::lerp(std::lerp(nodes[size_t(y0)*columns+x0].*c,nodes[size_t(y0)*columns+x1].*c,u),
+                             std::lerp(nodes[size_t(y1)*columns+x0].*c,nodes[size_t(y1)*columns+x1].*c,u),v);
+        };
+        m.residual[size_t(j)*m.columns+i]={mix(&Offset::x),mix(&Offset::y)};
     }
     return true;
 }
+// Leaves, people and water move on their own. Where the frame does not show what the anchor shows, look for it nearby
+// and bend the mesh there. What is found only proposes: compare() judges the result like everything else.
+bool track(const Pyramid& a,const Pyramid& b,Frame& f) {
+    constexpr int reach=3;      // steps of the coarse search, four photosites each
+    constexpr int window=8;     // half the side of what is matched, in guide pixels
+    constexpr float limit=Mesh::reach;
+    if(a.size()<2)return false;
+    Mesh& m=f.mesh;
+    const Steady& steady=f.steady;
+    const Plane &p=a[1],&q=b[1];
+    const std::vector<Offset> before=m.residual;
+    bool any=false;
+    for(int j=0;j<m.rows;++j)for(int i=0;i<m.columns;++i){
+        int sum=0,count=0;
+        const int per=pitch/Steady::cell;
+        for(int y=j*per-1;y<=j*per+per;++y)for(int x=i*per-1;x<=i*per+per;++x)
+            if(x>=0 && y>=0 && x<steady.columns && y<steady.rows){sum+=steady.same[size_t(y)*steady.columns+x];++count;}
+        if(!count || sum>200*count)continue;
+        const Offset was=before[size_t(j)*m.columns+i];
+        const float sx=.25f*(f.dx+was.x),sy=.25f*(f.dy+was.y);
+        const int cx=(i*pitch+pitch/2)/4,cy=(j*pitch+pitch/2)/4,side=window/2;
+        if(cx-side<0 || cy-side<0 || cx+side>=p.w || cy+side>=p.h)continue;
+        float best=1e9,still=0; Offset to{};
+        for(int v=-reach;v<=reach;++v)for(int u=-reach;u<=reach;++u){
+            float cost=0;
+            for(int y=cy-side;y<=cy+side;y+=2)for(int x=cx-side;x<=cx+side;x+=2)
+                cost+=std::abs(p(x,y)-q.sample(x+sx+u,y+sy+v));
+            if(!u && !v)still=cost;
+            if(cost<best){best=cost;to={float(u),float(v)};}
+        }
+        Offset fine{2*(sx+to.x),2*(sy+to.y)};
+        const Offset from=fine;
+        if(!refine(a[0],b[0],fine,2*cx,2*cy,window))continue;
+        if(std::hypot(fine.x-from.x,fine.y-from.y)>2.5f)continue;
+        const Offset r{2*fine.x-f.dx,2*fine.y-f.dy};
+        if(std::abs(r.x)>limit || std::abs(r.y)>limit)continue;
+        m.residual[size_t(j)*m.columns+i]=r; any=true;
+    }
+    return any;
+}
+// The difference between the two guides against what a small displacement and the noise explain: independent of contrast,
+// so that a dark leaf moving in the shade counts as much as one in the sun.
+Steady compare(const Plane& a,const Plane& b,const Frame& f,bool quad) {
+    constexpr float still=.35f*.5f;     // displacement taken for the alignment's own error, in guide pixels
+    constexpr float doubt=2.5f,other=5; // ratio of the squares where the weight starts to fall, and where it ends
+    constexpr float floor=1e-6f;
+    Steady out;
+    out.columns=a.w/2; out.rows=a.h/2;
+    const int w=out.columns,h=out.rows;
+    float shot=0,read=0;
+    for(int k=0;k<4;++k){shot+=.25f*f.noise.shot[k];read+=.25f*f.noise.read[k];}
+    // What the guide's average and low pass leave of the variance of one sample, for two frames.
+    const float left=2*(70.f/256)*(70.f/256)*(quad?.25f:.5f);
+    std::vector<float> wrong(size_t(w)*h),allowed(wrong.size());
+    for(int y=0;y<2*h;++y){
+        const int up=std::max(y-1,0),down=std::min(y+1,a.h-1);
+        for(int cx=0;cx<w;++cx){
+            const auto r=f.mesh.at(4*cx+1.5f,2*y+.5f);
+            const float dx=.5f*(f.dx+r.x),dy=.5f*(f.dy+r.y);
+            float d=0,e=0;
+            for(int x=2*cx;x<2*cx+2;++x){
+                const float u=x+dx,v=y+dy,here=a(x,y);
+                if(!(u>=0 && v>=0 && u<=b.w-1 && v<=b.h-1))continue; // no opinion
+                const float t=here-b.sample(u,v);
+                const float gx=.5f*(a(std::min(x+1,a.w-1),y)-a(std::max(x-1,0),y)),gy=.5f*(a(x,down)-a(x,up));
+                d+=t*t; e+=still*still*(gx*gx+gy*gy)+left*(shot*std::max(0.f,here)+read)+floor;
+            }
+            wrong[size_t(y/2)*w+cx]+=d; allowed[size_t(y/2)*w+cx]+=e;
+        }
+    }
+    out.same.resize(wrong.size());
+    for(int y=0;y<h;++y)for(int x=0;x<w;++x){
+        float d=0,e=0;
+        for(int j=std::max(y-1,0);j<=std::min(y+1,h-1);++j)for(int i=std::max(x-1,0);i<=std::min(x+1,w-1);++i){
+            d+=wrong[size_t(j)*w+i]; e+=allowed[size_t(j)*w+i];
+        }
+        out.same[size_t(y)*w+x]=uint8_t(255*std::clamp((other-d/std::max(e,1e-12f))/(other-doubt),0.f,1.f)+.5f);
+    }
+    return out;
+}
+}
+namespace {
+// The guide's brightness per cell, where the anchor has it.
+std::vector<float> viewOf(const Plane& g,const Frame& f) {
+    const int w=g.w/2,h=g.h/2;
+    std::vector<float> out(size_t(w)*h,std::numeric_limits<float>::quiet_NaN());
+    for(int y=0;y<h;++y)for(int x=0;x<w;++x){
+        const auto r=f.mesh.at(4*x+1.5f,4*y+1.5f);
+        const float u=2*x+.5f+.5f*(f.dx+r.x),v=2*y+.5f+.5f*(f.dy+r.y);
+        if(u<.5f || v<.5f || u>g.w-1.5f || v>g.h-1.5f)continue;
+        // The mean of the cell's four guide pixels.
+        out[size_t(y)*w+x]=.25f*(g.sample(u-.5f,v-.5f)+g.sample(u+.5f,v-.5f)+g.sample(u-.5f,v+.5f)+g.sample(u+.5f,v+.5f));
+    }
+    return out;
+}
+}
+namespace {
+// The two halves of every block as images of their own, compared place by place.
+Halves halvesOf(Size s,const Frame& f) {
+    constexpr int window=12; // half the side, in blocks
+    constexpr float least=.25f; // what sharp detail alone can pretend
+    const int w=s.w/2,h=s.h/2;
+    const auto half=[&](int side,bool across){
+        Plane raw(w,h),tmp(w,h),out(w,h);
+        for(int y=0;y<h;++y)for(int x=0;x<w;++x){
+            const float* p=f.raw.data()+size_t(2*y)*s.w+2*x;
+            raw.data[size_t(y)*w+x]=across?.5f*(p[side]+p[s.w+side]):.5f*(p[side*s.w]+p[side*s.w+1]);
+        }
+        // As in the guide: the colours of neighbouring blocks cancel.
+        constexpr int k[]={1,4,6,4,1};
+        for(int y=0;y<h;++y)for(int x=0;x<w;++x){
+            float t=0; for(int i=-2;i<=2;++i)t+=k[i+2]*raw(std::clamp(x+i,0,w-1),y);
+            tmp.data[size_t(y)*w+x]=t/16;
+        }
+        for(int y=0;y<h;++y)for(int x=0;x<w;++x){
+            float t=0; for(int i=-2;i<=2;++i)t+=k[i+2]*tmp(x,std::clamp(y+i,0,h-1));
+            out.data[size_t(y)*w+x]=t/16;
+        }
+        return out;
+    };
+    Halves out;
+    out.columns=(s.w+Halves::pitch-1)/Halves::pitch; out.rows=(s.h+Halves::pitch-1)/Halves::pitch;
+    std::vector<Offset> found(size_t(out.columns)*out.rows);
+    std::vector<std::array<bool,2>> known(found.size());
+    for(int axis=0;axis<2;++axis){
+        const Plane a=half(0,axis==0),b=half(1,axis==0);
+        for(int j=0;j<out.rows;++j)for(int i=0;i<out.columns;++i){
+            // Half a block apart as they lie.
+            Offset d=axis?Offset{0,-.5f}:Offset{-.5f,0};
+            if(!refine(a,b,d,i*(Halves::pitch/2)+Halves::pitch/4,j*(Halves::pitch/2)+Halves::pitch/4,window))continue;
+            const float along=-(axis?d.y:d.x)-.5f,beside=axis?d.x:d.y;
+            if(std::abs(along)>Halves::reach || std::abs(beside)>.5f)continue;
+            (axis?found[size_t(j)*out.columns+i].y:found[size_t(j)*out.columns+i].x)=along;
+            known[size_t(j)*out.columns+i][axis]=true;
+        }
+    }
+    // The middle of each three by three: one odd window says nothing.
+    out.shift.resize(found.size());
+    size_t shifted=0;
+    for(int j=0;j<out.rows;++j)for(int i=0;i<out.columns;++i)for(int axis=0;axis<2;++axis){
+        float v[9]; int n=0;
+        for(int y=std::max(j-1,0);y<=std::min(j+1,out.rows-1);++y)for(int x=std::max(i-1,0);x<=std::min(i+1,out.columns-1);++x)
+            if(const size_t k=size_t(y)*out.columns+x;known[k][axis])v[n++]=axis?found[k].y:found[k].x;
+        if(n<4)continue;
+        std::sort(v,v+n);
+        // A shift changes slowly from place to place; what detail pretends does not.
+        if(v[n-1-n/4]-v[n/4]>.5f*std::abs(v[n/2]))continue;
+        // Fades in, so that sharp places keep their grid.
+        const float t=std::clamp((std::abs(v[n/2])-least)/least,0.f,1.f)*v[n/2];
+        (axis?out.shift[size_t(j)*out.columns+i].y:out.shift[size_t(j)*out.columns+i].x)=t;
+        shifted+=t!=0;
+    }
+    if(!shifted)out={};
+    return out;
+}
+}
+Offset Halves::at(float x,float y) const {
+    if(shift.empty())return {};
+    x=std::clamp((x+.5f)/pitch-.5f,0.f,float(columns-1));
+    y=std::clamp((y+.5f)/pitch-.5f,0.f,float(rows-1));
+    const int i=int(x),j=int(y),r=std::min(i+1,columns-1),d=std::min(j+1,rows-1);
+    const float a=x-i,b=y-j;
+    const Offset &p=shift[size_t(j)*columns+i],&q=shift[size_t(j)*columns+r],&u=shift[size_t(d)*columns+i],&v=shift[size_t(d)*columns+r];
+    return {std::lerp(std::lerp(p.x,q.x,a),std::lerp(u.x,v.x,a),b),std::lerp(std::lerp(p.y,q.y,a),std::lerp(u.y,v.y,a),b)};
+}
+void reveal(Size s,Alignment& a) {
+    constexpr float still=.35f/Steady::cell; // displacement taken for the alignment's own error, in cells
+    constexpr float doubt=2.5f,other=5,floor=4e-6f;
+    const int w=s.w/Steady::cell,h=s.h/Steady::cell;
+    const size_t n=size_t(w)*h;
+    std::vector<Frame*> frames;
+    for(auto& f:a.frames)if(f.quality>0 && f.view.size()==n)frames.push_back(&f);
+    if(frames.size()<3){for(auto& f:a.frames)f.view.clear();return;}
+    std::vector<float> usual(n);
+    std::vector<float> wrong(n),ratio(n),best(n,std::numeric_limits<float>::infinity());
+    std::vector<uint8_t> nearest(n,255);
+    std::array<float,maxFrames> v;
+    for(size_t i=0;i<n;++i){
+        size_t count=0;
+        for(const Frame* f:frames)if(std::isfinite(f->view[i]))v[count++]=f->view[i];
+        if(!count){usual[i]=0;continue;}
+        std::nth_element(v.begin(),v.begin()+count/2,v.begin()+count);
+        usual[i]=v[count/2];
+    }
+    float shot=0,read=0;
+    for(int k=0;k<4;++k){shot+=.25f*frames[0]->noise.shot[k];read+=.25f*frames[0]->noise.read[k];}
+    std::vector<float> allowed(n);
+    for(int y=0;y<h;++y)for(int x=0;x<w;++x){
+        const size_t i=size_t(y)*w+x;
+        const float gx=.5f*(usual[size_t(y)*w+std::min(x+1,w-1)]-usual[size_t(y)*w+std::max(x-1,0)]);
+        const float gy=.5f*(usual[size_t(std::min(y+1,h-1))*w+x]-usual[size_t(std::max(y-1,0))*w+x]);
+        // A cell averages some ten samples.
+        allowed[i]=still*still*(gx*gx+gy*gy)+.1f*(shot*std::max(0.f,usual[i])+read)+floor;
+    }
+    const auto around=[&](const std::vector<float>& p,int x,int y){
+        float sum=0;
+        for(int j=std::max(y-1,0);j<=std::min(y+1,h-1);++j)for(int i=std::max(x-1,0);i<=std::min(x+1,w-1);++i)
+            sum+=p[size_t(j)*w+i];
+        return sum;
+    };
+    for(size_t k=0;k<frames.size();++k){
+        Frame& f=*frames[k];
+        for(size_t i=0;i<n;++i){const float d=f.view[i]-usual[i];wrong[i]=std::isfinite(d)?d*d:1.f;}
+        f.steady.columns=w; f.steady.rows=h; f.steady.same.resize(n);
+        for(int y=0;y<h;++y)for(int x=0;x<w;++x){
+            const size_t i=size_t(y)*w+x;
+            const float q=around(wrong,x,y)/around(allowed,x,y);
+            f.steady.same[i]=uint8_t(255*std::clamp((other-q)/(other-doubt),0.f,1.f)+.5f);
+            if(std::isfinite(f.view[i]) && q<best[i]){best[i]=q;nearest[i]=uint8_t(k);}
+        }
+    }
+    // No frame shows exactly the usual: the one nearest to it has to do.
+    for(size_t i=0;i<n;++i)if(nearest[i]<frames.size())frames[nearest[i]]->steady.same[i]=255;
+    for(auto& f:a.frames)f.view=std::vector<float>();
+}
+float Steady::at(float x,float y) const {
+    if(same.empty())return 1;
+    x=std::clamp((x+.5f)/cell-.5f,0.f,float(columns-1));
+    y=std::clamp((y+.5f)/cell-.5f,0.f,float(rows-1));
+    const int i=std::min(int(x),std::max(columns-2,0)),j=std::min(int(y),std::max(rows-2,0));
+    const float a=x-i,b=y-j;
+    const auto* p=same.data()+size_t(j)*columns+i;
+    const auto* q=p+(rows>1?columns:0);
+    const int r=columns>1;
+    return ((p[0]*(1-a)+p[r]*a)*(1-b)+(q[0]*(1-a)+q[r]*a)*b)/255;
 }
 bool registerCandidate(Size s,Bayer phase,Geometry geometry,const Frame& reference,Frame& candidate,Pyramid& ref,PyramidBackend* device) {
     if(s.w<48 || s.h<48 || int64_t(s.w)*s.h>16000000 || unsigned(phase)>7 ||
@@ -269,10 +508,11 @@ Offset Mesh::at(float x,float y) const {
     return mix(line(int(y)),line(std::min(int(y)+1,rows-1)),y-int(y));
 }
 bool alignBurst(Size s,Bayer phase,std::span<const Frame> frames,Alignment& out,size_t preferred,Geometry geometry,
-                const std::atomic<bool>* cancel,unsigned threads) {
+                const std::atomic<bool>* cancel,unsigned threads,Blend blend) {
     if(s.w<48 || s.h<48 || int64_t(s.w)*s.h>16000000 || unsigned(phase)>7 ||
        frames.size()<minFrames || frames.size()>maxFrames || preferred>=frames.size()) return false;
     Alignment result;
+    result.blend=blend;
     for(const Frame& f:frames) {
         if(f.raw.size()!=size_t(s.w)*s.h || !(f.quality>=0 && f.quality<=1)) return false;
         bool valid=std::all_of(f.raw.begin(),f.raw.end(),[](float x){return std::isfinite(x);});
@@ -284,7 +524,9 @@ bool alignBurst(Size s,Bayer phase,std::span<const Frame> frames,Alignment& out,
     while(result.anchor<a.size() && !a[result.anchor].quality) ++result.anchor;
     if(result.anchor==a.size()) return false;
     auto ref=makePyramid(s,phase,a[result.anchor]);
+    if(cfaShift(phase)) result.halves=halvesOf(s,a[result.anchor]);
     const int radius=searchRadius(s,geometry,1<<ref.size(),{ref.back().w,ref.back().h});
+    if(blend!=Blend::Freeze) a[result.anchor].view=viewOf(ref[0],a[result.anchor]);
     // Each worker owns one frame at a time and only reads the reference pyramid.
     auto stopped=[&]{ return cancel && cancel->load(std::memory_order_relaxed); };
     std::atomic<size_t> next{0};
@@ -293,8 +535,15 @@ bool alignBurst(Size s,Bayer phase,std::span<const Frame> frames,Alignment& out,
     auto work=[&]{
         try {
             for(size_t i;!stopped() && (i=next.fetch_add(1))<a.size();)
-                if(i!=result.anchor && a[i].quality && !estimate(ref,makePyramid(s,phase,a[i]),a[i],radius))
-                    a[i].quality=0;
+                if(i!=result.anchor && a[i].quality) {
+                    const auto guide=makePyramid(s,phase,a[i]);
+                    if(!estimate(ref,guide,a[i],radius)) a[i].quality=0;
+                    else if(blend!=Blend::Freeze) a[i].view=viewOf(guide[0],a[i]);
+                    else if(a[i].noise.iso) {
+                        a[i].steady=compare(ref[0],guide[0],a[i],cfaShift(phase)>0);
+                        if(track(ref,guide,a[i])) a[i].steady=compare(ref[0],guide[0],a[i],cfaShift(phase)>0);
+                    }
+                }
         } catch(...) {
             std::lock_guard guard(failureLock);
             if(!failure) failure=std::current_exception();

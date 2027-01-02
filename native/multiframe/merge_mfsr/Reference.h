@@ -32,9 +32,21 @@ constexpr Reach reachOf(Bayer b) { return cfaShift(b) ? Reach{.05f,.0016f,.9f,2,
 using RGB = std::array<float, 3>;
 struct Offset { float x{}, y{}; };
 struct Mesh {
+    static constexpr int pitch=16;   // photosites
+    static constexpr float reach=10; // largest correction along either axis
     int columns{}, rows{};
     std::vector<Offset> residual;
     Offset at(float x, float y) const;
+};
+// What a frame may add, per 4x4 photosites of the anchor, 255 all of it: where it shows what the anchor shows (Freeze), or
+// what most frames show (Remove and Blur, and then for the anchor too). The colour map and the kernel follow it alike: a place they
+// judged differently would get the colours of one moment and the brightness of another. Empty: everything.
+struct Steady {
+    static constexpr int cell=4;
+    int columns{}, rows{};
+    std::vector<uint8_t> same;
+    bool empty() const { return same.empty(); }
+    float at(float x, float y) const; // between the cells' centres
 };
 struct Frame {
     // Black-subtracted, exposure-normalized linear Bayer. No white balance or tone curve.
@@ -44,6 +56,8 @@ struct Frame {
     Mesh mesh{};
     float sharpness=1; // relative, never used to discard a frame
     Noise noise{};
+    Steady steady{};
+    std::vector<float> view{}; // brightness per cell of Steady in the anchor's geometry, NaN outside; for reveal()
 };
 struct Pixel {
     RGB linear{};
@@ -73,7 +87,19 @@ struct Tint {
     bool empty() const { return rb.empty(); }
     RGB at(float x, float y) const;
 };
-struct Alignment { std::vector<Frame> frames; size_t anchor{}; Tint tint{}; };
+// A quad sensor with one lens over each 2x2 block: out of focus its photosites look past each other, the right ones to one
+// side and the left ones to the other, likewise the lower and upper ones. How far each looks from where it lies, in
+// photosites: a right or lower one by `at`, a left or upper one by as much the other way. The blur is the scene's, so one
+// map serves every frame. Measured from the photo; empty on other sensors and where everything is in focus.
+struct Halves {
+    static constexpr int pitch=16;
+    static constexpr float reach=2;
+    int columns{}, rows{};
+    std::vector<Offset> shift;
+    bool empty() const { return shift.empty(); }
+    Offset at(float x, float y) const;
+};
+struct Alignment { std::vector<Frame> frames; size_t anchor{}; Tint tint{}; Blend blend=Blend::Freeze; Halves halves{}; };
 struct Decision { Scale scale=Scale::Native; size_t usable{}; float effective{},coverage{}; };
 // Call before outputSize; benchmarks may explicitly force a scale for comparison.
 Decision assess(const Alignment& aligned, Scale requested);
@@ -81,7 +107,10 @@ Decision assess(const Alignment& aligned, Scale requested);
 // the result does not depend on the count. A set `cancel` returns false and publishes nothing.
 bool alignBurst(Size input, Bayer cfa, std::span<const Frame> frames, Alignment& result,
                 size_t preferred = 0, Geometry geometry = {},
-                const std::atomic<bool>* cancel = nullptr, unsigned threads = 0);
+                const std::atomic<bool>* cancel = nullptr, unsigned threads = 0, Blend blend = Blend::Freeze);
+// Blend::Remove and Blend::Blur, once the frames to use are settled: finds what most of them show at each place, and lets only those
+// add there (Blur then adds the trails of the others). Something that stays put for more than half of the frames counts as part of the scene.
+void reveal(Size input, Alignment& aligned);
 // Leaves out frames less sharp than `below`, the softest first, while more than `keep` remain. Returns how many.
 size_t dropSoft(Alignment& aligned, float below, size_t keep);
 bool eligible(Size input);
@@ -93,5 +122,5 @@ Size outputSize(Size input, Scale scale);
 enum class Pooling { Previous, Adaptive, NarrowTrial, TextureTrial, ColourTrial };
 bool reconstructRow(Size input, Bayer cfa, std::span<const Frame> frames, Scale scale,
                     Blend mode, float sigma, int y, std::span<Pixel> row, size_t anchor = 0,
-                    Pooling pooling = Pooling::Adaptive, const Tint* tint = nullptr);
+                    Pooling pooling = Pooling::Adaptive, const Tint* tint = nullptr, const Halves* halves = nullptr);
 }
