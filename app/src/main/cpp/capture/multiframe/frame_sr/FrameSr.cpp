@@ -1,12 +1,11 @@
-#ifdef FRAME_SR_GLES
-#include "Freeze.h"
-#endif
 #ifdef FRAME_SR_HOST_REPORT
 #include <cstdio>
 #endif
 #include "FrameSr.h"
 #include "geometry/CfaPattern.h"
 #include "Deblur.h"
+#include "Draw.h"
+#include "Fringe.h"
 #include "Reference.h"
 #include "Shoulder.h"
 #include "Tint.h"
@@ -26,8 +25,8 @@ bool stopped(const Request& r) {
 double now(){
     return std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
-// The CPU needs seconds per frame and 12 MP of output: it takes the frames nearest the reference.
-constexpr size_t maxCpuFrames(Scale scale){return scale==Scale::Native?8:scale==Scale::OneAndHalf?5:4;}
+// The CPU needs about a second per frame and 12 MP of output: it takes the frames nearest the reference.
+constexpr size_t maxCpuFrames(Scale scale){return scale==Scale::Native?16:scale==Scale::OneAndHalf?12:8;}
 constexpr float softSharpness=.8f;
 constexpr size_t minStrictFrames=8;
 // Without strict selection too, a frame that is clearly blurred costs more detail than it saves noise.
@@ -189,10 +188,10 @@ Status run(const Request& r,Result& result) {
         out.motion=Motion::Freeze;
         out.support=Support::Single;
     }
-    // The colour of the burst, for the GPU and the CPU alike. Without the memory for it the photo is still made.
-    // Also what blown highlights need, before anything compares the colours.
+    // Where the lens puts red and blue, and what blown highlights need, before anything compares the colours.
     Shoulder shoulder;
     try{
+        aligned.fringe=findFringe(roi,phase,aligned,r.balance);
         shoulder.find(roi,phase,r.balance,aligned.frames);
         for(auto& plane:planes)
             for(const Frame& f:aligned.frames)if(f.quality>0 && f.raw.data()==plane.data()){
@@ -202,8 +201,10 @@ Status run(const Request& r,Result& result) {
     }catch(const std::bad_alloc&){return Status::Failed;}
     const double placed=now();
     out.alignMs=float(placed-prepared);
-    try{makeTint(roi,phase,aligned,aligned.tint,r.cancel);}catch(const std::bad_alloc&){aligned.tint={};}
+    // The colour of the burst and what the drawing needs to know of every place, for the GPU and the CPU alike.
+    const bool coloured=makeTint(roi,phase,aligned,aligned.tint,r.cancel);
     if(stopped(r))return Status::Cancelled;
+    if(!coloured || !drawable(roi,phase,aligned))return Status::Failed;
     const double registered=now();
     out.colourMs=float(registered-placed);
 #ifdef FRAME_SR_HOST_REPORT
@@ -334,34 +335,47 @@ Status run(const Request& r,Result& result) {
     };
 #ifdef FRAME_SR_GLES
     if(r.useGles){
-        const bool direct=(r.glesVariant&kFreezeCfaOutput)!=0;
-        if(direct && r.linearRgb)return Status::Invalid;
-        std::vector<float> mosaic;
-        const auto take=[&](int x,int y,int w,int h,const std::array<float,4>* tile){
-            for(int j=0;j<h;++j)for(int i=0;i<w;++i){
-                const auto& p=tile[size_t(j)*w+i];
-                if(!store(x+i,y+j,p))return false;
-                agree(x+i,y+j,p[3]);
-            }
-            return true;
+        // Bands of whole rows arrive one at a time; their rows are converted side by side.
+        const unsigned lanes=std::clamp(std::thread::hardware_concurrency(),1u,4u);
+        const auto take=[&](int first,int last,const std::array<float,4>* rows){
+            std::atomic<bool> good{true};
+            const auto convert=[&](int from,int to){
+                std::vector<std::array<float,4>> row(size.w);
+                for(int y=from;y<to && good.load(std::memory_order_relaxed);++y){
+                    // Memory shared with the GPU can be slow to read: once, in order.
+                    std::copy_n(rows+size_t(y-first)*size.w,size.w,row.data());
+                    for(int x=0;x<size.w;++x){
+                        if(!store(x,y,row[x])){good=false;return;}
+                        agree(x,y,row[x][3]);
+                    }
+                }
+            };
+            std::vector<std::thread> pool;
+            const auto part=[&](unsigned t){return first+int(int64_t(last-first)*t/lanes);};
+            unsigned started=1;
+            try{
+                pool.reserve(lanes-1);
+                for(;started<lanes;++started)pool.emplace_back(convert,part(started),part(started+1));
+            }catch(...){}
+            convert(first,part(1));
+            if(started<lanes)convert(part(started),last); // what no thread could be started for
+            for(auto& t:pool)t.join();
+            return good.load();
         };
         bool drawn=false;
+        DrawGpu::Stats stats;
         // Out of memory here must not lose the photo: the CPU path needs far less.
         try{
-            Freeze device(r.glesVariant|(r.quad?kFreezeQuad:0)|(aligned.tint.empty()?0:kFreezeTint));
-            drawn=direct ? device.renderCfa(roi,phase,scale,aligned,mosaic,r.cancel,r.glesStats)
-                         : device.renderTiles(roi,phase,scale,aligned,take,r.cancel,r.glesStats);
+            DrawGpu device;
+            drawn=device.draw(roi,phase,scale,aligned,take,r.cancel,&stats);
         }catch(const std::bad_alloc&){}
         if(stopped(r))return Status::Cancelled;
-        const double rendered=now();
-        for(int y=0;direct && drawn && y<size.h;++y)
-            for(int x=0;drawn && x<size.w;++x){
-                const float v=mosaic[size_t(y)*size.w+x];
-                drawn=store(x,y,std::array<float,3>{v,v,v});
-            }
         if(drawn){
-            out.renderMs=float(rendered-registered);
-            out.convertMs=float(now()-rendered);
+            out.renderMs=float(now()-registered);
+            out.gpuWaitMs=float(stats.waitMs);
+#ifdef FRAME_SR_HOST_REPORT
+            std::fprintf(stderr,"draw fill %.0f wait %.0f convert %.0f buffers %.0f MB\n",stats.fillMs,stats.waitMs,stats.sinkMs,stats.bufferBytes/1e6);
+#endif
             if(!finish())return Status::Failed;
             result=std::move(out);
             return Status::Ok;
@@ -369,7 +383,7 @@ Status run(const Request& r,Result& result) {
     }
 #endif
     if(r.useGles && r.beforeCpu)r.beforeCpu();
-    clearAgreed(); // tiles the GPU delivered before it gave up
+    clearAgreed(); // bands the GPU delivered before it gave up
     out.cpu=true;
     if(const size_t most=maxCpuFrames(scale);kept>most){
         std::vector<size_t> order;
@@ -380,31 +394,26 @@ Status run(const Request& r,Result& result) {
         out.usable=unsigned(most);
         if(scale!=Scale::Native && assess(aligned,scale).scale!=scale)out.support=Support::Limited;
     }
-    // Ignored frames still cost the kernel time: keep only what it uses.
-    if(kept>=2){
-        const Frame anchor=aligned.frames[aligned.anchor];
-        std::vector<Frame> used{anchor};
-        for(size_t i=0;i<aligned.frames.size();++i)
-            if(i!=aligned.anchor && aligned.frames[i].quality>0)used.push_back(aligned.frames[i]);
-        aligned.frames=std::move(used);
-        aligned.anchor=0;
-        pad(aligned.frames);
-    }
     std::atomic<int> next{0};
     std::atomic<bool> failed{false};
+    constexpr int high=32; // rows of a band: each thread draws its own
     auto worker=[&]{
         try {
             std::vector<Pixel> row(size.w);
+            std::vector<_Float16> light;
             while(!failed.load() && !stopped(r)){
-                int y=next.fetch_add(1);
-                if(y>=size.h)break;
-                if(!reconstructRow(roi,phase,aligned.frames,scale,aligned.blend,.004f,y,row,aligned.anchor,
-                                   Pooling::Adaptive,&aligned.tint,&aligned.halves)){
-                    failed=true;break;
-                }
-                for(int x=0;x<size.w;++x){
-                    if(!store(x,y,row[x].linear)){failed=true;return;}
-                    agree(x,y,row[x].support);
+                const int first=high*next.fetch_add(1);
+                if(first>=size.h)break;
+                const int last=std::min(first+high,size.h);
+                const Band band=bandOf(roi,aligned,scale,first,last);
+                light.resize(aligned.frames.size()*band.height*roi.w);
+                fillBand(roi,phase,aligned,band,light.data(),1);
+                for(int y=first;y<last && !stopped(r);++y){
+                    if(!drawRow(roi,phase,aligned,scale,band,light.data(),y,row)){failed=true;return;}
+                    for(int x=0;x<size.w;++x){
+                        if(!store(x,y,row[x].linear)){failed=true;return;}
+                        agree(x,y,row[x].support);
+                    }
                 }
             }
         }catch(...){failed=true;}

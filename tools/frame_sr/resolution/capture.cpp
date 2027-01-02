@@ -11,6 +11,7 @@
 //   EXPOSE=g a scene g times as bright, which clips where the sensor does
 //   BLEND=b  1 blur, 2 remove; 0 freeze
 //   WALKER=w a grey-red bar w photosites wide that crosses the view during the burst
+//   CA=d     a lens that puts red d photosites to the left and above of green and blue as far to the other side
 // Prints the frames used and the RMS registration error in photosites.
 #include <array>
 #include <atomic>
@@ -21,6 +22,8 @@
 #include <string>
 #include <thread>
 #include "Deblur.h"
+#include "Draw.h"
+#include "Fringe.h"
 #include "Reference.h"
 #include "Shoulder.h"
 #include "Tint.h"
@@ -31,7 +34,7 @@ int main(int argc,char** argv){
     const double hand=argc>9?std::atof(argv[9]):1;
     const int blurred=argc>10?std::atoi(argv[10]):0;
     const auto setting=[](const char* name,double otherwise){const char* v=std::getenv(name);return v?std::atof(v):otherwise;};
-    const double ocl=setting("OCL",0),wind=setting("WIND",0),expose=setting("EXPOSE",1),walker=setting("WALKER",0);
+    const double ocl=setting("OCL",0),wind=setting("WIND",0),expose=setting("EXPOSE",1),walker=setting("WALKER",0),fringe=setting("CA",0);
     const int side=std::atoi(argv[2]),super=std::atoi(argv[3]),big=side*super,n=std::atoi(argv[6]);
     const std::string layout=argv[4],out=argv[8];
     const double shot=std::atof(argv[5]),read=9*shot*shot;
@@ -68,7 +71,7 @@ int main(int argc,char** argv){
             // Full strength at the middle of a patch, none at its border.
             const auto& g=gust[size_t(y/patch)*(side/patch+2)+x/patch];
             const double swing=std::pow(std::sin(M_PI*(x%patch+.5)/patch)*std::sin(M_PI*(y%patch+.5)/patch),2);
-            const double sx=x+dx-turn*ry+swing*g[0]+ocl*(x&1?1:-1),sy=y+dy+turn*rx+swing*g[1]+ocl*(y&1?1:-1);
+            const double sx=x+dx-turn*ry+swing*g[0]+ocl*(x&1?1:-1)+fringe*(1-c),sy=y+dy+turn*rx+swing*g[1]+ocl*(y&1?1:-1)+.6*fringe*(1-c);
             const int ox=int(std::lround(sx*super)),oy=int(std::lround(sy*super));
             double v=0;
             for(int t=0;t<steps;++t)for(int j=0;j<super;++j)for(int i=0;i<super;++i)
@@ -94,6 +97,11 @@ int main(int argc,char** argv){
         frame.noise=Noise::fromProfile(100,profile);
         frames.push_back(frame);
     }
+    const auto write=[&](const char* name,const std::vector<float>& v){
+        FILE* o=std::fopen((out+name).c_str(),"wb");
+        std::fwrite(v.data(),4,v.size(),o);std::fclose(o);
+    };
+    write(".first",planes[0]);
     Alignment aligned;
     const Blend blend=std::array{Blend::Freeze,Blend::Blur,Blend::Remove}[size_t(setting("BLEND",0))];
     if(!alignBurst({side,side},direct,frames,aligned,0,{70,1,{4096,3072}},nullptr,0,blend))return 4;
@@ -101,6 +109,14 @@ int main(int argc,char** argv){
     dropSoft(aligned,.7f,std::max<size_t>(4,n/3));
     if(blend!=Blend::Freeze)reveal({side,side},aligned);
     constexpr double clip=15383/15000.;
+    const std::array<float,3> white{float(clip/response[0]),float(clip/response[1]),float(clip/response[2])};
+    if(!std::getenv("NO_FRINGE"))aligned.fringe=findFringe({side,side},direct,aligned,white);
+    if(std::getenv("TRUE_FRINGE")){ // as if measured perfectly
+        const char* ca=std::getenv("CA"); const float d=ca?std::atof(ca):0;
+        aligned.fringe={{d,.6f*d,0},{-d,-.6f*d,0},side/2.f,side/2.f,d>0};
+    }
+    if(std::getenv("SHIFTS"))std::fprintf(stderr,"fringe red %.3f %.3f %.5f blue %.3f %.3f %.5f\n",aligned.fringe.red.x,aligned.fringe.red.y,aligned.fringe.red.grow*side,aligned.fringe.blue.x,aligned.fringe.blue.y,aligned.fringe.blue.grow*side);
+    if(std::getenv("FRINGE_ONLY"))return 0;
     if(!std::getenv("NO_SHOULDER"))shoulder.find({side,side},direct,{float(clip/response[0]),float(clip/response[1]),float(clip/response[2])},aligned.frames);
     if(std::getenv("NO_HALVES"))aligned.halves={};
     if(std::getenv("SHIFTS")){double t[3]{};for(auto o:aligned.halves.shift){t[0]+=o.x;t[1]+=o.y;t[2]+=1;}std::fprintf(stderr,"halves %.3f %.3f over %.0f\n",t[0]/t[2],t[1]/t[2],t[2]);}
@@ -119,20 +135,18 @@ int main(int argc,char** argv){
         }
         if(std::getenv("SHIFTS"))std::fprintf(stderr,"%d true %.2f %.2f found %.2f %.2f\n",k,-moved[k][0],-moved[k][1],a.dx,a.dy);
     }
-    const auto write=[&](const char* name,const std::vector<float>& v){
-        FILE* o=std::fopen((out+name).c_str(),"wb");
-        std::fwrite(v.data(),4,v.size(),o);std::fclose(o);
-    };
-    write(".first",planes[0]);
     for(Scale scale:{Scale::Native,Scale::Double}){
         const auto size=outputSize({side,side},scale);
         std::vector<float> rgb(size_t(size.w)*size.h*3);
+        const Band band=bandOf({side,side},aligned,scale,0,size.h);
+        std::vector<_Float16> light(aligned.frames.size()*band.height*side);
+        fillBand({side,side},direct,aligned,band,light.data());
         std::atomic<int> next{0};
         std::vector<std::thread> pool;
         for(int t=0;t<4;++t)pool.emplace_back([&]{
             std::vector<Pixel> row(size.w);
             for(int y;(y=next++)<size.h;){
-                if(!reconstructRow({side,side},direct,aligned.frames,scale,blend,.004f,y,row,aligned.anchor,Pooling::Adaptive,&aligned.tint,&aligned.halves))std::exit(5);
+                if(!drawRow({side,side},direct,aligned,scale,band,light.data(),y,row))std::exit(5);
                 for(int x=0;x<size.w;++x)for(int c=0;c<3;++c)rgb[(size_t(y)*size.w+x)*3+c]=shoulder.restore(c,(x+.5f)*side/size.w-.5f,(y+.5f)*side/size.h-.5f,row[x].linear[c]);
             }
         });

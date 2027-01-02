@@ -37,4 +37,18 @@ void glFinish();
 void glGetIntegerv(unsigned,int*);
 unsigned glGetError();
 const unsigned char* glGetString(unsigned);
+void glGenTextures(int,unsigned*);
+void glDeleteTextures(int,const unsigned*);
+void glActiveTexture(unsigned);
+void glBindTexture(unsigned,unsigned);
+void glTexParameteri(unsigned,unsigned,int);
+void glPixelStorei(unsigned,int);
+void glTexStorage2D(unsigned,int,unsigned,int,int);
+void glTexStorage3D(unsigned,int,unsigned,int,int,int);
+void glTexSubImage2D(unsigned,int,int,int,int,int,unsigned,unsigned,const void*);
+void glTexSubImage3D(unsigned,int,int,int,int,int,int,int,unsigned,unsigned,const void*);
+void glUniform3i(int,int,int,int);
+void glUniform4f(int,float,float,float,float);
+void glUniform4fv(int,int,const float*);
+void glUniform1iv(int,int,const int*);
 }

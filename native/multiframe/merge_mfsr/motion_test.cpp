@@ -1,4 +1,6 @@
 // What moves, what is blown and where photosites look: the movement maps with the three modes, Shoulder and Halves.
+#include "DrawAll.h"
+#include "Fringe.h"
 #include "Reference.h"
 #include "Shoulder.h"
 #include "Tint.h"
@@ -45,10 +47,11 @@ double boxError(const Burst& b,Bayer phase,Blend blend,int at,int anchor){
     CHECK(int(a.anchor)==anchor);
     if(blend!=Blend::Freeze){reveal(s,a);CHECK(a.blend==blend);}
     CHECK(makeTint(s,phase,a,a.tint));
+    const DrawAll photo(s,phase,a,Scale::Native);
     std::vector<Pixel> row(s.w);
     double sum=0;int n=0;
     for(int y=boxTop+10;y<boxTop+boxSize-10;++y){
-        CHECK(reconstructRow(s,phase,a.frames,Scale::Native,blend,.004f,y,row,a.anchor,Pooling::Adaptive,&a.tint,&a.halves));
+        CHECK(photo.row(y,row));
         for(int x=20+at*24+10;x<20+at*24+boxSize-10;++x,++n)sum+=row[x].linear[1]-scene(x+.37*anchor,y-.6*.37*anchor);
     }
     return sum/n;
@@ -83,11 +86,13 @@ int main(){
                 Shoulder shoulder;
                 shoulder.find(s,phase,{.55f,.5f,.6f},a.frames);
                 for(size_t k=0;k<a.frames.size();++k)shoulder.press(s,phase,a.frames[k],edges.raw[k]);
+                a.fringe=findFringe(s,phase,a,{.55f,.5f,.6f});
                 CHECK(makeTint(s,phase,a,a.tint));
+                const DrawAll photo(s,phase,a,Scale::Double);
                 const Size size=outputSize(s,Scale::Double);
                 std::vector<Pixel> row(size.w);
                 for(int y=0;y<size.h;y+=(y<80 || y>=size.h-80)?3:40)
-                    CHECK(reconstructRow(s,phase,a.frames,Scale::Double,a.blend,.004f,y,row,a.anchor,Pooling::Adaptive,&a.tint,&a.halves));
+                    CHECK(photo.row(y,row));
             }
         }
 

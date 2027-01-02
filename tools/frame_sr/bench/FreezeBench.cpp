@@ -589,7 +589,7 @@ struct Runner {
                 burst.push_back(std::move(raw));
             }
         };
-        auto merge = [&](int count, unsigned scaleX2, bool gpu, unsigned flags, frame_sr::Result& out, FreezeStats* stats) {
+        auto merge = [&](int count, unsigned scaleX2, bool gpu, frame_sr::Result& out) {
             frame_sr::Request r;
             for (int i = 0; i < count; ++i) r.frames.push_back(burst[i].get());
             r.cfa = cfa;
@@ -597,8 +597,6 @@ struct Runner {
             r.equivalentMm = 53;
             r.knownMosaic = true;
             r.useGles = gpu;
-            r.glesVariant = flags;
-            r.glesStats = stats;
             r.cancel = o.cancel;
             return frame_sr::merge(r, out);
         };
@@ -623,14 +621,14 @@ struct Runner {
                 // 12 frames 2x gets repeated samples, the larger cases a single pass.
                 const int rounds = count == 12 && scaleX2 == 4 ? std::max(o.samples, 1) + 1 : 1;
                 for (int sample = 0; sample < rounds && !stopped(); ++sample)
-                    for (const auto& v : chosen) {
+                    for (const auto& v : {chosen.front()}) {  // the whole photo is drawn by DrawGpu: no variants
                         if (stopped()) break;
                         say("full size " + label + " " + v.name + "...");
                         const bool peakReset = resetPeak();
                         frame_sr::Result out;
                         FreezeStats stats{};
                         const double start = now();
-                        const auto status = merge(count, scaleX2, true, v.flags, out, &stats);
+                        const auto status = merge(count, scaleX2, true, out);
                         const double total = now() - start;
                         const long peak = statusKiB("VmHWM:") / 1024;
                         Json j("full");
@@ -650,14 +648,14 @@ struct Runner {
                                 }
                             j.add("width", out.width).add("height", out.height).add("usable", out.usable)
                                 .add("coverage", out.coverage).add("prepare_ms", out.prepareMs).add("align_ms", out.alignMs)
-                                .add("render_ms", out.renderMs).add("convert_ms", out.convertMs)
+                                .add("render_ms", out.renderMs).add("gpu_wait_ms", out.gpuWaitMs)
                                 .add("codes_changed_vs_control", changed).add("max_code_delta_control", largest).stats(stats);
                             totals[v.flags].push_back(total);
                             char line[220];
                             std::snprintf(line, sizeof line,
-                                          "  %-15s total %6.0f  align %5.0f  gpu %6.0f  convert %4.0f ms  peakRSS %ld MiB  "
+                                          "  %-15s total %6.0f  align %5.0f  render %6.0f  gpu wait %6.0f ms  peakRSS %ld MiB  "
                                           "codes!=control %zu (max %d)",
-                                          v.name, total, out.alignMs, out.renderMs, out.convertMs, peak, changed, largest);
+                                          v.name, total, out.alignMs, out.renderMs, out.gpuWaitMs, peak, changed, largest);
                             lines[v.flags] = line;
                             if (v.exact ? largest > 0 : largest > 1)
                                 note("NOTE " + std::string(v.name) + " " + label + ": output differs from control by up to " +
@@ -685,7 +683,7 @@ struct Runner {
                     say("full size CPU reference, this takes a while...");
                     frame_sr::Result out;
                     const double start = now();
-                    const auto status = merge(count, scaleX2, false, 0, out, nullptr);
+                    const auto status = merge(count, scaleX2, false, out);
                     const double total = now() - start;
                     size_t changed = 0;
                     int largest = 0;

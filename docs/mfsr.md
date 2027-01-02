@@ -8,7 +8,8 @@ the detail are in [native/multiframe/merge_mfsr](../native/multiframe/merge_mfsr
 [Stage 24](../native/multiframe/merge_mfsr/STAGE24.md),
 [Stage 25](../native/multiframe/merge_mfsr/STAGE25.md),
 [Stage 26](../native/multiframe/merge_mfsr/STAGE26.md),
-[Stage 27](../native/multiframe/merge_mfsr/STAGE27.md)). First real photographs: 1 January 2027, see
+[Stage 27](../native/multiframe/merge_mfsr/STAGE27.md),
+[Stage 28](../native/multiframe/merge_mfsr/STAGE28.md)). First real photographs: 1 January 2027, see
 [Next](#next).
 
 ## Goal and constraints (from the owner)
@@ -66,7 +67,7 @@ the detail are in [native/multiframe/merge_mfsr](../native/multiframe/merge_mfsr
   | Four or more frames, too little movement | Same size, less noise, less added detail |
   | One to three usable frames | Same size, little or no added detail |
   | Little memory | Fewer frames, nearest the base (Remove: spread over the burst); after a failed attempt four, then one |
-  | GPU fails | Processor, much slower, with at most 8, 5 or 4 frames at 1×, 1.5× or 2× |
+  | GPU fails | Processor, much slower, with at most 16, 12 or 8 frames at 1×, 1.5× or 2× |
   | Both fail | The base frame at its normal size |
 
   If the camera delivers fewer than two frames at all, the app takes its ordinary single photo. If the saved burst cannot be read, the photo fails with `mfsr_failed`.
@@ -90,6 +91,8 @@ the detail are in [native/multiframe/merge_mfsr](../native/multiframe/merge_mfsr
 - **Colour.** One colour map is made from the whole burst first, the same way for every mosaic, and taken off each
   sample while brightness is merged (`Tint.h`). Without it the mosaic shows as dots on coloured edges. At an edge the
   colours are taken to change in the proportion measured around it.
+- **Lens colour fringes.** Red and blue land beside green on many lenses, in the base DNG too. The shift is measured from each
+  burst and every sample used where it belongs; without agreement nothing is corrected (`Fringe.h`). The base DNG keeps it.
 - **Blown highlights.** Around clipped places the colours reach white together during the merge (`Shoulder.h`).
 - **Out of focus.** Where the photosites under one lens of a quad sensor look past each other, the shift is measured from
   the photo and each sample used where it looks (`Halves` in `Reference.h`).
@@ -113,8 +116,9 @@ the detail are in [native/multiframe/merge_mfsr](../native/multiframe/merge_mfsr
 
 | Part | Path |
 | --- | --- |
-| CPU reference, alignment, deblur | `native/multiframe/merge_mfsr/{Reference,Alignment,Coverage,Deblur,Tint,Shoulder}.cpp` |
-| GLES 3.1 kernel and variants | `native/multiframe/merge_mfsr/Freeze.{h,cpp,glsl.inc}` |
+| CPU reference, alignment, deblur | `native/multiframe/merge_mfsr/{Reference,Alignment,Coverage,Deblur,Tint,Shoulder,Fringe}.cpp` |
+| The drawing, GPU and processor | `native/multiframe/merge_mfsr/Draw.{h,cpp,glsl.inc}`, `DrawGpu.cpp` |
+| Earlier GLES kernel, for tests and benchmarks | `native/multiframe/merge_mfsr/Freeze.{h,cpp,glsl.inc}` |
 | RAW16 adapter, app step and output metadata | `app/src/main/cpp/capture/multiframe/frame_sr/` |
 | Call site | `app/src/main/cpp/capture/multiframe/mfsr/MfsrCaptureJob.cpp` (`runMfsr`) |
 | Settings, lens rule, automatic frame count | `settings/model/Mfsr.kt` |
@@ -129,8 +133,9 @@ the detail are in [native/multiframe/merge_mfsr](../native/multiframe/merge_mfsr
 
 ```sh
 bash native/multiframe/merge_mfsr/run_freeze.sh   # shader variants against the CPU reference (Linux, Mesa)
+bash native/multiframe/merge_mfsr/run_draw.sh     # the app's drawing, GPU against processor
 bash tools/frame_sr/build.sh                      # CPU journal replay
-bash tools/frame_sr/build_gles.sh                 # then tmp/s17/replay_gles; FRAME_SR_GLES_VARIANT picks a variant
+bash tools/frame_sr/build_gles.sh                 # then tmp/s17/replay_gles
 ```
 
 ## What the research established
@@ -153,7 +158,7 @@ All synthetic. None of it shows optical resolution gain or handheld success on a
 
 1. More photographs on the two target phones (the first, at 2x, showed the green edges and jagged lines): size, orientation, colour, corners, distortion
    correction, processing time, the notes in the description, and the drift dot's direction.
-2. Stage 27 on the phone: foliage in wind and out of focus, blown highlights, 20x, Blur and Remove, processing time. The log line
+2. Stage 28 on the phone: blown edges, glinting foliage, processing time and heat; then Blur and Remove. The log line
    `MULTIFRAME_RING_QUAD` shows that the original rows arrive, `FRAME_SR ... mosaic=quad` that they were merged.
    Then the false colour that stays on fine text, and bare repeating patterns (Stage 24).
 3. The 20x base DNG has serrated edges, probably from the sensor's shared lenses
@@ -161,6 +166,8 @@ All synthetic. None of it shows optical resolution gain or handheld success on a
 4. Real-scene comparisons with Rexture: text, motion, highlights and seams. Then tune the automatic frame count,
    whose noise target and movement floors are estimates.
 5. Cancel MFSR when the capture service shuts down (the aligner and kernel accept a flag; nothing sets it yet).
-6. Speed and heat: move alignment and the colour map from the processor to the GPU. Vulkan by itself gains little.
+6. Speed and heat: move alignment and the colour map from the processor to the GPU. RawLens does and is several times faster
+   ([Stage 28](../native/multiframe/merge_mfsr/STAGE28.md)). Vulkan by itself gains little.
+7. Soft photos on the Vivo X300 Ultra at 170 and 340 mm. The owner deferred this on 2 January 2027.
 
 The version goal mentioned for this is 0.4.0. Bump it when the phone photographs confirm MFSR is usable, not before.

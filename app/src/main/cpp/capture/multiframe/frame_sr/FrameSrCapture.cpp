@@ -23,7 +23,8 @@ std::string describe(const FrameSrMergeResult& r, bool strict) {
         << motionName(r.motion) << '\n';
     if (!r.note.empty()) out << "- " << r.note << '\n';
     out << "- Time: " << r.totalMs << " ms (read " << r.prepareMs << ", align " << r.alignMs
-        << ", colours " << r.colourMs << ", reconstruct " << r.renderMs << ")\n";
+        << ", colours " << r.colourMs << ", reconstruct " << r.renderMs << " of which waiting for the GPU "
+        << r.gpuWaitMs << ", sharpen " << r.deblurMs << ")\n";
     return out.str();
 }
 }  // namespace

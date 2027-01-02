@@ -51,3 +51,17 @@ for i in range(1500):
     x=r.uniform(-60,B+60);a=r.normal(0,.12);k=r.normal(0,.00012);t=np.arange(0,B+40,24);c=np.array([88,58,38])*r.uniform(.35,1.9)
     d.line([tuple(q) for q in np.stack([x+a*t+k*t*t,t],1)],fill=tuple(int(min(255,z)) for z in c),width=int(r.uniform(.35,1.1)*K))
 save('hair',C(np.asarray(im,np.float32)),.45)
+# rim: a blown window strip between a grey frame and a pale one, as a lens draws it: with a soft foot
+im=Image.new('RGB',(B,B),(70,76,90));d=ImageDraw.Draw(im)
+strip(60,45,.4,(150,154,172));strip(117,8,.4,(150,160,170));strip(125,30,.6,(216,224,212));strip(155,2,.6,(150,160,150));strip(157,28,.6,(220,228,216));strip(185,30,.6,(214,220,206));strip(215,45,.6,(200,204,190))
+v=C(np.asarray(im,np.float32)); m=Image.new('L',(B,B));d=ImageDraw.Draw(m)
+for x in(105,188): d.polygon([(x*K,0),((x+12)*K,0),((x+12.5)*K,B),((x+.5)*K,B)],fill=255)
+m=np.asarray(m,np.float32)[...,None]/255
+save('rim',v*(1-m)+4*m,.9)
+# glint: the foliage with small mirrors of the sky on its leaves, up to several times white
+v=np.fromfile(OUT/'foliage.scene',np.float32).reshape(B,B,3);m=np.zeros((B,B),np.float32)
+for i in range(500):
+    x,y=r.uniform(8*K,B-8*K,2);a=r.uniform(.9,2.2);L=r.uniform(.8,3.5)*K;w=L*r.uniform(.25,.6);R=int(L+2)
+    yy,xx=np.mgrid[-R:R+1,-R:R+1];u=xx*np.cos(a)+yy*np.sin(a);t=-xx*np.sin(a)+yy*np.cos(a)
+    q=m[int(y)-R:int(y)+R+1,int(x)-R:int(x)+R+1];q[(u/L)**2+(t/w)**2<1]=r.uniform(.25,1)**2*3
+save('glint',v*(m[...,None]==0)+m[...,None]*np.array([.92,1,1.05],np.float32),.5)

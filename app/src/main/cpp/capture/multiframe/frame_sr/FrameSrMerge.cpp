@@ -27,14 +27,11 @@
 
 namespace rawrcam::capture::multiframe {
 namespace {
-// kFreezeCompactTap | kFreezeAsyncReadback: the variant measured on both test phones
-// (native/multiframe/merge_mfsr/STAGE20.md) less its CFA-only readback, as the DNG keeps all three colours.
-constexpr unsigned kGlesVariant = 20;
 // Working set per input frame and sensor pixel (float plane plus registration), per output pixel (three 16-bit
 // colours), and what does not grow with the burst.
 constexpr std::uint64_t kBytesPerFramePixel = 6;
-// The colour of the burst (Tint), once per sensor pixel, and the strips it is solved in.
-constexpr std::uint64_t kBytesPerPixel = 4;
+// The colour of the burst and what the drawing knows of every place (Tint), once per sensor pixel.
+constexpr std::uint64_t kBytesPerPixel = 8;
 constexpr std::uint64_t kBytesPerOutputPixel = 6;
 constexpr std::uint64_t kFixedBytes = 256ull << 20;
 constexpr std::uint64_t kMaxBytes = 2560ull << 20;
@@ -331,7 +328,6 @@ bool reconstruct(FrozenBurst& burst, FrameReader& reader, const Source& source, 
         enter(FrameSrEngine::Gpu);
         gles.emplace();
         request.useGles = gles->ready();
-        request.glesVariant = kGlesVariant;
         request.beforeCpu = [&] { enter(FrameSrEngine::Cpu); };
     }
     if (!request.useGles) enter(FrameSrEngine::Cpu);
@@ -369,7 +365,9 @@ bool reconstruct(FrozenBurst& burst, FrameReader& reader, const Source& source, 
     result.prepareMs = merged.prepareMs;
     result.alignMs = merged.alignMs;
     result.colourMs = merged.colourMs;
-    result.renderMs = merged.renderMs + merged.convertMs + merged.deblurMs;
+    result.renderMs = merged.renderMs;
+    result.gpuWaitMs = merged.gpuWaitMs;
+    result.deblurMs = merged.deblurMs;
     return true;
 }
 
@@ -440,10 +438,10 @@ bool run(FrozenBurst& burst, std::uint32_t cfa, const FrameSrOptions& options, F
         result.note += std::string(result.note.empty() ? "" : ". ") + "Reconstructed on the processor";
     result.totalMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
     SR_LOGI("FRAME_SR engine=%d mosaic=%s frames=%u/%zu usable=%u blurred=%u reference=%u coverage=%.3f scaleX2=%u out=%ux%u crop=%ux%u "
-            "prepareMs=%.0f alignMs=%.0f colourMs=%.0f renderMs=%.0f totalMs=%.0f note=%s",
+            "prepareMs=%.0f alignMs=%.0f colourMs=%.0f renderMs=%.0f gpuWaitMs=%.0f deblurMs=%.0f totalMs=%.0f note=%s",
             int(result.engine), reader.quad() ? "quad" : "bayer", result.frames, burst.frames.size(), result.usable, result.blurred, result.referenceIndex, result.coverage,
             options.scaleX2, result.frame->width, result.frame->height, result.cropWidth, result.cropHeight,
-            result.prepareMs, result.alignMs, result.colourMs, result.renderMs, result.totalMs, result.note.c_str());
+            result.prepareMs, result.alignMs, result.colourMs, result.renderMs, result.gpuWaitMs, result.deblurMs, result.totalMs, result.note.c_str());
     return true;
 }
 }  // namespace

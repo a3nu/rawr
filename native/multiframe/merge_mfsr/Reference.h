@@ -1,5 +1,6 @@
 #pragma once
 #include "Noise.h"
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstddef>
@@ -78,12 +79,30 @@ double focalPixels(Size input, Geometry geometry);
 int searchRadius(Size input, Geometry geometry, int pyramidStride, Size guide);
 // On success, offsets and bounded local corrections are relative to the returned anchor.
 // A rejected frame has zero quality. Input spans must outlive the result.
-// Colour less brightness at every photosite of the anchor, see Tint.h. Empty: each position takes the average colour
-// around it for all its samples, as before.
+// What the whole burst says about every place of the anchor, see Tint.h: the colour, and what the drawing of the detail
+// has to know. Everything but `rb` changes slowly and is read between its nodes.
 struct Tint {
     static constexpr float step=1/4096.f;
     int w{}, h{};
-    std::vector<int16_t> rb; // red and blue in steps; .25 red + .5 green + .25 blue is zero
+    // Colour less brightness at every photosite: red and blue in steps; .25 red + .5 green + .25 blue is zero.
+    std::vector<int16_t> rb;
+    // One per two by two photosites, in the middle of them.
+    struct Node {
+        _Float16 light,        // average brightness around it
+                 gx,gy,        // and its slope, per photosite
+                 spread,       // radius of the kernel, in photosites
+                 sigma,        // noise left after the merge
+                 flat;         // share of the average in the result, where nothing stands out from the noise
+    };
+    static constexpr int pitch=2;
+    int columns{}, rows{};
+    std::vector<Node> nodes;
+    // What each frame adds, 0 to 255 per cell of Steady: Steady together with whether its colours agree. As many as frames.
+    std::vector<Steady> votes;
+    // Blend::Blur only, per eight by eight photosites: the average of all frames less `share` times that of the voting
+    // ones, and the share.
+    static constexpr int trailPitch=8;
+    std::vector<std::array<float,4>> trail;
     bool empty() const { return rb.empty(); }
     RGB at(float x, float y) const;
 };
@@ -99,7 +118,19 @@ struct Halves {
     bool empty() const { return shift.empty(); }
     Offset at(float x, float y) const;
 };
-struct Alignment { std::vector<Frame> frames; size_t anchor{}; Tint tint{}; Blend blend=Blend::Freeze; Halves halves{}; };
+// How far from where they lie red and blue photosites look, against green ones: the lens's colour fringes, see Fringe.h.
+struct Fringe {
+    static constexpr float reach=3;
+    struct One { float x{}, y{}, grow{}; } red{}, blue{};
+    float x{}, y{}; // centre of the magnification
+    bool any=false;
+    Offset at(int colour, float px, float py) const {
+        if(!any || colour==1) return {};
+        const One& o=colour ? blue : red;
+        return {std::clamp(o.x+o.grow*(px-x),-reach,reach),std::clamp(o.y+o.grow*(py-y),-reach,reach)};
+    }
+};
+struct Alignment { std::vector<Frame> frames; size_t anchor{}; Tint tint{}; Blend blend=Blend::Freeze; Halves halves{}; Fringe fringe{}; };
 struct Decision { Scale scale=Scale::Native; size_t usable{}; float effective{},coverage{}; };
 // Call before outputSize; benchmarks may explicitly force a scale for comparison.
 Decision assess(const Alignment& aligned, Scale requested);

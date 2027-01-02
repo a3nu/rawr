@@ -473,7 +473,9 @@ add_library(rawrcam_frame_sr OBJECT
     ${frame_sr_dir}/Deblur.cpp
     ${frame_sr_dir}/Tint.cpp
     ${frame_sr_dir}/Shoulder.cpp
-    ${frame_sr_dir}/Freeze.cpp)
+    ${frame_sr_dir}/Fringe.cpp
+    ${frame_sr_dir}/Draw.cpp
+    ${frame_sr_dir}/DrawGpu.cpp)
 target_compile_features(rawrcam_frame_sr PRIVATE cxx_std_20)
 target_compile_definitions(rawrcam_frame_sr PRIVATE FRAME_SR_GLES)
 target_compile_options(rawrcam_frame_sr PRIVATE -O3)

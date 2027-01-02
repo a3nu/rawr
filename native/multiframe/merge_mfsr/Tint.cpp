@@ -26,6 +26,7 @@ typedef float V4 __attribute__((vector_size(16)));
 // How readily the three colours bend together: the inverse of a covariance.
 struct Link { float gg,gr,gb,rr,rb,bb; };
 struct Cells { V4 sum{},count{}; };
+struct Trail { std::array<float,3> every{},kept{}; float all{},voting{}; };
 struct Strip {
     std::vector<V4> value,data; // green, red and blue; sums of weighted samples per colour
     std::vector<V4> weight;
@@ -34,7 +35,10 @@ struct Strip {
     std::vector<V4> blurData,blurWeight,line;
     std::vector<Cells> still,moving;
     std::vector<std::array<int,2>> shift;
-    std::vector<float> agree,change;
+    std::vector<Trail> trail;
+    std::vector<Offset> rest; // what rounding left of it
+    std::vector<float> mean,square;
+    std::vector<float> agree,worth,change;
     std::vector<uint8_t> live;
 };
 int mirror(int i,int n){return i<0?-i:i>=n?2*n-2-i:i;}
@@ -127,14 +131,26 @@ RGB Tint::at(float x,float y) const {
 bool makeTint(Size s,Bayer phase,const Alignment& aligned,Tint& out,const std::atomic<bool>* cancel,unsigned threads) {
     if(s.w<48 || s.h<48 || unsigned(phase)>7 || aligned.frames.empty() || aligned.anchor>=aligned.frames.size())return false;
     std::vector<const Frame*> frames{&aligned.frames[aligned.anchor]};
+    std::vector<size_t> index{aligned.anchor};
     for(size_t i=0;i<aligned.frames.size();++i)
-        if(i!=aligned.anchor && aligned.frames[i].quality>0)frames.push_back(&aligned.frames[i]);
+        if(i!=aligned.anchor && aligned.frames[i].quality>0){frames.push_back(&aligned.frames[i]);index.push_back(i);}
     for(const Frame* f:frames)if(f->raw.size()!=size_t(s.w)*s.h)return false;
     float shot=0,read=0;
     for(int k=0;k<4;++k){shot+=.25f*frames[0]->noise.shot[k];read+=.25f*frames[0]->noise.read[k];}
     Tint result;
     result.w=s.w; result.h=s.h;
     result.rb.resize(size_t(s.w)*s.h*2);
+    result.columns=s.w/Tint::pitch; result.rows=s.h/Tint::pitch;
+    result.nodes.resize(size_t(result.columns)*result.rows);
+    result.votes.resize(aligned.frames.size());
+    for(const size_t i:index){
+        auto& v=result.votes[i];
+        v.columns=s.w/Steady::cell; v.rows=s.h/Steady::cell;
+        v.same.resize(size_t(v.columns)*v.rows);
+    }
+    static_assert(Tint::trailPitch==cell && cell==2*Steady::cell);
+    const int trailColumns=s.w/cell,trailRows=s.h/cell;
+    if(aligned.blend==Blend::Blur)result.trail.resize(size_t(trailColumns)*trailRows);
     const int strips=(s.h+rows-1)/rows;
     const auto stopped=[&]{return cancel && cancel->load(std::memory_order_relaxed);};
     // Which colour a photosite measures, as green, red and blue; either mosaic repeats after four.
@@ -143,6 +159,22 @@ bool makeTint(Size s,Bayer phase,const Alignment& aligned,Tint& out,const std::a
         constexpr int slot[]={1,0,2};
         filter[y][x][slot[cfaColour(phase,x,y)]]=1;
     }
+    // Where between the photosites each frame lies, per node of the mesh: cosine and sine across and down.
+    const int turnColumns=(s.w+Mesh::pitch-1)/Mesh::pitch,turnRows=(s.h+Mesh::pitch-1)/Mesh::pitch;
+    std::vector<std::vector<std::array<float,4>>> phases(frames.size());
+    for(size_t k=0;k<frames.size();++k){
+        phases[k].resize(size_t(turnColumns)*turnRows);
+        for(int y=0;y<turnRows;++y)for(int x=0;x<turnColumns;++x){
+            const float px=x*Mesh::pitch+.5f*Mesh::pitch,py=y*Mesh::pitch+.5f*Mesh::pitch;
+            const auto r=frames[k]->mesh.at(px,py);
+            const float a=6.2831853f*(frames[k]->dx+r.x),b=6.2831853f*(frames[k]->dy+r.y);
+            phases[k][size_t(y)*turnColumns+x]={std::cos(a),std::sin(a),std::cos(b),std::sin(b)};
+        }
+    }
+    // Samples go to the nearest photosite: those which lie off it blur the edges and count less.
+    const auto near=[](float x,float y){return std::exp(-6.f*(x*x+y*y));};
+    constexpr float doubtful=.5f;
+    const float mosaic=cfaShift(phase)?.5f:.25f;
     const auto solve=[&](int strip,Strip& t,std::vector<float>* scratch){
         // Whole cells, so that no strip judges movement differently from its neighbour.
         const int first=strip*rows,last=std::min(first+rows,s.h);
@@ -150,30 +182,74 @@ bool makeTint(Size s,Bayer phase,const Alignment& aligned,Tint& out,const std::a
         const size_t n=size_t(w)*h;
         t.data.assign(n,V4{}); t.weight.assign(n,V4{}); t.value.assign(n,V4{});
         const int cw=(w+cell-1)/cell,ch=(h+cell-1)/cell;
-        t.agree.resize(size_t(cw)*ch); t.change.resize(t.agree.size()); t.live.resize(t.agree.size());
-        t.still.resize(t.agree.size()); t.moving.resize(t.agree.size()); t.shift.resize(size_t(cw)*h);
+        t.agree.resize(size_t(cw)*ch); t.worth.resize(size_t(cw)*ch); t.change.resize(t.agree.size()); t.live.resize(t.agree.size());
+        t.still.resize(t.agree.size()); t.moving.resize(t.agree.size()); t.shift.resize(size_t(cw)*h); t.rest.resize(size_t(cw)*h);
+        t.trail.assign(result.trail.empty()?0:size_t(std::max(0,std::min(last/cell,trailRows)-first/cell))*trailColumns,Trail{});
+        constexpr int slotOf[]={1,0,2}; // green comes first in the sums
         for(size_t k=0;k<frames.size();++k){
             const Frame& f=*frames[k];
             // The mesh changes over 32 photosites: once per cell across is enough.
             for(int y=0;y<h;++y)for(int x=0;x<cw;++x){
                 const auto r=f.mesh.at(float(std::min(x*cell+4,w-1)),float(top+y));
-                t.shift[size_t(y)*cw+x]={int(std::lround(f.dx+r.x)),int(std::lround(f.dy+r.y))};
+                const int dx=int(std::lround(f.dx+r.x)),dy=int(std::lround(f.dy+r.y));
+                t.shift[size_t(y)*cw+x]={dx,dy}; t.rest[size_t(y)*cw+x]={dx-f.dx-r.x,dy-f.dy-r.y};
             }
             auto& cells=k?t.moving:t.still;
             std::fill(cells.begin(),cells.end(),Cells{});
             // The sample nearest to each photosite of the reference. First pass: colours per cell; second: add them.
             for(int pass=0;pass<2;++pass){
-                if(pass && k)for(size_t i=0;i<t.still.size();++i){
-                    float d=0,light=0;
-                    const Cells &was=t.still[i],&is=t.moving[i];
-                    for(int c=0;c<3;++c)if(is.count[c]>0 && was.count[c]>0){
-                        const float a=was.sum[c]/was.count[c];
-                        d=std::max(d,std::abs(is.sum[c]/is.count[c]-a));
-                        light+=a/3;
+                if(pass && k){
+                    for(int cy=0;cy<ch;++cy)for(int cx=0;cx<cw;++cx){
+                        const size_t i=size_t(cy)*cw+cx;
+                        const Cells &was=t.still[i],&is=t.moving[i];
+                        // Past the frame's border it shows nothing here, and must not count as agreeing.
+                        if(!(is.count[0]+is.count[1]+is.count[2]>0)){t.agree[i]=t.worth[i]=0;continue;}
+                        const auto mean=[](const Cells& c){
+                            const V4 v=c.sum/(c.count+1e-6f);
+                            return .25f*(2*v[0]+v[1]+v[2]);
+                        };
+                        float colour=0;
+                        for(int c=0;c<3;++c)if(is.count[c]>0 && was.count[c]>0)
+                            colour=std::max(colour,std::abs(is.sum[c]/is.count[c]-was.sum[c]/was.count[c]));
+                        const bool whole=is.count[0]>0 && is.count[1]>0 && is.count[2]>0 && was.count[0]>0 && was.count[1]>0 && was.count[2]>0;
+                        const float light=mean(was);
+                        // An edge through the cell moves its average with the part of a photosite the frames lie apart.
+                        const auto step=[&](int x,int y){
+                            return x<0 || y<0 || x>=cw || y>=ch?0.f:std::abs(mean(t.still[size_t(y)*cw+x])-light);
+                        };
+                        const Offset rest=t.rest[size_t(std::min(cy*cell+cell/2,h-1))*cw+cx];
+                        const float across=step(cx-1,cy)+step(cx+1,cy),down=step(cx,cy-1)+step(cx,cy+1);
+                        const float free=(across*(std::abs(rest.x)+mosaic)+down*(std::abs(rest.y)+mosaic))/cell;
+                        // One colour alone can show another part of the edge, as its samples lie apart.
+                        const float d=whole?std::max(.31f*colour,std::abs(mean(is)-light)):colour;
+                        const float noisy=.035f+4*std::min(.02f,std::sqrt(shot*std::max(0.f,light)+read));
+                        const auto same=[&](float by){const float e=std::min(1.f,std::max(0.f,by)/noisy);return (1-e*e)*(1-e*e);};
+                        t.agree[i]=aligned.blend==Blend::Freeze?same(d-free)*f.sharpness:f.sharpness;
+                        // For the colour map a frame whose samples show another part of an edge is worth less, not nothing.
+                        t.worth[i]=t.agree[i]*(doubtful+(1-doubtful)*same(colour));
                     }
-                    const float e=std::min(1.f,d/(.035f+4*std::min(.02f,std::sqrt(shot*std::max(0.f,light)+read))));
-                    t.agree[i]=aligned.blend==Blend::Freeze?(1-e*e)*(1-e*e)*f.sharpness:f.sharpness;
-                }else if(pass)std::fill(t.agree.begin(),t.agree.end(),f.sharpness);
+                }else if(pass){
+                    std::fill(t.agree.begin(),t.agree.end(),f.sharpness);
+                    std::fill(t.worth.begin(),t.worth.end(),f.sharpness);
+                }
+                if(pass){
+                    auto& votes=result.votes[index[k]];
+                    for(int y=first/Steady::cell;y<std::min(last/Steady::cell,votes.rows);++y)for(int x=0;x<votes.columns;++x){
+                        const size_t at=size_t(y)*votes.columns+x;
+                        const float a=t.agree[size_t((y*Steady::cell-top)/cell)*cw+x*Steady::cell/cell]/f.sharpness;
+                        votes.same[at]=uint8_t(a*(f.steady.empty()?255:f.steady.same[at])+.5f);
+                    }
+                    if(!result.trail.empty())for(int y=first/cell;y<std::min(last/cell,trailRows);++y)for(int x=0;x<trailColumns;++x){
+                        const Cells& c=(k?t.moving:t.still)[size_t(y-top/cell)*cw+x];
+                        if(!(c.count[0]>0 && c.count[1]>0 && c.count[2]>0))continue;
+                        const uint8_t* v=votes.same.data()+size_t(2*y)*votes.columns+2*x;
+                        const float w=f.quality*(v[0]+v[1]+v[votes.columns]+v[votes.columns+1])/1020.f;
+                        Trail& sum=t.trail[size_t(y-first/cell)*trailColumns+x];
+                        const V4 mean=c.sum/c.count;
+                        for(int i=0;i<3;++i){sum.every[i]+=f.quality*mean[slotOf[i]];sum.kept[i]+=w*mean[slotOf[i]];}
+                        sum.all+=f.quality; sum.voting+=w;
+                    }
+                }
                 for(int y=0;y<h;++y)for(int cx=0;cx<cw;++cx){
                     const auto [dx,dy]=t.shift[size_t(y)*cw+cx];
                     const int j=top+y+dy;
@@ -188,7 +264,7 @@ bool makeTint(Size s,Bayer phase,const Alignment& aligned,Tint& out,const std::a
                             const V4 one=of[(x+dx)&3];
                             sum.sum+=one*v; sum.count+=one;
                         }
-                    }else if(const float a=t.agree[at];a>0){
+                    }else if(const float a=t.worth[at];a>0){
                         V4* data=t.data.data()+size_t(y)*w; V4* weight=t.weight.data()+size_t(y)*w;
                         // Per cell of the movement map, two to a cell here.
                         constexpr int fine=Steady::cell;
@@ -198,36 +274,46 @@ bool makeTint(Size s,Bayer phase,const Alignment& aligned,Tint& out,const std::a
                         for(int i=0;i<cell/fine;++i)part[i]=same?a*same[std::min(cx*(cell/fine)+i,f.steady.columns-1)]/255:a;
                         // Out of focus the photosites of a block look elsewhere (Halves): put each where it looks.
                         const Offset half=aligned.halves.at(float(cx*cell+4),float(top+y));
-                        if(half.x!=0 || half.y!=0){
-                            // Between two photosites each gets its share.
-                            const float down=j&1?half.y:-half.y;
-                            const int lower=int(std::floor(down));
-                            for(int row=0;row<2;++row){
-                                const int k=y+lower+row;
-                                const float share=row?down-lower:1-(down-lower);
-                                if(k<0 || k>=h || share<.01f)continue;
-                                V4* d=t.data.data()+size_t(k)*w; V4* m=t.weight.data()+size_t(k)*w;
-                                for(int x=from;x<to;++x)if(const float v=raw[x];std::isfinite(v)){
-                                    const float across=(x+dx)&1?half.x:-half.x;
-                                    const int left=int(std::floor(across));
-                                    const V4 one=share*part[(x-cx*cell)/fine]*of[(x+dx)&3];
-                                    for(int side=0;side<2;++side){
-                                        const int i=x+left+side;
-                                        const float a=side?across-left:1-(across-left);
-                                        if(i<0 || i>=w || a<.01f)continue;
-                                        m[i]+=a*one; d[i]+=a*v*one;
-                                    }
-                                }
+                        if(half.x!=0 || half.y!=0 || aligned.fringe.any){
+                            // The same for the colours a lens sets apart. To the nearest photosite, counting what the frame
+                            // lies off it: the frames then spread every colour equally, where sharing a sample out would
+                            // soften some colours more than others.
+                            const float mx=float(cx*cell+4),my=float(top+y);
+                            const Offset rest=t.rest[size_t(y)*cw+cx],apart[3]{aligned.fringe.at(0,mx,my),{},aligned.fringe.at(2,mx,my)};
+                            struct Place { int left,lower; float weight; } places[4];
+                            for(int i=0;i<4;++i){
+                                const Offset& o=apart[cfaColour(phase,i,j&3)];
+                                const float x=rest.x+(i&1?half.x:-half.x)+o.x,y=rest.y+(j&1?half.y:-half.y)+o.y;
+                                const int left=int(std::lround(x)),lower=int(std::lround(y));
+                                places[i]={left,lower,near(x-left,y-lower)};
+                            }
+                            for(int x=from;x<to;++x)if(const float v=raw[x];std::isfinite(v)){
+                                const auto& [left,lower,weight]=places[(x+dx)&3];
+                                const int i=x+left,k=y+lower;
+                                if(i<0 || i>=w || k<0 || k>=h)continue;
+                                const V4 one=weight*part[(x-cx*cell)/fine]*of[(x+dx)&3];
+                                const size_t at=size_t(k)*w+i;
+                                t.weight[at]+=one; t.data[at]+=v*one;
                             }
                             continue;
                         }
+                        const Offset rest=t.rest[size_t(y)*cw+cx];
+                        const float share=near(rest.x,rest.y);
                         for(int x=from;x<to;++x)if(const float v=raw[x];std::isfinite(v)){
-                            const V4 one=part[(x-cx*cell)/fine]*of[(x+dx)&3];
+                            const V4 one=share*part[(x-cx*cell)/fine]*of[(x+dx)&3];
                             weight[x]+=one; data[x]+=one*v;
                         }
                     }
                 }
             }
+        }
+        for(size_t i=0;i<t.trail.size();++i){
+            const Trail& v=t.trail[i];
+            auto& to=result.trail[size_t(first/cell)*trailColumns+i];
+            to={0,0,0,1};
+            if(!(v.all>0 && v.voting>0))continue;
+            to[3]=v.voting/v.all;
+            for(int c=0;c<3;++c)to[c]=(v.every[c]-v.kept[c])/v.all;
         }
         // Start from each colour's average over the nearest samples, and the brightness of each sample given those.
         t.blurData=t.data; t.blurWeight=t.weight;
@@ -298,6 +384,49 @@ bool makeTint(Size s,Bayer phase,const Alignment& aligned,Tint& out,const std::a
                         }
                     }
                 }
+            }
+        }
+        // What the drawing has to know of the brightness around each place.
+        {
+            auto &mean=t.mean,&square=t.square,&tmp=scratch[8];
+            mean.resize(n); square.resize(n);
+            for(size_t i=0;i<n;++i){
+                const V4 v=t.value[i];
+                mean[i]=.25f*(2*v[0]+v[1]+v[2]); square[i]=mean[i]*mean[i];
+            }
+            // About as far as the mosaic needs to see every colour.
+            if(cfaShift(phase))for(auto* v:{&mean,&square}){blur<3>(*v,tmp,w,h);blur<3>(*v,tmp,w,h);}
+            else for(auto* v:{&mean,&square}){blur<2>(*v,tmp,w,h);blur<2>(*v,tmp,w,h);}
+            constexpr int p=Tint::pitch;
+            for(int y=first/p;y<std::min((last+p-1)/p,result.rows);++y)for(int x=0;x<result.columns;++x){
+                const auto of=[&](const std::vector<float>& v,int i,int j){
+                    i=std::clamp(i,0,w-p); j=std::clamp(j-top,0,h-p);
+                    const float* q=v.data()+size_t(j)*w+i;
+                    return .25f*(q[0]+q[1]+q[w]+q[w+1]);
+                };
+                const float light=of(mean,p*x,p*y);
+                const float gx=(of(mean,p*x+2,p*y)-of(mean,p*x-2,p*y))/4,gy=(of(mean,p*x,p*y+2)-of(mean,p*x,p*y-2))/4;
+                // How many frames agree here, and how evenly they lie between the photosites.
+                float sum=0,squares=0,cs[2]{},sn[2]{};
+                const int vx=std::min(x*p/Steady::cell,result.votes[index[0]].columns-1),vy=std::min(y*p/Steady::cell,result.votes[index[0]].rows-1);
+                for(size_t k=0;k<frames.size();++k){
+                    const float a=frames[k]->quality*frames[k]->sharpness*result.votes[index[k]].same[size_t(vy)*result.votes[index[0]].columns+vx]/255.f;
+                    if(!(a>0))continue;
+                    sum+=a; squares+=a*a;
+                    const auto& turn=phases[k][size_t(std::min(y*p/Mesh::pitch,turnRows-1))*turnColumns+std::min(x*p/Mesh::pitch,turnColumns-1)];
+                    cs[0]+=a*turn[0]; sn[0]+=a*turn[1]; cs[1]+=a*turn[2]; sn[1]+=a*turn[3];
+                }
+                sum=std::max(sum,1e-3f); squares=std::max(squares,1e-6f);
+                const float many=std::max(1.f,sum*sum/squares);
+                const float coverage=std::clamp((2-(std::hypot(cs[0],sn[0])+std::hypot(cs[1],sn[1]))/sum)*1.35f,0.f,1.f)*
+                                     std::clamp((many-1)/3,0.f,1.f);
+                const float left=std::max(1e-10f,(shot*std::max(0.f,light)+read)/many);
+                const float stands=std::max(0.f,of(square,p*x,p*y)-light*light-1.5f*left)/left;
+                const float sigma=std::lerp(std::sqrt(left),std::min(std::sqrt(left),.004f),stands/(stands+1));
+                auto& node=result.nodes[size_t(y)*result.columns+x];
+                node.light=_Float16(light); node.gx=_Float16(gx); node.gy=_Float16(gy); node.sigma=_Float16(sigma);
+                node.spread=_Float16(.31f+.17f*(1-coverage)+std::min(.12f,2.5f*sigma));
+                node.flat=_Float16(.6f/((1+stands)*(1+stands)));
             }
         }
         // Keep what stands out from the noise around it, and the local mean of the rest.

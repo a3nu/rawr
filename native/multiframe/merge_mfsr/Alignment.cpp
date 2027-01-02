@@ -2,6 +2,7 @@
 #include "Pair.h"
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <exception>
 #include <limits>
 #include <mutex>
@@ -86,7 +87,65 @@ bool coarse(const Plane& a,const Plane& b,Offset& d) {
     return true;
 }
 // Robust Lucas-Kanade translation. Symmetric gradients reduce interpolation bias.
+// What `b` shows at whole steps from x, y: w by h values, all the same part of a pixel off the grid. Inside b only.
+void patchOf(const Plane& b,float x,float y,int w,int h,float* to) {
+    const int i=int(x),j=int(y);
+    const float u=x-i,v=y-j,k[4]={(1-u)*(1-v),u*(1-v),(1-u)*v,u*v};
+    for(int n=0;n<h;++n,to+=w){
+        const float* p=&b.data[size_t(j+n)*b.w+i];
+        const float* q=p+b.w;
+        for(int m=0;m<w;++m)to[m]=k[0]*p[m]+k[1]*p[m+1]+k[2]*q[m]+k[3]*q[m+1];
+    }
+}
+// refine() for a window that lies inside both pictures: every place is interpolated once, eight at a time.
+bool refineInside(const Plane& a,const Plane& b,Offset& d,int cx,int cy,int radius,bool& left) {
+    typedef float V8 __attribute__((vector_size(32)));
+    constexpr int most=16;
+    const int side=2*radius,wide=side+2;
+    float patch[(2*most+2)*(2*most+2)+8]{}; // the last reads of a row reach beyond it
+    left=false;
+    for(int iter=0;iter<9;++iter){
+        const float u0=cx-radius-1+d.x,v0=cy-radius-1+d.y;
+        if(!(u0>=0 && v0>=0 && u0+wide<b.w-1 && v0+wide<b.h-1)){left=true;return false;}
+        patchOf(b,u0,v0,wide,wide,patch);
+        double sum[6]{};
+        for(int y=0;y<side;++y){
+            const float* p=&a.data[size_t(cy-radius+y)*a.w+cx-radius];
+            const float* q=patch+size_t(y+1)*wide+1;
+            V8 xx{},xy{},yy{},xt{},yt{},weight{};
+            for(int x=0;x<side;x+=8){
+                V8 v[10];
+                const float* from[]={p,q,p+1,p-1,q+1,q-1,p+a.w,p-a.w,q+wide,q-wide};
+                for(int i=0;i<10;++i)std::memcpy(&v[i],from[i]+x,sizeof(V8));
+                const V8 t=v[0]-v[1],gx=.25f*(v[2]-v[3]+v[4]-v[5]),gy=.25f*(v[6]-v[7]+v[8]-v[9]);
+                V8 w=1/(1+t*t/.0004f);
+                for(int i=side-x;i<8;++i)w[i]=0;
+                xx+=w*gx*gx; xy+=w*gx*gy; yy+=w*gy*gy; xt+=w*gx*t; yt+=w*gy*t; weight+=w;
+            }
+            int k=0;
+            for(const V8* v:{&xx,&xy,&yy,&xt,&yt,&weight}){for(int i=0;i<8;++i)sum[k]+=(*v)[i];++k;}
+        }
+        const auto [xx,xy,yy,xt,yt,weight]=sum;
+        const int n=side*side;
+        const double det=xx*yy-xy*xy;
+        if(n<60 || weight<.45*n || !(det>1e-7*n*(xx+yy)))return false;
+        const float dx=float((yy*xt-xy*yt)/det),dy=float((xx*yt-xy*xt)/det);
+        if(!std::isfinite(dx) || !std::isfinite(dy))return false;
+        d.x+=std::clamp(dx,-.75f,.75f);
+        d.y+=std::clamp(dy,-.75f,.75f);
+        if(dx*dx+dy*dy<1e-5f)break;
+    }
+    return true;
+}
 bool refine(const Plane& a,const Plane& b,Offset& d,int cx,int cy,int radius) {
+    // Eight values are read at a time: the last reach a little beyond the window.
+    if(radius<=16 && cx-radius>=1 && cy-radius>=1 && cx+radius+8<a.w && cy+radius+1<a.h){
+        const Offset was=d;
+        bool left;
+        if(refineInside(a,b,d,cx,cy,radius,left))return true;
+        if(!left)return false;
+        d=was;
+    }
     int stride=std::max(1,radius/128);
     for (int iter=0;iter<9;++iter) {
         double xx=0,xy=0,yy=0,xt=0,yt=0,weight=0;
@@ -282,11 +341,19 @@ bool track(const Pyramid& a,const Pyramid& b,Frame& f) {
         const int cx=(i*pitch+pitch/2)/4,cy=(j*pitch+pitch/2)/4,side=window/2;
         if(cx-side<0 || cy-side<0 || cx+side>=p.w || cy+side>=p.h)continue;
         float best=1e9; Offset to{};
+        // Interpolated once where the whole search stays inside.
+        constexpr int span=window+2*reach+1;
+        float seen[span*span];
+        const float u0=cx-side+sx-reach,v0=cy-side+sy-reach;
+        const bool inside=u0>=0 && v0>=0 && u0+span<q.w-1 && v0+span<q.h-1;
+        if(inside)patchOf(q,u0,v0,span,span,seen);
         for(int v=-reach;v<=reach;++v)for(int u=-reach;u<=reach;++u){
             // Things leave and enter at the picture's edge: what this frame does not show is no candidate.
             if(!(cx-side+sx+u>=0 && cy-side+sy+v>=0 && cx+side+sx+u<=q.w-1 && cy+side+sy+v<=q.h-1))continue;
             float cost=0;
-            for(int y=cy-side;y<=cy+side;y+=2)for(int x=cx-side;x<=cx+side;x+=2)
+            if(inside)for(int y=0;y<=window;y+=2)for(int x=0;x<=window;x+=2)
+                cost+=std::abs(p(cx-side+x,cy-side+y)-seen[(y+v+reach)*span+x+u+reach]);
+            else for(int y=cy-side;y<=cy+side;y+=2)for(int x=cx-side;x<=cx+side;x+=2)
                 cost+=std::abs(p(x,y)-q.sample(x+sx+u,y+sy+v));
             if(cost<best){best=cost;to={float(u),float(v)};}
         }

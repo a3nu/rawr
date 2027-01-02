@@ -412,7 +412,7 @@ set(FRAME_SR_DIR "${RAWR_ROOT}/native/multiframe/merge_mfsr")
 rawr_test(frame_sr_adapter_test native/frame_sr_adapter_test.cpp "${APP}/capture/multiframe/frame_sr/FrameSr.cpp"
   "${FRAME_SR_DIR}/Reference.cpp" "${FRAME_SR_DIR}/Alignment.cpp" "${FRAME_SR_DIR}/Coverage.cpp" "${FRAME_SR_DIR}/Deblur.cpp"
   "${FRAME_SR_DIR}/Tint.cpp"
-  "${FRAME_SR_DIR}/Shoulder.cpp")
+  "${FRAME_SR_DIR}/Shoulder.cpp" "${FRAME_SR_DIR}/Fringe.cpp" "${FRAME_SR_DIR}/Draw.cpp")
 target_include_directories(frame_sr_adapter_test PRIVATE "${FRAME_SR_DIR}")
 target_compile_options(frame_sr_adapter_test PRIVATE -O3)
 rawr_test(multiframe_wire_test native/multiframe_wire_test.cpp)

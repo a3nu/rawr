@@ -7,7 +7,6 @@
 #include <functional>
 #include <vector>
 
-namespace rawr::mfsr { struct FreezeStats; }
 namespace rawrcam::frame_sr {
 enum class Status { Ok, Invalid, Cancelled, Failed };
 // What the burst gave the reconstruction. Every level gives the whole view at the same size.
@@ -56,8 +55,6 @@ struct Request {
     // after `beforeCpu` (much slower).
     bool useGles = false;
     std::function<void()> beforeCpu;
-    unsigned glesVariant = 0; // rawr::mfsr::FreezeVariant flags, 0 is the control
-    rawr::mfsr::FreezeStats* glesStats = nullptr; // optional, filled on success
 };
 struct Result {
     unsigned width{}, height{};
@@ -68,8 +65,8 @@ struct Result {
     Motion motion = Motion::Freeze; // Blur and Remove need three frames that agree
     bool cpu = false; // reconstructed without the GPU
     float coverage{};
-    // Wall time per phase. Conversion is inside renderMs, except with kFreezeCfaOutput.
-    float prepareMs{}, alignMs{}, colourMs{}, renderMs{}, convertMs{}, deblurMs{};
+    // Wall time per phase. gpuWaitMs is the part of renderMs in which the processor waited for the GPU.
+    float prepareMs{}, alignMs{}, colourMs{}, renderMs{}, gpuWaitMs{}, deblurMs{};
     // 16-bit codes, sensor black/white times Request::codeScale. The reference's CFA, or with
     // linearRgb R, G, B per pixel, where green's black is the mean of the two green sites.
     // The caller must transform crop, lens shading and distortion metadata.

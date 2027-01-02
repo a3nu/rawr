@@ -121,8 +121,7 @@ int main() {
     colour.linearRgb = true;
     frame_sr::Result rgb;
     assert(frame_sr::merge(colour, rgb) == frame_sr::Status::Ok);
-    // The CPU takes five frames at this size, one too few for the movement in this burst.
-    assert(rgb.support == frame_sr::Support::Limited && rgb.usable == 5 && rgb.cpu);
+    assert(rgb.support == frame_sr::Support::Full && rgb.usable == kFrames && rgb.cpu);
     assert(rgb.pixels.size() == mosaic.pixels.size() * 3);
     constexpr unsigned kBggr[4] = {2, 1, 1, 0};
     for (std::size_t y = 0; y < mosaic.height; ++y)
@@ -161,7 +160,18 @@ int main() {
             }
         assert(error < 0.002 * spread);
     };
-    level(6, 0, frame_sr::Support::Limited, 4);  // the CPU takes four at 2x
+    level(6, 0, frame_sr::Support::Limited, 6);
+    {
+        // The CPU takes eight frames at 2x.
+        auto many = request;
+        many.frames.clear();
+        many.scaleX2 = 4;
+        many.areaWidth = many.areaHeight = 512;
+        many.loadCount = 10;
+        many.load = [&](std::size_t i) { return &plain[i % kFrames]; };
+        frame_sr::Result out;
+        assert(frame_sr::merge(many, out) == frame_sr::Status::Ok && out.usable == 8 && out.cpu);
+    }
     level(4, 1, frame_sr::Support::Few, 3);
     level(2, 0, frame_sr::Support::Few, 2);
     level(1, 0, frame_sr::Support::Single, 1);
