@@ -52,6 +52,14 @@ apart its edges are serrated like the owner's crop, with the same repeat of two 
 any noise level tried. `correctQuadDisparity`, which Rexture uses on lenses marked `photoPhaseFit`, removes the serration
 but blurs small text. The base DNG is unchanged: that choice is the owner's.
 
+## The first phone test crashed
+
+Test build 7 closed the app seconds after the press. Where something moved near the picture's edge, `track()` looked for
+it outside the other frame and read foreign memory; `halvesOf()` could do the same at the left and right edges. Both now stay
+inside, and `Plane::sample` cannot read outside at all. Found by running the phone compiler's own code in an
+emulator (`qemu-aarch64`); the desktop checks had no movement near an edge. `motion_test` now has it on all four sides, built with
+checked containers, and fails on the old code.
+
 ## Open
 
 - The shift is measured on the reference only, up to two photosites.

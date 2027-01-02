@@ -28,7 +28,8 @@ at 20x. [Stage 25](../native/multiframe/merge_mfsr/STAGE25.md) explains and answ
 packaging, a frozen viewfinder on a lens change while MFSR works, and slow.
 [Stage 26](../native/multiframe/merge_mfsr/STAGE26.md) answers those. The fifth test: mostly fixed, but foliage in wind,
 out-of-focus foliage and blown highlights look wrong, and 20x is poor already in the base DNG.
-[Stage 27](../native/multiframe/merge_mfsr/STAGE27.md) answers those and adds the Blur and Remove modes. **It has not run on a phone.**
+[Stage 27](../native/multiframe/merge_mfsr/STAGE27.md) answers those and adds the Blur and Remove modes. Its first phone
+build (7) crashed on movement near the picture's edge; build 8 fixes that and **has not run on a phone**.
 Base DNGs saved by the Stage 24 build hold intact quad samples labelled as Bayer.
 Next: the same shots with Stage 27, and the 0.4.0 bump once the photographs look right.
 

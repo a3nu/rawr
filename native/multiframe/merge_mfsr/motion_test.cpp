@@ -67,6 +67,30 @@ int main(){
         // Where the box is in another frame, the reference's own view stays.
         CHECK(std::abs(boxError(moving,phase,Blend::Freeze,7,4))<.02);
 
+        // Things that cross the picture's edges, with a hand that shakes: what one frame shows lies outside another.
+        // Built with checked containers (CMakeLists.txt): a read outside ends the test.
+        for(double hand:{-3.3,0.,3.3}){
+            Burst edges=burst(phase,6,false,0,1,hand);
+            std::mt19937 gen(9);
+            for(int k=0;k<6;++k)for(int y=0;y<s.h;++y)for(int x=0;x<s.w;++x){
+                const int in=std::min({x,y,s.w-1-x,s.h-1-y});
+                if(in<36 && ((x+y+9*k)/14+(x-y+512+5*k)/18)%2)edges.raw[k][size_t(y)*s.w+x]=.1f+.5f*float((x*7+y*3+k*40)%64)/64;
+            }
+            for(Blend blend:{Blend::Freeze,Blend::Remove,Blend::Blur}){
+                Alignment a;
+                CHECK(alignBurst(s,phase,edges.frames,a,3,{70,1,{4096,3072}},nullptr,0,blend));
+                if(blend!=Blend::Freeze)reveal(s,a);
+                Shoulder shoulder;
+                shoulder.find(s,phase,{.55f,.5f,.6f},a.frames);
+                for(size_t k=0;k<a.frames.size();++k)shoulder.press(s,phase,a.frames[k],edges.raw[k]);
+                CHECK(makeTint(s,phase,a,a.tint));
+                const Size size=outputSize(s,Scale::Double);
+                std::vector<Pixel> row(size.w);
+                for(int y=0;y<size.h;y+=(y<80 || y>=size.h-80)?3:40)
+                    CHECK(reconstructRow(s,phase,a.frames,Scale::Double,a.blend,.004f,y,row,a.anchor,Pooling::Adaptive,&a.tint,&a.halves));
+            }
+        }
+
         // Two frames have no majority.
         Burst pair=burst(phase,2,true);
         Alignment two;

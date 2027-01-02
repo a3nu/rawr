@@ -283,11 +283,14 @@ bool track(const Pyramid& a,const Pyramid& b,Frame& f) {
         if(cx-side<0 || cy-side<0 || cx+side>=p.w || cy+side>=p.h)continue;
         float best=1e9; Offset to{};
         for(int v=-reach;v<=reach;++v)for(int u=-reach;u<=reach;++u){
+            // Things leave and enter at the picture's edge: what this frame does not show is no candidate.
+            if(!(cx-side+sx+u>=0 && cy-side+sy+v>=0 && cx+side+sx+u<=q.w-1 && cy+side+sy+v<=q.h-1))continue;
             float cost=0;
             for(int y=cy-side;y<=cy+side;y+=2)for(int x=cx-side;x<=cx+side;x+=2)
                 cost+=std::abs(p(x,y)-q.sample(x+sx+u,y+sy+v));
             if(cost<best){best=cost;to={float(u),float(v)};}
         }
+        if(!(best<1e9f))continue;
         Offset fine{2*(sx+to.x),2*(sy+to.y)};
         const Offset from=fine;
         if(!refine(a[0],b[0],fine,2*cx,2*cy,window))continue;
@@ -384,7 +387,9 @@ Halves halvesOf(Size s,const Frame& f,unsigned threads) {
     const Plane left=half(0,true),right=half(1,true),top=half(0,false),bottom=half(1,false);
     // The blur is as wide as it is high, so one shift fits both directions: a straight edge tells it too.
     const auto solve=[&](int cx,int cy,float& apart){
-        const int x0=std::max(2,cx-window),x1=std::min(w-3,cx+window),y0=std::max(2,cy-window),y1=std::min(h-3,cy+window);
+        // As far inside as the largest shift and its gradient reach.
+        constexpr int edge=int(Halves::reach)+3;
+        const int x0=std::max(edge,cx-window),x1=std::min(w-1-edge,cx+window),y0=std::max(edge,cy-window),y1=std::min(h-1-edge,cy+window);
         // Half a block apart as they lie.
         float d=-.5f;
         for(int turn=0;turn<9;++turn){
